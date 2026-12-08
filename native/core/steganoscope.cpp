@@ -109,6 +109,8 @@ std::string hex(const uint8_t *data, size_t len) {
 
 std::string streamId(const Bytes &container) { return hex(sha256(container.data(), container.size()).data(), 8); }
 
+uint32_t blockFor(size_t len, uint32_t preferred) { return std::max(preferred, uint32_t((len + MAX_N - 1) / MAX_N)); }
+
 // ---- Frames: <protocol>/<stream id>/<n>/<len>/<seed>/<base45 symbol> ---------------------------
 
 // Reads 1..maxDigits ASCII digits followed by '/', advancing `p`.

@@ -1,27 +1,19 @@
-// One QR code, drawn as a single Skia path so it can change 15 to 30 times a second.
-// Always black on white, with the 4-module quiet zone the QR standard asks for.
-import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia';
-import qrcode from '@steganoscope/protocol/vendor/qrcode.mjs';
+// One QR code, drawn from the module pixels the native code makes: black on white, the quiet zone
+// included, and every module a whole number of screen pixels.
+import { AlphaType, Canvas, ColorType, FilterMode, Image, MipmapMode, Skia } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
+import { PixelRatio } from 'react-native';
 
-const ALPHANUMERIC = /^[0-9A-Z $%*+\-./:]*$/;
-const QUIET = 4;
-
-export function QrCode({ text, size, ecc = 'L' }: { text: string; size: number; ecc?: 'L' | 'M' | 'Q' | 'H' }) {
-  const { path, modules } = useMemo(() => {
-    const q = qrcode(0, ecc);
-    q.addData(text, ALPHANUMERIC.test(text) ? 'Alphanumeric' : 'Byte');
-    q.make();
-    const n = q.getModuleCount(), p = Skia.Path.Make();
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) p.addRect(Skia.XYWHRect(c, r, 1, 1));
-    return { path: p, modules: n };
-  }, [text, ecc]);
-  const k = size / (modules + 2 * QUIET);
+export function QrCode({ pixels, size }: { pixels: Uint8Array; size: number }) {
+  const side = Math.sqrt(pixels.length);
+  const image = useMemo(
+    () => Skia.Image.MakeImage({ width: side, height: side, colorType: ColorType.Gray_8, alphaType: AlphaType.Opaque }, Skia.Data.fromBytes(pixels), side),
+    [pixels, side],
+  );
+  const ratio = PixelRatio.get(), drawn = (Math.floor((size * ratio) / side) * side) / ratio;
   return (
-    <Canvas style={{ width: size, height: size, backgroundColor: '#fff' }}>
-      <Group transform={[{ translateX: QUIET * k }, { translateY: QUIET * k }, { scale: k }]}>
-        <Path path={path} color="#000" />
-      </Group>
+    <Canvas style={{ width: drawn, height: drawn }} accessibilityLabel="QR code being broadcast">
+      <Image image={image} x={0} y={0} width={drawn} height={drawn} fit="fill" sampling={{ filter: FilterMode.Nearest, mipmap: MipmapMode.None }} />
     </Canvas>
   );
 }

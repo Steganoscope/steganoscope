@@ -1,13 +1,12 @@
 # Steganoscope
 
-Steganoscope moves files and signed programs between phones as a stream of QR codes: one screen shows them,
-another phone's camera films them. It needs no network, pairing or radio. A rateless erasure code
-lets the receiver miss any codes and start at any point; it needs about n + 2 codes for n blocks.
+Steganoscope moves a photo, video, sound or text from one phone to another as a stream of QR codes:
+one screen shows them, the other phone's camera films them. It needs no network, pairing or radio. A
+rateless erasure code lets the receiver miss any codes and start at any point; it needs about n + 2
+codes for n blocks.
 
-- App for Android and iOS (Expo), working offline: receive, broadcast, library, signed programs.
-- Command line for broadcasting from a computer (looping GIFs) and for signing.
-- Protocol specified in `spec/steganoscope.yaml`, with a reference implementation in JavaScript and the
-  transfer layer in C++.
+- App for Android and iOS (Expo), working offline.
+- Protocol specified in `spec/steganoscope.yaml` and implemented in C++.
 
 Documentation: [docs.steganoscope.org](https://docs.steganoscope.org) (sources in [docs/](docs/index.md)).
 
@@ -24,10 +23,9 @@ cd app && npx expo run:android      # or run:ios, on macOS
 
 ## Status
 
-The protocol, command line and C++ core are tested in CI. The app runs its transfers on the C++ core;
-an Android release build passes its self-test on an emulator, and an iOS release build passes it on a
-real iPhone (iOS 26.3, free Apple ID; see [Development](docs/development.md)). Transfer speed over the
-camera has not been measured yet, and files shared into the app from other apps arrive empty.
+The C++ core is tested in CI. The app is being reduced to one feature, content
+that plays while you scan it; see the open pull requests for what has been tried on a device. Transfer
+speed over the camera has not been measured yet.
 
 ## Licence
 

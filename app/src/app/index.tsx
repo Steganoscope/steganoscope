@@ -1,103 +1,96 @@
-// Receive: the camera feeds every QR code it sees to the inbox. Streams in progress are listed with
-// their progress and rate; each completed item goes to the library.
+// The camera: it feeds every QR code it sees to the engine and shows what arrives. Send picks a
+// file and broadcasts it.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { router, useIsFocused } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { File } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
+import { useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
-import type { Progress } from '@steganoscope/protocol/fountain.js';
-import { Button, Card, Label, Screen, kb, useColors } from '../components/ui.tsx';
-import { useBusy } from '../lib/busy.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Mark } from '../components/Mark.tsx';
+import { Received } from '../components/Received.tsx';
+import { Button, Card, Label, kb, useColors } from '../components/ui.tsx';
 import { statsEnabled } from '../lib/config.ts';
+import { engine } from '../lib/engine.ts';
+import { send } from '../lib/outbox.ts';
+import { Reception, type Shown } from '../lib/receive.ts';
 import { Stats } from '../lib/stats.ts';
-import type { Event } from '../lib/inbox.ts';
-import { useApp } from '../lib/state.tsx';
-import { approve, isApproved, withCrl } from '../lib/trust.ts';
 
-type Stream = Progress & { started: number; updated: number };
+async function sendFile(uri: string, name: string, mime: string) {
+  try {
+    const file = new File(uri);
+    if ((file.size ?? 0) > engine.maxLen) throw new Error(`${name} is ${kb(file.size!)}; up to ${kb(engine.maxLen)} can be sent.`);
+    send({ name, mime, bytes: await file.bytes() });
+  } catch (e) {
+    Alert.alert('Cannot send this', (e as Error).message);
+  }
+}
 
-export default function Receive() {
-  const app = useApp(), c = useColors(), focused = useIsFocused(), busy = useBusy();
+async function pickPhoto() {
+  const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+  if (r.canceled) return;
+  const a = r.assets[0];
+  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg');
+}
+
+async function pickFile() {
+  const r = await File.pickFileAsync();
+  if (!r.canceled) await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
+}
+
+const choose = () => Alert.alert('Send', undefined, [
+  { text: 'Photo or video', onPress: pickPhoto },
+  { text: 'File', onPress: pickFile },
+  { text: 'Cancel', style: 'cancel' },
+]);
+
+export default function Camera() {
+  const c = useColors(), focused = useIsFocused(), inset = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
-  const [streams, setStreams] = useState<Record<string, Stream>>({});
-  const [last, setLast] = useState<string | null>(null);
-  const assembling = useRef(false);
+  const [reception] = useState(() => new Reception(engine.receiver()));
+  const [shown, setShown] = useState<Shown>(reception.shown);
   const stats = useRef(new Stats());
   const [, redraw] = useState(0);
-
-  const completed = useCallback((e: Event) => {
-    if (e.kind === 'progress' || e.kind === 'ready') return;
-    setStreams(({ [e.kind === 'item' ? e.meta.id : e.id]: _, ...rest }) => rest);
-    if (e.kind === 'error') return setLast(`Refused: ${e.error}`);
-    app.add(e.meta, e.container);
-    setLast(`Received ${e.meta.name}${e.meta.private ? ' (private)' : ''}`);
-    if (e.opened.crl) app.setTrust(withCrl(app.trust, e.opened.crl));
-    const code = e.opened.code;
-    if (code?.type === 'html' && app.trust.runPrograms) {
-      const run = () => { app.setTrust(approve(app.trust, code)); router.push(`/run/${e.meta.id}`); };
-      if (isApproved(app.trust, code)) run();
-      else Alert.alert(`Run ${code.id}?`, `Version ${code.version}, signed by ${code.publisher?.name ?? 'Steganoscope'} (key ${code.signer}). It runs offline, isolated from your data.`,
-        [{ text: 'Not now', style: 'cancel' }, { text: 'Run', onPress: run }]);
-    }
-  }, [app]);
+  useEffect(() => { reception.changed = setShown; }, [reception]);
 
   const onCode = useCallback(({ data }: { data: string }) => {
-    if (assembling.current) return;
-    const e = app.inbox.push(data);
-    const now = Date.now();
-    if (statsEnabled) {
-      const p = e && e.kind !== 'item' && e.kind !== 'error' ? e.progress : null;
-      stats.current.scan(now, p);
-      if (e?.kind === 'ready') { stats.current.finish(e.progress.id); console.log(stats.current.report()); }
-      redraw(x => x + 1);
-    }
-    if (!e) return;
-    if (e.kind === 'progress') {
-      setStreams(s => ({ ...s, [e.progress.id]: { ...e.progress, started: s[e.progress.id]?.started ?? now, updated: now } }));
-      return;
-    }
-    if (e.kind === 'ready') {
-      assembling.current = true;
-      busy(`Assembling ${kb(e.progress.len)}…`, () => app.inbox.finish(e.progress.id))
-        .then(completed)
-        .finally(() => { assembling.current = false; });
-      return;
-    }
-    completed(e);
-  }, [app, busy, completed]);
+    const r = reception.scan(data);
+    if (!statsEnabled) return;
+    stats.current.scan(Date.now(), r && !r.error ? r : null);
+    if (r?.ready) { stats.current.finish(r.id); console.log(stats.current.report()); }
+    redraw(x => x + 1);
+  }, [reception]);
 
-  if (!permission) return <Screen />;
-  if (!permission.granted) {
-    return (
-      <Screen style={{ justifyContent: 'center' }}>
-        <Label>Steganoscope receives by filming QR codes on another screen. It needs the camera for that, and nothing else.</Label>
-        <Button kind="primary" title="Allow camera" onPress={requestPermission} />
-      </Screen>
-    );
-  }
-
-  const active = Object.values(streams).filter(s => Date.now() - s.updated < 30_000);
   return (
-    <Screen style={{ padding: 0, gap: 0 }}>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={{ paddingTop: inset.top + 8, paddingBottom: 8, alignItems: 'center' }}>
+        <Mark width={120} />
+      </View>
       <View style={{ flex: 1 }}>
-        {focused && (
+        {focused && permission?.granted && (
           <CameraView style={{ flex: 1 }} facing="back" autofocus="on"
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onCode} />
         )}
+        {permission && !permission.granted && (
+          <View style={{ flex: 1, justifyContent: 'center', gap: 12, padding: 16 }}>
+            <Label>Steganoscope receives by filming QR codes on another screen. It needs the camera for that.</Label>
+            <Button title="Allow camera" onPress={requestPermission} />
+          </View>
+        )}
       </View>
-      <View style={{ padding: 16, gap: 8, backgroundColor: c.bg }}>
-        {active.length === 0 && <Label dim>Point the camera at a Steganoscope broadcast. Frames can be missed; any enough of them will do.</Label>}
-        {active.map(s => {
-          const secs = Math.max(0.5, (s.updated - s.started) / 1000);
-          return (
-            <Card key={s.id}>
-              <Label bold>{kb(s.len)} · {Math.floor((100 * s.rank) / s.n)}%</Label>
-              <Label dim size={14}>{s.rank} of {s.n} blocks · {kb(Math.round((s.len * s.rank) / s.n / secs))}/s</Label>
-            </Card>
-          );
-        })}
+      <View style={{ padding: 16, paddingBottom: inset.bottom + 16, gap: 12 }}>
+        {shown.kind === 'waiting' && <Label dim>Point the camera at a Steganoscope broadcast.</Label>}
+        {shown.kind === 'error' && <Label>Cannot open this: {shown.message}.</Label>}
+        {shown.kind === 'progress' && (
+          <Card>
+            <Label bold>{kb(shown.progress.len)} · {Math.floor((100 * shown.progress.rank) / shown.progress.n)}%</Label>
+            <Label dim size={14}>{shown.progress.rank} of {shown.progress.n} blocks</Label>
+          </Card>
+        )}
+        {shown.kind === 'received' && <Received file={shown.file} onDismiss={() => reception.dismiss()} />}
         {statsEnabled && <Label dim size={13}>{stats.current.live(Date.now()) ?? stats.current.report() ?? 'stats on: waiting for codes'}</Label>}
-        {last && <Label dim size={14}>{last}</Label>}
+        <Button kind="primary" title="Send" onPress={choose} />
       </View>
-    </Screen>
+    </View>
   );
 }

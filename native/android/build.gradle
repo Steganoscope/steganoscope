@@ -128,6 +128,12 @@ repositories {
   google()
 }
 
+// The app keys, compiled in (scripts/keys.mjs), written before each build.
+def writeAppKeys = tasks.register("writeAppKeys", Exec) {
+  workingDir "${projectDir}/.."
+  commandLine "node", "scripts/keys.mjs"
+}
+preBuild.dependsOn(writeAppKeys)
 
 dependencies {
   // For < 0.71, this will be from the local maven repo

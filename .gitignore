@@ -5,15 +5,12 @@ node_modules/
 *.swp
 *~
 
-# Signing keys (never commit)
-signing-key.json
-*.key.json
-
-/*.gif
-
 # Native build output
 native/android/build/
 native/android/.cxx/
 
 # Gradle caches
 .gradle/
+
+# The app keys, written by native/scripts/keys.mjs.
+native/generated/
