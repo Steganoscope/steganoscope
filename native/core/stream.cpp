@@ -108,9 +108,9 @@ void Sender::plan(uint32_t density) {
   credit_.assign(n, 0);
   uint32_t ordinary = 0;
   for (size_t i = 1; i < n; i++) {
-    const uint32_t most = std::max(1u, density / units_[i].b);
+    const uint32_t most = std::max(1u, density / units_[i].b), extra = spare(units_[i], density);
     ordinary += (units_[i].k + most - 1) / most;
-    rev_[i] = (units_[i].k * repair_ + 100 * most - 1) / (100 * most);
+    rev_[i] = (units_[i].k * repair_ + 100 * extra - 1) / (100 * extra);
   }
   const uint32_t every = std::max(1u, GROUP_CODES * 3 / 4);
   for (int round = 0; round < 3; round++) {
@@ -132,7 +132,7 @@ std::string Sender::revisit(uint32_t density) {
     if (credit_[i] > credit_[pick]) pick = i;
   }
   credit_[pick] -= revTotal_;
-  const uint32_t symbols = std::max(1u, density / units_[pick].b);
+  const uint32_t symbols = spare(units_[pick], density);
   const std::string out = code(uint32_t(pick), fresh_, symbols);
   fresh_ += symbols;
   return out;
@@ -168,7 +168,7 @@ std::string Sender::next(uint32_t density) {
     lateAt_ %= late_.size();
     Late &l = late_[lateAt_];
     const Unit &u = units_[l.unit];
-    const uint32_t symbols = std::min(l.left, std::max(1u, density / u.b));
+    const uint32_t symbols = std::min(l.left, spare(u, density));
     const std::string out = code(l.unit, fresh_, symbols);
     fresh_ += symbols;
     l.left -= symbols;
@@ -187,7 +187,7 @@ std::string Sender::next(uint32_t density) {
       }
       // The spare owed is spread over the turn of this group.
       uint32_t owed = 0;
-      for (const Late &l : late_) owed += (l.left + std::max(1u, density / units_[l.unit].b) - 1) / std::max(1u, density / units_[l.unit].b);
+      for (const Late &l : late_) owed += (l.left + spare(units_[l.unit], density) - 1) / spare(units_[l.unit], density);
       lateEvery_ = std::max(1u, codes / std::max(1u, owed));
     }
     const uint32_t size = end_ - first_;

@@ -35,8 +35,8 @@ misses, or outages of some seconds), starting at a random point of the round. It
 median, 90th and 99th percentile of the time, and for sound the time spent waiting for pieces, and the
 silence and pieces left out when each late piece is waited for no longer than it lasts. Build it as
 the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,
-`schedule`, `audio`, `pieces` (piece lengths), `preroll` (pieces in hand before sound starts), `burst`
-or `speed` and a number of trials (200 by default).
+`schedule`, `audio`, `pieces` (piece lengths), `preroll` (pieces in hand before sound starts), `burst`,
+`middle` (sound by code size and speed) or `speed` and a number of trials (200 by default).
 
 ## Keys
 

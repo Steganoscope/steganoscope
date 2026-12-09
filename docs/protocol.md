@@ -8,14 +8,14 @@ This page explains them. The key words MUST, MUST NOT, SHOULD and MAY are used a
 The protocol identifier is `STG` followed by the first six hexadecimal digits, in upper case, of
 SHA-256 over the canonical JSON (RFC 8785) of `parameters`. Any change to the parameters gives a new
 identifier, and a receiver ignores codes that carry another one instead of misreading them. The
-current identifier is `STGD01F33`.
+current identifier is `STGB7424C`.
 
 ## Overview
 
 A broadcast is a *transfer*: content cut into *units* that are each usable as soon as they are
 complete, so that a picture can be drawn and a song played while the rest is still coming. Unit 0 is
 the *header*, which says what the content is. Units 1 and up are *segments*: a strip of a picture, a
-couple of seconds of sound, some lines of a text. Content short enough to fit in the header has no
+second of sound, a part of a text of about a code. Content short enough to fit in the header has no
 segments.
 
 Every unit is sealed or checksummed (below), cut into blocks, and sent as *symbols*. Each symbol is the
@@ -54,7 +54,8 @@ zero-padded. Symbol *s* is the exclusive-or of the blocks its mask selects:
 - For s ≥ k, the mask comes from the generator named in the spec, seeded with s. A mask that selects
   nothing selects block s mod k instead.
 
-A sender shows as many symbols in a code as its density allows, up to 2900 bytes of them. Because
+A sender shows as many symbols in a code as its density allows, up to 2830 bytes of them: what the largest QR code
+holds after the start of the code, and the most a receiver accepts. Because
 every symbol stands alone, the density can change at any time without losing what has arrived.
 
 The receiver keeps, per unit, a matrix in row-echelon form in which row j, when present, has its lowest
@@ -91,7 +92,6 @@ name, the number of segments and four numbers whose meaning depends on the type:
 |---|---|---|---|---|
 | Picture | its width | its height | height of the strip in each segment | – |
 | Sound | length in milliseconds | length of each segment in milliseconds | – | loudness from start to end |
-| Long text | – | lines in all | lines in each segment | – |
 
 A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
 seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
@@ -109,7 +109,9 @@ These are what the app does; none of it is needed for a receiver to work.
   spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
   each unit are evenly spaced over the whole round. Every unit gets enough of them to come round within about
   three quarters of a group however long the round is, which a short unit would not otherwise do. A receiver
-  that misses a code of a unit then waits seconds for the next, not a round.
+  that misses a code of a unit then waits seconds for the next, not a round. A spare code carries no more
+  symbols than open its unit with a little to spare (8 beyond k), so that a unit shorter than a code is not
+  sent in codes much fuller than it needs.
 - Sound is sent in groups of about eight codes, so that its pieces finish one after the other and playing
   can start early, with a spare of 80 in 100, since a piece that comes late stalls playback. Its round is
   short, so the spare goes to the group after, a quarter in the unit's own turn.

@@ -43,9 +43,9 @@ Content picture(const std::string &name, uint32_t pieces, uint32_t piece, uint32
 }
 
 // Sound of `pieces` pieces of `seconds` each, at 32 kbit/s.
-Content sound(const std::string &name, uint32_t pieces, double seconds) {
+Content sound(const std::string &name, uint32_t pieces, double seconds, double bytes = 4000) {
   Content c{name, Header{"voice.aac", "audio/aac"}, {}, seconds};
-  for (uint32_t i = 0; i < pieces; i++) c.segments.push_back(noise(uint32_t(4000 * seconds), 200 + i));
+  for (uint32_t i = 0; i < pieces; i++) c.segments.push_back(noise(uint32_t(bytes * seconds), 200 + i));
   return c;
 }
 
@@ -55,6 +55,7 @@ struct Setting {
   double rate = 15;  // codes shown per second
   uint32_t lead = 1;  // sound: pieces that must have arrived before it starts
   int spread = -1;  // 1 spreads the spare over the whole round, 0 slips it into the next group, -1 leaves it as the sender chooses
+  double patience = 1;  // sound: how many piece lengths a missing piece is waited for before it is left out
 };
 
 // Which codes the camera misses: `lost(n, seconds)`.
@@ -146,8 +147,11 @@ Result trial(const Content &c, const Setting &s, const Camera &camera, uint32_t 
     silence = clock;
     for (uint32_t i = 0; i < pieces; i++) {
       const double has = opened.count(piece_of(at, i, pieces)) ? opened[piece_of(at, i, pieces)] : end;
-      if (has > clock + c.seconds) silence += c.seconds, skipped++;
-      else if (has > clock) silence += has - clock, clock = has;
+      if (has > clock + s.patience * c.seconds) {
+        silence += s.patience * c.seconds, clock += s.patience * c.seconds, skipped++;
+        continue;
+      }
+      if (has > clock) silence += has - clock, clock = has;
       clock += c.seconds;
     }
   }
@@ -232,6 +236,47 @@ int main(int argc, char **argv) {
     const Content voice = sound("voice12s", 6, 2);
     for (uint32_t lead : {1u, 2u, 3u, 4u})
       for (double p : {0.0, 0.1, 0.2, 0.3}) row(voice, {"lead" + std::to_string(lead), 80, 700, 15, lead, 0}, "independent", p, independent(p), trials);
+  } else if (mode == "patience") {
+    // How long a missing piece of one-second sound is waited for before its place is left out.
+    const Content voice = sound("voice12s_1s", 12, 1);
+    for (double patience : {1.0, 2.0, 3.0, 5.0})
+      for (double p : {0.0, 0.1, 0.2, 0.3}) {
+        row(voice, {"patience" + std::to_string(int(patience)), 80, 700, 15, 1, 0, patience}, "independent", p, independent(p), trials);
+      }
+    for (double patience : {1.0, 2.0, 3.0, 5.0})
+      for (double outage : {3.0, 6.0}) row(voice, {"patience" + std::to_string(int(patience)), 80, 700, 15, 1, 0, patience}, "outage" + std::to_string(int(outage)) + "s", 0.2, bursts(0.2, 25, outage), trials);
+  } else if (mode == "revisit") {
+    // Sound in pieces of a second: the spare slipped into the next group (now) against spread over the whole round, so that
+    // a missed piece comes round again within seconds, at several amounts of spare, for a short and a longer sound.
+    for (const Content &voice : {sound("voice12s_1s", 12, 1), sound("voice30s_1s", 30, 1)})
+      for (const auto &[name, repair, spread] : {std::tuple<const char *, uint32_t, bool>{"lumped80", 80, false}, {"spread80", 80, true},
+                                                  {"spread120", 120, true}, {"spread40", 40, true}}) {
+        for (double p : {0.0, 0.1, 0.2, 0.3}) row(voice, {name, repair, 700, 15, 1, spread}, "independent", p, independent(p), trials);
+        for (double outage : {3.0, 6.0}) row(voice, {name, repair, 700, 15, 1, spread}, "outage" + std::to_string(int(outage)) + "s", 0.2, bursts(0.2, 25, outage), trials);
+      }
+  } else if (mode == "bitrate") {
+    // Thirty seconds of sound at 32, 24 and 16 kbit/s (about a tenth more with the frame headers), as the camera
+    // saw it: 15 codes a second with about 18% lost, and 12 a second with about 4% lost.
+    for (const auto &[kbit, bytes] : {std::pair<int, double>{32, 4400}, {24, 3300}, {16, 2200}}) {
+      const Content voice = sound("voice30s_" + std::to_string(kbit) + "k", 30, 1, bytes);
+      for (const auto &[rate, p] : {std::pair<double, double>{15, 0.0}, {15, 0.18}, {15, 0.3}, {12, 0.04}, {12, 0.15}})
+        row(voice, {"rate" + std::to_string(int(rate)), 80, 700, rate}, "independent", p, independent(p), trials);
+    }
+  } else if (mode == "soundspare") {
+    // Thirty-two seconds of sound at 32 kbit/s (4.5 KB a second with the frame headers), with the spare sent for it
+    // varied, as the camera saw it: 12 codes a second with about 8% lost, 15 a second with about 19% lost.
+    const Content voice = sound("voice32s", 32, 1, 4500);
+    for (uint32_t repair : {20u, 40u, 60u, 80u})
+      for (const auto &[rate, p] : {std::pair<double, double>{12, 0.08}, {15, 0.19}})
+        row(voice, {"spare" + std::to_string(repair), repair, 700, rate}, "independent", p, independent(p), trials);
+  } else if (mode == "middle") {
+    // Twenty-two seconds of sound at 4.3 KB a second (the size sent in one test), by code size and speed, with
+    // the share of codes the camera misses from none to a third.
+    const Content voice = sound("voice22s", 22, 1, 4300);
+    for (uint32_t density : {840u, 1260u, 2830u})
+      for (double rate : {7.0, 8.0, 10.0, 15.0})
+        for (double p : {0.0, 0.15, 0.3})
+          row(voice, {"d" + std::to_string(density) + "r" + std::to_string(int(rate)), 80, density, rate}, "independent", p, independent(p), trials);
   } else if (mode == "speed") {
     // What the camera takes in: about 12 distinct codes a second, so faster than that only repeats codes.
     for (double rate : {4.0, 6.0, 8.0, 10.0, 12.0, 15.0}) {

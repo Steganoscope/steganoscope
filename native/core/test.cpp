@@ -262,6 +262,25 @@ static void adverseQr() {
   CHECK(!error([] { qrPixels(std::string(5000, 'A')); }).empty(), "QR: too long a text is refused");
 }
 
+// How dense a code may be: what the largest code can hold, whatever the numbers in its start are.
+static void densest() {
+  // The longest start a code can have: the largest unit number, unit length and seed.
+  const std::string start = std::string(STREAM) + "/" + std::string(16, 'A') + "/65535/65536/4294967295/";
+  const auto code = [&](uint32_t bytes) {
+    const Bytes data(bytes, 0xFF);
+    return start + b45encode(data.data(), data.size());
+  };
+  CHECK(error([&] { qrPixels(code(MAX_B)); }).empty(), "QR: a code at the densest fits, with the longest start");
+  CHECK(!error([&] { qrPixels(code(MAX_B + 1)); }).empty(), "QR: one byte more does not fit, so the limit is exact");
+  // Every density has a grid that holds its longest code, so that the codes of a transfer keep one size.
+  bool held = true;
+  for (uint32_t density = 100; density <= MAX_B; density += 37) {
+    const Bytes q = qrPixels(code(density), qrVersionFor(density));
+    held = held && q.size() == qrPixels(std::string(STREAM) + "/", qrVersionFor(density)).size();
+  }
+  CHECK(held, "QR: the grid of a density holds its longest code");
+}
+
 // Base45 and the decoder on their own.
 static void adverse() {
   CHECK(b45decode("GGW") == std::nullopt && b45decode("a") == std::nullopt, "base45: bad input refused");
@@ -295,7 +314,7 @@ static void sameGrid() {
   const Key key = keyOf(Bytes(32, 0x42));
   std::vector<Bytes> segments;
   for (uint32_t i = 0; i < 6; i++) segments.push_back(noise(i == 5 ? 3100 : 52000 - 1700 * i, 40 + i));
-  for (uint32_t density : {250u, 400u, 550u, 700u, 1500u, 2500u}) {  // 2900 does not fit in any QR code
+  for (uint32_t density : {250u, 400u, 550u, 700u, 1500u, 2500u, MAX_B}) {
     // A header with a long name and a waveform: the longest one the app makes.
     Header h{std::string(60, 'n') + ".webp", "image/webp", 0, 1600, 1200, 400};
     h.wave = Bytes(64, 0x55);
@@ -318,6 +337,37 @@ static void sameGrid() {
     CHECK(shortestHeader * 100 >= longest * 85, "grid: header codes carry nearly as much as the others at density " + std::to_string(density));
     CHECK(rx.complete(), "grid: the filled header codes do no harm at density " + std::to_string(density));
   }
+}
+
+// A unit shorter than a code does not fill its spare codes: they carry what opens it, and no more.
+static void smallPieces() {
+  std::vector<Bytes> segments;
+  for (uint32_t i = 0; i < 6; i++) segments.push_back(noise(240, 50 + i));
+  Sender tx(TransferId{9}, Header{"lines.txt", "text/plain"}, segments, nullptr);
+  StreamReceiver rx({});
+  size_t largest = 0, spare = 0;
+  uint32_t codes = 0;
+  while (!rx.complete() && codes < 5000) {
+    const std::string code = tx.next(MAX_B);
+    const bool lost = codes % 3 == 1;  // a third of the codes are missed
+    codes++;
+    std::vector<std::string> f;
+    for (size_t at = 0, to; at <= code.size(); at = to + 1) {
+      to = f.size() < 5 ? code.find('/', at) : std::string::npos;
+      if (to == std::string::npos) to = code.size();
+      f.push_back(code.substr(at, to - at));
+      if (to == code.size()) break;
+    }
+    if (f.size() == 6 && f[2] != "0") {  // a unit of the segments
+      const uint32_t len = uint32_t(std::stoul(f[3])), k = (len + SYMBOL - 1) / SYMBOL, b = (len + k - 1) / k;
+      const size_t bytes = f[5].size() / 3 * 2 + (f[5].size() % 3 ? 1 : 0);
+      largest = std::max(largest, bytes / b - k);
+      spare++;
+    }
+    if (!lost) rx.push(code, codes * 66.0);
+  }
+  CHECK(rx.complete(), "small pieces: all arrive, with a third of the codes missed");
+  CHECK(spare > 0 && largest <= SPARE_EXTRA, "small pieces: no code carries more than SPARE_EXTRA symbols beyond what opens its unit");
 }
 
 // The streaming transfer (stream.hpp).
@@ -501,7 +551,9 @@ int main(int argc, char **argv) {
   adverse();
   adverseUnits();
   adverseQr();
+  densest();
   streaming();
+  smallPieces();
   sameGrid();
 
   // 4 MiB of noise in segments as large as a unit may be, at the densest a code may be: send and receive.

@@ -31,3 +31,11 @@ test('the units have the tags of the spec', () => {
   assert.deepEqual([plain.name, sealed.name], ['plain', 'sealed']);
   assert.match(source('containers.cpp'), new RegExp(`UNIT_PLAIN = ${plain.tag}, UNIT_SEALED = ${sealed.tag};`));
 });
+
+test('the densest notch of the broadcast slider is the most a code may hold', () => {
+  const density = readFileSync(new URL('../app/src/lib/notches.ts', import.meta.url), 'utf8');
+  const notches = density.match(/BLOCKS = \[([\d, ]+)\]/)?.[1].split(',').map(Number);
+  assert.ok(notches && notches.length >= 2, 'BLOCKS in app/src/lib/notches.ts');
+  assert.deepEqual(notches, [...notches].sort((a, b) => a - b), 'in order, thinnest first');
+  assert.equal(notches.at(-1), Number(stream.match(/MAX_B = (\d+);/)?.[1]));
+});

@@ -16,10 +16,11 @@
 namespace steganoscope {
 
 // Derived from `parameters` in the spec: the tests say what to put here when they change.
-inline constexpr std::string_view STREAM = "STGD01F33";
+inline constexpr std::string_view STREAM = "STGB7424C";
 inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 65535;
-// The most bytes of symbols in one code, which is as dense as a code may be.
-inline constexpr uint32_t MAX_B = 2900;
+// The most bytes of symbols in one code: what the largest QR code (version 40, level L: 4296 alphanumeric
+// characters) holds after the longest start of a code, 50 characters, in base 45.
+inline constexpr uint32_t MAX_B = 2830;
 // The most content the app sends. This is the sender's own limit: the protocol allows far more.
 inline constexpr uint32_t MAX_LEN = 1u << 22;
 // A single segment up to this size travels inside the header.
@@ -31,6 +32,9 @@ inline constexpr uint32_t HEADER_EVERY = 20;
 // A quarter of it is sent in the unit's own turn; the rest is slipped in among the codes of the group after
 // it, so that a unit that came up short is made good within a few seconds, not a whole pass later.
 inline constexpr uint32_t REPAIR = 40;
+// The most symbols beyond its k that a spare code of a unit carries: with that many a code alone opens its unit in all but
+// one case of 256, and a unit shorter than a code does not fill the code with more than it can use.
+inline constexpr uint32_t SPARE_EXTRA = 8;
 // Units are sent in groups, one code of each in turn. A group is as many units as make up about this many
 // codes (at least one).
 inline constexpr uint32_t GROUP_CODES = 100;
@@ -60,6 +64,8 @@ class Sender {
     Bytes data;  // padded to k * b
   };
   std::string code(uint32_t unit, uint32_t seed, uint32_t symbols) const;
+  // The symbols a spare code of `u` carries: as many as the density allows, but no more than opens the unit.
+  static uint32_t spare(const Unit &u, uint32_t density) { return std::max(1u, std::min(density / u.b, u.k + SPARE_EXTRA)); }
   // A spare symbol set for a unit of an earlier group, still to be sent among the codes of this one.
   struct Late {
     uint32_t unit, left;
