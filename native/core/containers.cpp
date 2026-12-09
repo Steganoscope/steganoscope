@@ -9,27 +9,17 @@ namespace steganoscope {
 
 namespace {
 
-constexpr size_t ID = 8, NONCE = 24, MAC = 16, HEAD = 1 + ID;
+constexpr size_t NONCE = 24, MAC = 16;
 
 std::runtime_error malformed() { return std::runtime_error("malformed container"); }
 
 const uint8_t *bytesOf(std::string_view s) { return reinterpret_cast<const uint8_t *>(s.data()); }
 
-// HMAC-SHA-256 (RFC 2104), for keys of at most one block.
-std::array<uint8_t, 32> hmac(const uint8_t *key, size_t keyLen, const uint8_t *data, size_t len) {
-  Bytes inner(64, 0x36), outer(64, 0x5c);
-  for (size_t i = 0; i < keyLen; i++) inner[i] ^= key[i], outer[i] ^= key[i];
-  inner.insert(inner.end(), data, data + len);
-  const auto h = sha256(inner.data(), inner.size());
-  outer.insert(outer.end(), h.begin(), h.end());
-  return sha256(outer.data(), outer.size());
-}
-
 std::array<uint8_t, 32> derive(const Key &key, std::string_view label) {
-  return hmac(key.data(), key.size(), bytesOf(label), label.size());
+  return hmacSha256(key.data(), key.size(), bytesOf(label), label.size());
 }
 
-// ---- File names and types ---------------------------------------------------------------------
+// ---- Names and types --------------------------------------------------------------------------
 
 bool isType(std::string_view s) {
   const auto word = [](std::string_view w) {
@@ -90,81 +80,6 @@ std::string percentDecode(std::string_view s) {
   return out;
 }
 
-}  // namespace
-
-// ---- Files ------------------------------------------------------------------------------------
-
-Bytes packFile(std::string_view name, std::string_view mime, const uint8_t *data, size_t len) {
-  const std::string meta = std::string(isType(mime) ? mime : "application/octet-stream") + ' ' + percentEncode(name) + '\n';
-  Bytes out;
-  out.reserve(1 + meta.size() + len);
-  out.push_back(TAG_FILE);
-  out.insert(out.end(), meta.begin(), meta.end());
-  out.insert(out.end(), data, data + len);
-  return out;
-}
-
-FileItem openFile(const Bytes &c) {
-  if (c.empty() || c[0] != TAG_FILE) throw std::runtime_error("unknown container type");
-  const auto nl = std::find(c.begin() + 1, c.end(), '\n');
-  if (nl == c.end()) throw malformed();
-  const std::string meta(c.begin() + 1, nl);
-  const size_t sp = meta.find(' ');
-  FileItem f;
-  f.mime = meta.substr(0, sp);
-  if (!isType(f.mime)) f.mime = "application/octet-stream";
-  if (sp != std::string::npos) f.name = percentDecode(std::string_view(meta).substr(sp + 1, meta.find(' ', sp + 1) - sp - 1));
-  if (f.name.empty()) f.name = "file";
-  f.bytes.assign(nl + 1, c.end());
-  return f;
-}
-
-// ---- Sealed containers ------------------------------------------------------------------------
-
-std::array<uint8_t, 8> keyId(const Key &key) {
-  static constexpr std::string_view KEY_DOMAIN("steganoscope key\0", 17);
-  Bytes in(KEY_DOMAIN.begin(), KEY_DOMAIN.end());
-  in.insert(in.end(), key.begin(), key.end());
-  const auto h = sha256(in.data(), in.size());
-  std::array<uint8_t, 8> id;
-  std::copy_n(h.begin(), id.size(), id.begin());
-  return id;
-}
-
-Bytes seal(const Key &key, const Bytes &inner) {
-  const auto id = keyId(key);
-  auto iv = derive(key, "steganoscope iv"), enc = derive(key, "steganoscope enc");
-  const auto nonce = hmac(iv.data(), iv.size(), inner.data(), inner.size());
-  Bytes out(HEAD + NONCE + inner.size() + MAC);
-  out[0] = TAG_SEALED;
-  std::copy(id.begin(), id.end(), out.begin() + 1);
-  std::copy_n(nonce.begin(), NONCE, out.begin() + HEAD);
-  uint8_t *cipher = out.data() + HEAD + NONCE;
-  crypto_aead_lock(cipher, cipher + inner.size(), enc.data(), out.data() + HEAD, out.data(), HEAD, inner.data(), inner.size());
-  crypto_wipe(iv.data(), iv.size());
-  crypto_wipe(enc.data(), enc.size());
-  return out;
-}
-
-std::optional<Bytes> unseal(const Bytes &c, const std::vector<Key> &keys) {
-  if (c.size() < HEAD + NONCE + MAC || c[0] != TAG_SEALED) throw malformed();
-  const auto key = std::find_if(keys.begin(), keys.end(), [&](const Key &k) {
-    const auto id = keyId(k);
-    return std::equal(id.begin(), id.end(), c.begin() + 1);
-  });
-  if (key == keys.end()) return std::nullopt;
-  auto enc = derive(*key, "steganoscope enc");
-  Bytes out(c.size() - HEAD - NONCE - MAC);
-  const uint8_t *cipher = c.data() + HEAD + NONCE;
-  const int bad = crypto_aead_unlock(out.data(), cipher + out.size(), enc.data(), c.data() + HEAD, c.data(), HEAD, cipher, out.size());
-  crypto_wipe(enc.data(), enc.size());
-  if (bad) throw std::runtime_error("sealed container does not authenticate");
-  return out;
-}
-
-// ---- Units of the streaming transfer ------------------------------------------------------------
-
-namespace {
 
 constexpr uint8_t UNIT_PLAIN = 0, UNIT_SEALED = 1;
 constexpr size_t SUM = 8, NAME = 60;
@@ -245,7 +160,7 @@ Bytes sealUnit(const Key *key, const TransferId &transfer, uint32_t unit, const 
   auto iv = derive(*key, "steganoscope iv"), enc = derive(*key, "steganoscope enc");
   Bytes seen = ad;
   seen.insert(seen.end(), plain.begin(), plain.end());
-  const auto nonce = hmac(iv.data(), iv.size(), seen.data(), seen.size());
+  const auto nonce = hmacSha256(iv.data(), iv.size(), seen.data(), seen.size());
   Bytes out(1 + NONCE + plain.size() + MAC);
   out[0] = UNIT_SEALED;
   std::copy_n(nonce.begin(), NONCE, out.begin() + 1);
@@ -274,13 +189,6 @@ Bytes openUnit(const Bytes &c, const std::vector<Key> &keys, const TransferId &t
     if (!bad) return out;
   }
   throw std::runtime_error("damaged, or sealed with a key this build does not have");
-}
-
-FileItem openContainer(const Bytes &c, const std::vector<Key> &keys) {
-  if (c.empty() || c[0] != TAG_SEALED) return openFile(c);
-  const auto inner = unseal(c, keys);
-  if (!inner) throw std::runtime_error("sealed with a key this build does not have");
-  return openFile(*inner);
 }
 
 }  // namespace steganoscope

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <limits>
 #include <stdexcept>
 
 namespace steganoscope {
@@ -114,86 +113,22 @@ std::string hex(const uint8_t *data, size_t len) {
   return s;
 }
 
-std::string streamId(const Bytes &container) { return hex(sha256(container.data(), container.size()).data(), 8); }
-
-uint32_t blockFor(size_t len, uint32_t preferred) { return std::max(preferred, uint32_t((len + MAX_N - 1) / MAX_N)); }
-
-// ---- Frames: <protocol>/<stream id>/<n>/<len>/<seed>/<base45 symbol> ---------------------------
-
-// Reads 1..maxDigits ASCII digits followed by '/', advancing `p`.
-static std::optional<uint64_t> number(std::string_view s, size_t &p, size_t maxDigits) {
-  uint64_t v = 0;
-  size_t start = p;
-  while (p < s.size() && s[p] >= '0' && s[p] <= '9' && p - start < maxDigits) v = v * 10 + (s[p++] - '0');
-  if (p == start || p >= s.size() || s[p] != '/') return std::nullopt;
-  p++;
-  return v;
-}
-
-std::optional<Frame> parseFrame(std::string_view raw) {
-  if (raw.size() < PROTOCOL.size() + 18 || raw.substr(0, PROTOCOL.size()) != PROTOCOL || raw[PROTOCOL.size()] != '/') return std::nullopt;
-  size_t p = PROTOCOL.size() + 1;
-  for (size_t i = 0; i < 16; i++) {
-    const char c = raw[p + i];
-    if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) return std::nullopt;
-  }
-  Frame f;
-  f.id = std::string(raw.substr(p, 16));
-  p += 16;
-  if (raw[p++] != '/') return std::nullopt;
-  const auto n = number(raw, p, 4), len = number(raw, p, 7), seed = number(raw, p, 10);
-  if (!n || !len || !seed) return std::nullopt;
-  const std::string_view sym = raw.substr(p);
-  if (sym.empty()) return std::nullopt;
-  for (char c : sym) if (b45index(c) < 0) return std::nullopt;
-  if (!(*n >= 1 && *n <= MAX_N && *len >= 2 && *len <= MAX_LEN && *n <= *len && *seed <= std::numeric_limits<uint32_t>::max())) return std::nullopt;
-  const uint64_t b = (*len + *n - 1) / *n;
-  if (b > MAX_B || sym.size() != b / 2 * 3 + (b % 2) * 2) return std::nullopt;
-  auto data = b45decode(sym);
-  if (!data) return std::nullopt;
-  f.n = uint32_t(*n), f.len = uint32_t(*len), f.seed = uint32_t(*seed), f.data = std::move(*data);
-  return f;
-}
-
-// ---- Encoder ------------------------------------------------------------------------------
-
-Encoder::Encoder(const Bytes &container, uint32_t block) : len(uint32_t(container.size())) {
-  n = uint32_t((container.size() + block - 1) / block);
-  if (container.size() < 2 || container.size() > MAX_LEN || n > MAX_N) throw std::invalid_argument("container out of bounds");
-  b = (len + n - 1) / n;
-  if (b > MAX_B) throw std::invalid_argument("block out of bounds");
-  id = streamId(container);
-  words_ = (b + 7) / 8;
-  blocks_.assign(size_t(n) * words_, 0);
-  for (uint32_t j = 0; j < n; j++) {
-    const size_t from = size_t(j) * b, count = std::min<size_t>(b, len - std::min<size_t>(len, from));
-    std::memcpy(&blocks_[j * words_], container.data() + from, count);
-  }
-}
-
-uint32_t Encoder::useful(uint32_t seed) const {
-  for (;; seed++)
-    for (const uint64_t word : mask(seed, n))
-      if (word) return seed;
-}
-
-std::string Encoder::frame(uint32_t seed) const {
-  const auto m = mask(seed, n);
-  std::vector<uint64_t> s(words_, 0);
-  for (uint32_t j = 0; j < n; j++) {
-    if (!((m[j / 64] >> (j % 64)) & 1)) continue;
-    const uint64_t *blk = &blocks_[j * words_];
-    for (size_t k = 0; k < words_; k++) s[k] ^= blk[k];
-  }
-  return std::string(PROTOCOL) + '/' + id + '/' + std::to_string(n) + '/' + std::to_string(len) + '/' + std::to_string(seed) + '/' +
-         b45encode(reinterpret_cast<const uint8_t *>(s.data()), b);
+// HMAC-SHA-256 (RFC 2104), for keys of at most one block.
+std::array<uint8_t, 32> hmacSha256(const uint8_t *key, size_t keyLen, const uint8_t *data, size_t len) {
+  if (keyLen > 64) throw std::invalid_argument("key too long");
+  Bytes inner(64, 0x36), outer(64, 0x5c);
+  for (size_t i = 0; i < keyLen; i++) inner[i] ^= key[i], outer[i] ^= key[i];
+  inner.insert(inner.end(), data, data + len);
+  const auto h = sha256(inner.data(), inner.size());
+  outer.insert(outer.end(), h.begin(), h.end());
+  return sha256(outer.data(), outer.size());
 }
 
 // ---- Decoder: incremental Gaussian elimination over GF(2) ---------------------------------------
 // Row j, when present, has its lowest coefficient at column j, so its words below j / 64 are zero
 // and reduction only touches the words from there on.
 
-Decoder::Decoder(uint32_t n_, uint32_t len_, bool systematic) : n(n_), len(len_), b((len_ + n_ - 1) / n_), systematic_(systematic) {
+Decoder::Decoder(uint32_t n_, uint32_t len_) : n(n_), len(len_), b((len_ + n_ - 1) / n_) {
   cw_ = (n + 63) / 64;
   dw_ = (b + 7) / 8;
   coef_.assign(size_t(n) * cw_, 0);
@@ -208,7 +143,7 @@ static int lowest(const uint64_t *c, size_t from, size_t words) {
 
 bool Decoder::add(uint32_t seed, const Bytes &symbol) {
   if (rank == n || symbol.size() != b || !seen_.insert(seed).second) return rank == n;
-  std::vector<uint64_t> c = systematic_ ? systematicMask(seed, n) : mask(seed, n), d(dw_, 0);
+  std::vector<uint64_t> c = systematicMask(seed, n), d(dw_, 0);
   std::memcpy(d.data(), symbol.data(), b);
   for (int j = lowest(c.data(), 0, cw_); j >= 0; j = lowest(c.data(), j / 64, cw_)) {
     if (!has_[j]) {
@@ -248,62 +183,6 @@ Bytes Decoder::solve() {
     std::memcpy(out.data() + from, &data_[j * dw_], std::min<size_t>(b, len - from));
   }
   return out;
-}
-
-// ---- Receiver --------------------------------------------------------------------------------
-
-Pushed Receiver::push(std::string_view raw, double now) {
-  Pushed r;
-  auto f = parseFrame(raw);
-  if (!f) return r;
-  if (auto c = closed_.find(f->id); c != closed_.end() && now < c->second) return r;
-  auto it = streams_.begin();
-  while (it != streams_.end() && it->id != f->id) ++it;
-  if (it == streams_.end()) {
-    if (streams_.size() >= max_) streams_.erase(streams_.begin());
-    streams_.push_back({f->id, Decoder(f->n, f->len)});
-    it = streams_.end() - 1;
-  } else if (it->d.n != f->n || it->d.len != f->len) {
-    return r;
-  }
-  r.id = f->id, r.n = f->n, r.len = f->len;
-  const bool done = it->d.add(f->seed, f->data);
-  r.rank = it->d.rank;
-  if (!done) { r.status = Pushed::Progress; return r; }
-  Stream s = std::move(*it);
-  streams_.erase(it);
-  closed_[r.id] = std::numeric_limits<double>::infinity();
-  if (defer_) {
-    ready_.push_back(std::move(s));
-    r.status = Pushed::Ready;
-    return r;
-  }
-  Pushed a = assemble(r.id, s.d);
-  if (a.status == Pushed::Corrupt) closed_[r.id] = now + 5000;
-  return a;
-}
-
-std::optional<Decoder> Receiver::take(const std::string &id) {
-  for (auto it = ready_.begin(); it != ready_.end(); ++it) {
-    if (it->id != id) continue;
-    Decoder d = std::move(it->d);
-    ready_.erase(it);
-    return d;
-  }
-  return std::nullopt;
-}
-
-Pushed Receiver::assemble(const std::string &id, Decoder &d) {
-  Pushed r;
-  r.id = id, r.n = d.n, r.len = d.len, r.rank = d.rank;
-  r.container = d.solve();
-  if (streamId(r.container) != id) {
-    r.container.clear();
-    r.status = Pushed::Corrupt;
-  } else {
-    r.status = Pushed::Complete;
-  }
-  return r;
 }
 
 }  // namespace steganoscope

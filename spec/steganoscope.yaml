@@ -2,35 +2,36 @@
 #
 # The protocol identifier is "STG" followed by the first six hexadecimal digits, in upper case, of
 # SHA-256 over the canonical JSON (RFC 8785) of `parameters`. Any change to `parameters` gives a new
-# identifier, and receivers ignore frames that carry another one. Comments, formatting and
+# identifier, and receivers ignore codes that carry another one. Comments, formatting and
 # `vectors` do not enter the digest. The explanation of these parameters is in docs/protocol.md.
 
 parameters:
-  revision: 2
+  revision: 3
 
-  frame:
+  code: # what one QR code holds
     grammar: # ABNF (RFC 5234)
-      - frame     = protocol "/" stream-id "/" n "/" len "/" seed "/" symbol
-      - protocol  = "STG" 6HEXDIG        ; upper case
-      - stream-id = 16HEXDIG             ; upper case
-      - n         = 1*4DIGIT
-      - len       = 1*7DIGIT
-      - seed      = 1*10DIGIT
-      - symbol    = 1*base45-char        ; RFC 9285
+      - code     = protocol "/" transfer "/" unit "/" len "/" seed "/" symbols
+      - protocol = "STG" 6HEXDIG       ; upper case
+      - transfer = 16HEXDIG            ; upper case
+      - unit     = 1*5DIGIT
+      - len      = 1*5DIGIT
+      - seed     = 1*10DIGIT
+      - symbols  = 1*base45-char       ; RFC 9285
     limits:
-      max-n: 4096
-      max-len: 4194304
-      max-block: 2900
+      max-unit: 65536     # bytes of a sealed unit
+      max-position: 65535 # the highest unit number
+      max-block: 2900     # bytes of symbols in one code
+      symbol: 100         # bytes a unit is cut to, at most, for one block
     constraints:
-      - 1 <= n <= max-n
-      - 2 <= len <= max-len
-      - n <= len
+      - 0 <= unit <= max-position
+      - 2 <= len <= max-unit
       - 0 <= seed <= 4294967295
-      - b = ceil(len / n) <= max-block
-      - symbol decodes to exactly b bytes
-    stream-id: the first 8 bytes of SHA-256(container)
+      - k = ceil(len / symbol), b = ceil(len / k)
+      - symbols decodes to a whole number of symbols of b bytes, at most max-block bytes in all
+    transfer: 8 random bytes chosen by the sender for each broadcast
 
-  code:
+  symbols: # how a unit travels in codes
+    blocks: the unit is cut into k blocks of b bytes, the last one zero-padded
     prng:
       name: mulberry32
       state: 32-bit, initialised to seed
@@ -40,28 +41,52 @@ parameters:
         - t = (t + imul(t xor (t >>> 7), t or 61)) xor t
         - output (t xor (t >>> 14)) as unsigned 32-bit
     mask: >-
-      word i of the mask is the (i+1)-th prng output, for i = 0 .. ceil(n / 32) - 1;
-      block j is selected iff bit (j mod 32) of word floor(j / 32) is set, for j < n
-    blocks: block j = container[j*b .. j*b + b), the last one zero-padded
+      for seed >= k, word i of the mask is the (i+1)-th prng output, for i = 0 .. ceil(k / 32) - 1;
+      block j is selected iff bit (j mod 32) of word floor(j / 32) is set, for j < k
+    systematic: >-
+      for seed < k the mask selects block seed alone; for seed >= k, a mask that selects nothing
+      selects block (seed mod k) instead
     symbol: exclusive-or of the selected blocks
-    acceptance: the reconstructed container is accepted only if its stream-id matches
+    code: a code carries the symbols seed, seed + 1, ... of one unit, concatenated and written in Base45
 
-  containers:
+  units: # unit 0 is the header, units 1 .. segments the segments
     tags:
-      - tag: 3
-        name: file
-        layout: meta LF bytes
-        meta: mime SP percent-encoded(name)
-      - tag: 6
+      - tag: 0
+        name: plain
+        layout: tag(1) || check(8) || bytes
+        check: the first 8 bytes of SHA-256(tie || bytes)
+      - tag: 1
         name: sealed
-        layout: key-id(8) || nonce(24) || XChaCha20-Poly1305(enc-key, nonce, inner, ad = 0x06 || key-id)
-        inner: a whole file container; sealed containers do not nest
-        key: 32 bytes, held in advance by sender and receiver
-        key-id: the first 8 bytes of SHA-256("steganoscope key\0" || key)
+        layout: tag(1) || nonce(24) || XChaCha20-Poly1305(enc-key, nonce, bytes, ad = tie)
+        key: 32 bytes, held in advance by sender and receiver; a receiver tries each key it has
         enc-key: HMAC-SHA-256(key, "steganoscope enc")
-        nonce: the first 24 bytes of HMAC-SHA-256(HMAC-SHA-256(key, "steganoscope iv"), inner)
+        nonce: the first 24 bytes of HMAC-SHA-256(HMAC-SHA-256(key, "steganoscope iv"), tie || bytes)
+    tie: tag(1) || transfer(8) || unit(4, big-endian)
+
+  header: # the bytes of unit 0
+    grammar: # ABNF (RFC 5234)
+      - header   = type SP name SP count SP width SP height SP strip SP wave LF content
+      - type     = 1*type-char "/" 1*type-char  ; ALPHA DIGIT "_" "." "+" "-"
+      - name     = *pct-encoded                 ; UTF-8, as encodeURIComponent
+      - count    = 1*7DIGIT                     ; segments after the header; 0: the content follows
+      - width    = 1*7DIGIT
+      - height   = 1*7DIGIT
+      - strip    = 1*7DIGIT
+      - wave     = "-" / 1*64(2HEXDIG)          ; upper case
+      - content  = *OCTET
+    limits:
+      max-type: 80
+      max-name: 60 # bytes, cut by the sender between characters
+      max-wave: 64 # bytes
+    meaning: >-
+      A picture: width and height are its size, strip the height of the strip in each segment. Sound:
+      width is its length and height the length of each segment, in milliseconds; wave is its loudness
+      from start to end. A long text: height is its lines, strip the lines in each segment. A type that
+      is not valid is read as application/octet-stream; an empty name as "file".
+
 
 vectors:
+  # What the transfer is built from. These came from the JavaScript implementation that the C++ replaced.
   mask:
     seed: 12345
     n: 64
@@ -70,37 +95,62 @@ vectors:
     - { text: "ietf!", base45: "QED8WEX0" }
     - { text: "base-45", base45: "UJCLQE7W581" }
     - { text: "Hello!!", base45: "%69 VD92EX0" }
-  stream: # the file container of "hello.txt" (text/plain, "Hello, ResQR!"), in blocks of at most 8 bytes
-    container: "03746578742F706C61696E2068656C6C6F2E7478740A48656C6C6F2C20526573515221"
-    block: 8
-    stream-id: "09CD800BE1F098D8"
-    frames: # seeds 1, 2, 3
-      - "STG862ED0/09CD800BE1F098D8/5/35/1/01AQED-S071"
-      - "STG862ED0/09CD800BE1F098D8/5/35/2//J4B00CX4 1"
-      - "STG862ED0/09CD800BE1F098D8/5/35/3/MS9-N16EEN1"
-  sealed: # the stream container above, sealed under the key 0x42 repeated 32 times
+  # XChaCha20-Poly1305 under a key derived by HMAC-SHA-256, with a 24-byte nonce.
+  aead:
     key: "4242424242424242424242424242424242424242424242424242424242424242"
-    key-id: "1B9659E31976EA84"
-    container: "061B9659E31976EA84B3A1136E2C2715AAC253B2F8D0CE9E8AD4BAAECB9736B91227E4256AE4D2060F5102E173C262729317B28561A9E7432F90F283E1B1356EC62FE92D78CFF712880841E31414A1C73474736D"
-  # Containers, from fixed keys and data. An implementation must produce these bytes and open them;
-  # "reject" cases must be refused.
-  containers:
-    key: "4242424242424242424242424242424242424242424242424242424242424242"
-    file:
-      container: 036170706C69636174696F6E2F6F637465742D73747265616D206E6F6973652E62696E0A3261920C5BF99AFE363E73AAA010CCD40727CD7266334B14C65270A07D6F18CDDEFF08B1E30E4F1407B5983535F3F8896B16E1390C4DF596EFF93A96D025C358D89194CE082D9C8C369671499C842980DDED344F2E6E8C048F48BFF61343D45438ED237AD36B898D43249DF7FFCCD66242EB717D8B1D90DA92D9ED58341CC828D1BEEBAFA94F5184851E04541A9395FACBEF018FA9B577AD7E90AF80E9B7AA9AFCB393CF9562C1D75B8E959FA48EC4A8E60A407AF4DB5B39436294B8A5CA2CE6A1F8F93A98ECD41A226BFA39E7CB1BCE92D07073709C3ACDFE1FAE0B602783E527523C9B9520D9C3082CE3783654DD8D165257ECCCC3067EA07F0B15B224D8258CB510E9CC38B4CFEA54DA9084535D2C677A13E861AE98F626A3C637F74ABDA20FAA4B15E321FA0915558876
-      opened:
-        name: noise.bin
-        mime: application/octet-stream
-        bytes: 3261920C5BF99AFE363E73AAA010CCD40727CD7266334B14C65270A07D6F18CDDEFF08B1E30E4F1407B5983535F3F8896B16E1390C4DF596EFF93A96D025C358D89194CE082D9C8C369671499C842980DDED344F2E6E8C048F48BFF61343D45438ED237AD36B898D43249DF7FFCCD66242EB717D8B1D90DA92D9ED58341CC828D1BEEBAFA94F5184851E04541A9395FACBEF018FA9B577AD7E90AF80E9B7AA9AFCB393CF9562C1D75B8E959FA48EC4A8E60A407AF4DB5B39436294B8A5CA2CE6A1F8F93A98ECD41A226BFA39E7CB1BCE92D07073709C3ACDFE1FAE0B602783E527523C9B9520D9C3082CE3783654DD8D165257ECCCC3067EA07F0B15B224D8258CB510E9CC38B4CFEA54DA9084535D2C677A13E861AE98F626A3C637F74ABDA20FAA4B15E321FA0915558876
-    sealed-file:
-      container: 061B9659E31976EA8466589305466CF67D248455443E868418BC865FAD3DF79930BD31FBEBA210A4D53673382F01651B93180F5BB4E6BD25D21F57A843D59FA2228AC52B5D6A859ADAB6A1F91FCF4F8BBF729A2BC2B7F9AB65DB10A43DA7222128081A8B492FCB539E1843C4F66F3B68BAED8AC9F0DD1286E77CBE2C521FF87B8C0353460EC0AB50C505B338ACF77F87DBDEBFD444640D0B209FA8618CC8837D087D4CD82BC0781824CF67749840A899952FF4F39FD5D4D483B6A495621D680E635EA2E0CBD81544DFF17B1CBAD55732FA0DDDF24CCA675CA3237098F6C9192009C7F29F8FBBF8800D49251E62E97316D4E31FF1C67F474BEAEEFD37BC32249B60E999C04C50AC7F186565E29C37DA3E7A3A9A103B6790336F623C6DED36E901372D9C0A09FF617CEDD29330D62CDFA118DCCC16DE00D81F51A7DE40C5DF7666378906B362A725DE9E13BCC387EEF639CB95C8CF410C4996209BA0868BF11189FCA37ECCFE9890F5D33B2805E6EA8E872A5868365634B2E28A10F438D76B865319
-      opened:
-        key-id: 1B9659E31976EA84
-        inner: 036170706C69636174696F6E2F6F637465742D73747265616D206E6F6973652E62696E0A3261920C5BF99AFE363E73AAA010CCD40727CD7266334B14C65270A07D6F18CDDEFF08B1E30E4F1407B5983535F3F8896B16E1390C4DF596EFF93A96D025C358D89194CE082D9C8C369671499C842980DDED344F2E6E8C048F48BFF61343D45438ED237AD36B898D43249DF7FFCCD66242EB717D8B1D90DA92D9ED58341CC828D1BEEBAFA94F5184851E04541A9395FACBEF018FA9B577AD7E90AF80E9B7AA9AFCB393CF9562C1D75B8E959FA48EC4A8E60A407AF4DB5B39436294B8A5CA2CE6A1F8F93A98ECD41A226BFA39E7CB1BCE92D07073709C3ACDFE1FAE0B602783E527523C9B9520D9C3082CE3783654DD8D165257ECCCC3067EA07F0B15B224D8258CB510E9CC38B4CFEA54DA9084535D2C677A13E861AE98F626A3C637F74ABDA20FAA4B15E321FA0915558876
-    reject:
-      - name: a sealed container whose bytes were changed
-        container: 061B9659E31976EA8466589305466CF67D248455443E868418BC865FAD3DF79930BD31FBEBA210A4D53673382F01651B93180F5BB4E6BD25D21F57A843D59FA2228AC52B5D6A859ADAB6A1F91FCF4F8BBF729A2BC2B7F9AB65DB10A43DA7222128081A8B492FCB539E1843C4F66F3B68BAED8AC9F0DD1286E77CBE2C521FF87B8C0353460EC0AB50C505B338ACF77F87DBDEBFD444640D0B209FA8618CC8837D087D4CD82BC0781824CF67749840A899952FF4F39FD5D4D483B6A495621D680E635EA2E0CBD81544DFF17B1CBAD55732FA0DDDF24CCA675CA3237098F6C9192009C7F29F8FBBF8800D49251E62E97316D4E31FF1C67F474BEAEEFD37BC32249B60E999C04C50AC7F186565E29C37DA3E7A3A9A103B6790336F623C6DED36E901372D9C0A09FF617CEDD29330D62CDFA118DCCC16DE00D81F51A7DE40C5DF7666378906B362A725DE9E13BCC387EEF639CB95C8CF410C4996209BA0868BF11189FCA37ECCFE9890F5D33B2805E6EA8E872A5868365634B2E28A10F438D76B865318
-        error: sealed container does not authenticate
-      - name: an unknown container type
-        container: "63010203"
-        error: unknown container type
+    enc-key: "08F683369E7431459FC940B4D9CFFCF49EF22DAB118CBD65BDB74830E63F83C9"
+    nonce: "B3A1136E2C2715AAC253B2F8D0CE9E8AD4BAAECB9736B912"
+    ad: "061B9659E31976EA84"
+    plain: "03746578742F706C61696E2068656C6C6F2E7478740A48656C6C6F2C20526573515221"
+    sealed: "27E4256AE4D2060F5102E173C262729317B28561A9E7432F90F283E1B1356EC62FE92D78CFF712880841E31414A1C73474736D"
+
+  # What follows was produced by the C++ core itself. It pins the format down, so that it cannot change
+  # unnoticed and another implementation can be checked against it; it is not an independent check.
+  key: "4242424242424242424242424242424242424242424242424242424242424242"       # the key of every vector that is sealed
+  transfer: "0102030405060708"      # the transfer of every vector that has one
+  systematic: # the masks of three blocks
+  - { seed: 0, n: 3, bits: "100" }
+  - { seed: 1, n: 3, bits: "010" }
+  - { seed: 2, n: 3, bits: "001" }
+  - { seed: 3, n: 3, bits: "010" }
+  - { seed: 4, n: 3, bits: "001" }
+  - { seed: 5, n: 3, bits: "001" }
+  - { seed: 6, n: 3, bits: "101" }
+  - { seed: 7, n: 3, bits: "001" }
+  - { seed: 8, n: 3, bits: "110" }
+  - { seed: 9, n: 3, bits: "001" }
+  - { seed: 10, n: 3, bits: "100" }
+  - { seed: 11, n: 3, bits: "110" }
+  headers:
+  - { name: "note.txt", name-hex: "6E6F74652E747874", mime: "text/plain", segments: 0, width: 0, height: 0, strip: 0, wave: "-", content: "48656C6C6F2C20526573515221", packed: "746578742F706C61696E206E6F74652E7478742030203020302030202D0A48656C6C6F2C20526573515221" }
+  - { name: "my photo é.webp", name-hex: "6D792070686F746F20C3A92E77656270", mime: "image/webp", segments: 3, width: 1600, height: 1200, strip: 100, wave: "-", content: "-", packed: "696D6167652F77656270206D7925323070686F746F2532302543332541392E7765627020332031363030203132303020313030202D0A" }
+  - { name: "song.aac", name-hex: "736F6E672E616163", mime: "audio/aac", segments: 4, width: 6000, height: 2000, strip: 0, wave: "004080FF", content: "-", packed: "617564696F2F61616320736F6E672E61616320342036303030203230303020302030303430383046460A" }
+  units: # `bytes` as one unit, at its position in the transfer
+  - { sealed-with-key: false, position: 0, bytes: "746578742F706C61696E206E6F74652E7478742030203020302030202D0A48656C6C6F2C20526573515221", unit: "00C1E3F76DC361DD6D746578742F706C61696E206E6F74652E7478742030203020302030202D0A48656C6C6F2C20526573515221" }
+  - { sealed-with-key: true, position: 0, bytes: "746578742F706C61696E206E6F74652E7478742030203020302030202D0A48656C6C6F2C20526573515221", unit: "01F63848664787736A223A39EE984C8FC320D2CCEB3E8C29797A97ED10EAF3407238E13637C8982426A55168365327B7A96DA3587B359225F9FFFEFF5CC4D3B7E27574167D921740FBBB023D04A2286B6ABF2931" }
+  - { sealed-with-key: false, position: 3, bytes: "68656C6C6F", unit: "00F736660A71AA78F268656C6C6F" }
+  - { sealed-with-key: true, position: 3, bytes: "68656C6C6F", unit: "011A30D14F854FE02835136266CEC81679EA4B51D0773CD9CF33DE34C352CFF8F6CA2BE5E75B93044B37D10ADF9E" }
+  transfers: # `sent`: a sender must show exactly these codes; otherwise a receiver must be able to follow them
+  - name: still
+    sent: true
+    density: 700
+    header: { name: "note.txt", mime: "text/plain", width: 0, height: 0, strip: 0, wave: "-" }
+    segments:
+      - "48656C6C6F2C20526573515221"
+    codes:
+      - "STGD01F33/0102030405060708/0/84/0/7B0857%-CP5HZIDAG7F7UOU92UO9TQCXTGWH3GFD9JA62$XUZJE9LSF27NAJ%*45DA2*6.05%ILBTK-PFILI9RVTAWXWBJYQDSSIUEG*FC.23$VXC0GQ0.45CMDF95"
+  - name: picture
+    sent: false
+    density: 150
+    header: { name: "photo.webp", mime: "image/webp", width: 1600, height: 1200, strip: 100, wave: "-" }
+    segments:
+      - "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D"
+      - "FFFEFDFCFBFAF9F8F7F6F5F4F3F2F1F0EFEEEDECEBEAE9E8E7E6E5E4E3E2E1E0DFDEDDDCDBDAD9D8D7D6D5D4D3D2D1D0CFCECDCCCBCAC9C8C7C6C5C4C3C2C1C0BFBEBDBCBBBAB9B8B7B6B5B4B3B2B1B0AFAEADACABAAA9A8A7A6A5A4A3A2A1A09F9E9D9C9B9A999897969594939291908F8E8D8C8B8A898887868584838281807F7E"
+      - "4142434445464748494A4B4C4D4E4F5051525354"
+    codes:
+      - "STGD01F33/0102030405060708/0/81/0//90CXUKZHFT2*17FEH1CVYHLHRQ-CQ5:M:QRFPC7I7IJ5M N.XNDE8$19VRD: R1.R*N8BDI.SM*WKP4C3R1JBSM+ERHNOF401F*MS9JVVCH4GG53LIMKJJ0:4"
+      - "STGD01F33/0102030405060708/1/71/0/G80URI EJR-NXQAUTKRM76*AN*S1CJ5CWU:166E1JLMNAG6D 1ADI1P:6.SVI:VF.BW54R%AFVIE87SXOLXLC0PV NX.LV05UCHO/Q*/1+:L.AFZ18/1TB08%:P1PDN7B:$V7:DECD5A8 VOJSQK$E.M77YU/NDC34AR9U%9OU0SUEP+KTYSE%S31RYLO2FWI0QGLC4BKN L2XM6BAI8K"
+      - "STGD01F33/0102030405060708/2/171/0/1709WCY-1BIDW33V3B0IJET8N8V+RL:0O-*77ORG+KUJSXJ5WI4JPL/L831DEA4K%9XOT$5WGDP-Z05:C0J2DSHDF6933PRGV90:BI12PF/HU1QN%MAFGH.QQG8FF8UN9"
+      - "STGD01F33/0102030405060708/2/171/1/4K80N68DP +4Z%BF.U+88C*6Q8LF%5*UAS-I%N221964PA1RZ37H20*+JE+7F.8-TNKNID6FBF2DI1WX2:ONO11D:EL33U/V*4O*VIOAI*VK$B4B41P VUX9-04:M8 DR"
+      - "STGD01F33/0102030405060708/2/171/1048576/1709WCY-1BIDW33V3B0IJET8N8V+RL:0O-*77ORG+KUJSXJ5WI4JPL/L831DEA4K%9XOT$5WGDP-Z05:C0J2DSHDF6933PRGV90:BI12PF/HU1QN%MAFGH.QQG8FF8UN9"
+      - "STGD01F33/0102030405060708/3/61/0/EA0WID0L43YUTI3/A9EPJKJVQ3902MMACQFOB4V2G1L*UBTB0.F6IOUN6GC1S+PL%1W43 C0$UP91CGDTKBUI4D2YV$RLTFQ6.3/%ACM90D04*3I6O8NKOSQC8CD*O4/IV4VBYNY*7U:4MA1T11Y4K0Y23/S1YLP3IR88JR5PI496O4DAGWJ.N6"

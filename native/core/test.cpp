@@ -1,6 +1,9 @@
-// Checks the C++ core against vector files (test/vectors/streams.txt, and the vectors of
-// spec/steganoscope.yaml as test/native.test.mjs writes them) and times a 4 MiB transfer.
-// streams.txt is fixed: it was produced by the JavaScript implementation this core replaced.
+// Checks the C++ core against the vector files (test/vectors/, and the vectors of spec/steganoscope.yaml
+// as test/native.test.mjs writes them) and against what it must refuse, and times a 4 MiB transfer.
+// primitives.txt and sealing.txt are fixed: they were produced by the JavaScript implementation this
+// core replaced, and hold what the transfer is built from: the masks, SHA-256 and XChaCha20-Poly1305
+// under HMAC-derived keys. The vectors of the units and the transfer come from this core itself: they
+// stop the format changing unnoticed, they do not show it agrees with anything else.
 // Usage: test <vectors file>...
 #include <algorithm>
 #include <chrono>
@@ -10,6 +13,7 @@
 #include <sstream>
 
 #include "containers.hpp"
+#include "monocypher.h"
 #include "qr.hpp"
 #include "steganoscope.hpp"
 #include "stream.hpp"
@@ -26,13 +30,13 @@ static Bytes unhex(const std::string &s) {
   return out;
 }
 
-static int frames = 0, feeds = 0, cases = 0, containers = 0;
+static int checked = 0;
 
 // A field of a vector line: hex, or "-" for nothing.
 static Bytes field(std::istringstream &ls) {
   std::string s;
   ls >> s;
-  return s == "-" ? Bytes() : unhex(s);
+  return unhex(s);
 }
 static std::string text(std::istringstream &ls) {
   const Bytes b = field(ls);
@@ -54,43 +58,72 @@ static std::string error(F f) {
   return "";
 }
 
+// XChaCha20-Poly1305 as the units use it: `plain` under `enc`, `nonce` and `ad`, and back.
+static void aead(const Bytes &enc, const Bytes &nonce, const Bytes &ad, const Bytes &plain, const Bytes &sealed, const std::string &what) {
+  Bytes out(plain.size() + 16);
+  crypto_aead_lock(out.data(), out.data() + plain.size(), enc.data(), nonce.data(), ad.data(), ad.size(), plain.data(), plain.size());
+  CHECK(out == sealed, what + ": sealing");
+  Bytes back(plain.size());
+  CHECK(sealed.size() == plain.size() + 16 &&
+            crypto_aead_unlock(back.data(), sealed.data() + plain.size(), enc.data(), nonce.data(), ad.data(), ad.size(), sealed.data(), plain.size()) == 0 &&
+            back == plain,
+        what + ": opening");
+}
+
+// A transfer from the spec: what a sender is given, and the codes it shows.
+struct Case {
+  std::string name;
+  std::optional<Key> key;
+  TransferId id{};
+  uint32_t density = 0;
+  bool sent = false;  // a sender must show exactly these codes, and not only a receiver follow them
+  Header header;
+  std::vector<Bytes> segments;
+  std::vector<std::string> codes;
+};
+
+static void runCase(const Case &c) {
+  if (c.name.empty()) return;
+  Sender tx(c.id, c.header, c.segments, c.key ? &*c.key : nullptr);
+  for (size_t i = 0; c.sent && i < c.codes.size(); i++) CHECK(tx.next(c.density) == c.codes[i], "transfer " + c.name + ": code " + std::to_string(i));
+  StreamReceiver rx({Key{}, c.key.value_or(Key{})});
+  Header got;
+  std::map<uint32_t, Bytes> parts;
+  for (const std::string &code : c.codes) {
+    const Arrived a = rx.push(code, 0);
+    if (a.status != Arrived::Opened) continue;
+    if (a.header) got = *a.header;
+    else parts[a.unit] = a.data;
+  }
+  const bool whole = c.segments.size() == 1 && got.segments == 0;
+  CHECK(rx.complete() && got.name == c.header.name && got.mime == c.header.mime, "transfer " + c.name + ": opens");
+  CHECK(whole ? got.content == c.segments[0] : parts.size() == c.segments.size(), "transfer " + c.name + ": has everything");
+  for (size_t i = 0; !whole && i < c.segments.size(); i++) CHECK(parts[uint32_t(i + 1)] == c.segments[i], "transfer " + c.name + ": segment " + std::to_string(i + 1));
+  checked++;
+}
+
 static void runFile(const char *path) {
   std::ifstream in(path);
   CHECK(in.good(), std::string("no vectors file ") + path);
-  std::string line, name;
-  Bytes container;
-  std::optional<Encoder> enc;
-  Receiver rx;
-  bool done = true, fed = false;
-  auto finish = [&] { CHECK(done || !fed, "case " + name + ": the reception did not complete"); };
-
+  std::string line;
+  Case current;
   while (std::getline(in, line)) {
     std::istringstream ls(line);
     std::string kind;
     ls >> kind;
     const std::string rest = line.size() > kind.size() ? line.substr(kind.size() + 1) : "";
-    if (kind == "mask") {
+    if (kind == "mask" || kind == "systematic") {  // seed, n, bits
       uint32_t seed, n; std::string bits;
       ls >> seed >> n >> bits;
-      const auto m = mask(seed, n);
+      const auto m = kind == "mask" ? mask(seed, n) : systematicMask(seed, n);
       std::string got;
       for (uint32_t j = 0; j < n; j++) got += char('0' + ((m[j / 64] >> (j % 64)) & 1));
-      CHECK(got == bits, "mask " + std::to_string(seed));
+      CHECK(got == bits, kind + " " + std::to_string(seed));
     } else if (kind == "sha256") {
       std::string a, b;
       ls >> a >> b;
       const Bytes in = unhex(a);
       CHECK(hex(sha256(in.data(), in.size()).data(), 32) == b, "sha256 of " + std::to_string(in.size()) + " bytes");
-    } else if (kind == "case") {
-      finish();
-      cases++;
-      uint32_t block;
-      ls >> name >> block;
-      std::getline(in, line);
-      container = unhex(line.substr(10));
-      enc.emplace(container, block);
-      rx = Receiver();
-      done = fed = false;
     } else if (kind == "base45") {
       std::string a, b;
       ls >> a;
@@ -98,65 +131,69 @@ static void runFile(const char *path) {
       const Bytes raw = unhex(a);
       CHECK(b45encode(raw.data(), raw.size()) == b, "base45 encode " + b);
       CHECK(b45decode(b) == raw, "base45 decode " + b);
-    } else if (kind == "streamid") {
-      std::string a, b;
-      ls >> a >> b;
-      CHECK(streamId(unhex(a)) == b, "stream id " + b);
-    } else if (kind == "frame") {
-      const size_t sp = rest.find(' ');
-      const uint32_t seed = uint32_t(std::stoul(rest.substr(0, sp)));
-      CHECK(enc->frame(seed) == rest.substr(sp + 1), "case " + name + ": frame " + std::to_string(seed));
-      frames++;
-    } else if (kind == "feed") {
-      feeds++;
-      fed = true;
-      if (done) continue;
-      const auto r = rx.push(rest, 0);
-      CHECK(r.status == Pushed::Progress || r.status == Pushed::Complete, "case " + name + ": a valid frame was not taken");
-      if (r.status == Pushed::Complete) {
-        CHECK(r.container == container, "case " + name + ": wrong container");
-        CHECK(rx.push(rest, 0).status == Pushed::Ignored, "case " + name + ": completed stream not closed");
-        done = true;
-      }
-    } else if (kind == "reject") {
-      CHECK(!parseFrame(rest), "accepted: " + rest);
-    } else if (kind == "keyid") {
-      const Key key = keyOf(field(ls));
-      std::string want;
-      ls >> want;
-      CHECK(hex(keyId(key).data(), 8) == want, "key id " + want);
-    } else if (kind == "seal") {  // key, inner, sealed
-      containers++;
+    } else if (kind == "seal") {
+      // The sealing of the JavaScript this core replaced: key, inner, then 0x06 || key id (8) || nonce (24) ||
+      // cipher || mac. The key id is only part of what is authenticated here.
+      checked++;
       const Key key = keyOf(field(ls));
       const Bytes inner = field(ls), sealed = field(ls);
+      const Bytes ad(sealed.begin(), sealed.begin() + 9), nonce(sealed.begin() + 9, sealed.begin() + 33), rest(sealed.begin() + 33, sealed.end());
+      const auto enc = hmacSha256(key.data(), 32, reinterpret_cast<const uint8_t *>("steganoscope enc"), 16);
+      const auto iv = hmacSha256(key.data(), 32, reinterpret_cast<const uint8_t *>("steganoscope iv"), 15);
+      const auto n = hmacSha256(iv.data(), 32, inner.data(), inner.size());
       const std::string what = "sealing " + std::to_string(inner.size()) + " bytes";
-      CHECK(seal(key, inner) == sealed, what);
-      CHECK(unseal(sealed, {Key{}, key}) == inner, what + ": opening");
-    } else if (kind == "pack") {  // name, mime, bytes, container
-      containers++;
-      const std::string fileName = text(ls), mime = text(ls);
-      const Bytes bytes = field(ls), want = field(ls);
-      CHECK(packFile(fileName, mime, bytes.data(), bytes.size()) == want, "packing " + fileName);
-      const FileItem f = openFile(want);
-      CHECK(f.name == (fileName.empty() ? "file" : fileName) && f.bytes == bytes, "opening " + fileName);
-    } else if (kind == "open") {  // key, container, name, mime, bytes
-      containers++;
+      CHECK(Bytes(n.begin(), n.begin() + 24) == nonce, what + ": the nonce");
+      aead(Bytes(enc.begin(), enc.end()), nonce, ad, inner, rest, what);
+    } else if (kind == "aead") {  // key, enc-key, nonce, ad, plain, sealed
+      checked++;
       const Key key = keyOf(field(ls));
-      const Bytes c = field(ls);
-      const std::string fileName = text(ls), mime = text(ls);
-      const Bytes bytes = field(ls);
-      const FileItem f = openContainer(c, {key});
-      CHECK(f.name == fileName && f.mime == mime && f.bytes == bytes, "opening " + fileName);
-    } else if (kind == "refuse") {  // key, container, message
-      containers++;
-      const Key key = keyOf(field(ls));
-      const Bytes c = field(ls);
-      std::string message;
-      std::getline(ls >> std::ws, message);
-      CHECK(error([&] { openContainer(c, {key}); }) == message, "not refused: " + message);
+      const Bytes enc = field(ls), nonce = field(ls), ad = field(ls), plain = field(ls), sealed = field(ls);
+      const auto derived = hmacSha256(key.data(), 32, reinterpret_cast<const uint8_t *>("steganoscope enc"), 16);
+      CHECK(Bytes(derived.begin(), derived.end()) == enc, "aead: the key derived");
+      aead(enc, nonce, ad, plain, sealed, "aead");
+    } else if (kind == "header") {  // packed, name, mime, segments, width, height, strip, wave, content
+      checked++;
+      Header h;
+      const Bytes packed = field(ls);
+      h.name = text(ls), h.mime = text(ls);
+      ls >> h.segments >> h.width >> h.height >> h.strip;
+      h.wave = field(ls), h.content = field(ls);
+      CHECK(packHeader(h) == packed, "header " + h.name + ": packing");
+      const Header o = openHeader(packed);
+      CHECK(o.name == h.name && o.mime == h.mime && o.segments == h.segments && o.width == h.width && o.height == h.height && o.strip == h.strip &&
+                o.wave == h.wave && o.content == h.content,
+            "header " + h.name + ": opening");
+    } else if (kind == "unit") {  // key or -, transfer, position, plain, sealed
+      checked++;
+      const Bytes k = field(ls), t = field(ls);
+      uint32_t position;
+      ls >> position;
+      const Bytes plain = field(ls), sealed = field(ls);
+      TransferId id{};
+      std::copy_n(t.begin(), 8, id.begin());
+      const Key key = keyOf(k);
+      CHECK(sealUnit(k.empty() ? nullptr : &key, id, position, plain) == sealed, "unit " + std::to_string(position) + ": sealing");
+      CHECK(openUnit(sealed, {Key{}, key}, id, position) == plain, "unit " + std::to_string(position) + ": opening");
+    } else if (kind == "transfer") {  // name, key or -, transfer, density, then the header as for `header`
+      runCase(current);
+      current = Case();
+      std::string name;
+      ls >> name;
+      const Bytes k = field(ls), t = field(ls);
+      current.name = name;
+      if (!k.empty()) current.key = keyOf(k);
+      std::copy_n(t.begin(), 8, current.id.begin());
+      ls >> current.density >> current.sent;
+      current.header.name = text(ls), current.header.mime = text(ls);
+      ls >> current.header.width >> current.header.height >> current.header.strip;
+      current.header.wave = field(ls);
+    } else if (kind == "segment") {
+      current.segments.push_back(unhex(rest));
+    } else if (kind == "code") {
+      current.codes.push_back(rest);
     }
   }
-  finish();
+  runCase(current);
 }
 
 static Bytes noise(size_t n, uint32_t seed) {
@@ -166,39 +203,52 @@ static Bytes noise(size_t n, uint32_t seed) {
   return c;
 }
 
-// What opening a container must refuse.
-static void adverseContainers() {
+// What opening a unit or a header must refuse.
+static void adverseUnits() {
   const Key key = keyOf(noise(32, 11)), other = keyOf(noise(32, 12));
+  const TransferId id{1, 2, 3, 4, 5, 6, 7, 8};
   const std::string name = "plan.txt", words = "meet at the stadium at 6";
-  const Bytes file = packFile(name, "text/plain", reinterpret_cast<const uint8_t *>(words.data()), words.size());
-  const Bytes sealed = seal(key, file);
+  const Bytes header = packHeader(Header{name, "text/plain", 0, 0, 0, 0, Bytes(words.begin(), words.end())});
+  const Bytes sealed = sealUnit(&key, id, 0, header);
   CHECK(std::search(sealed.begin(), sealed.end(), name.begin(), name.end()) == sealed.end(), "sealed: the name does not show");
   CHECK(std::search(sealed.begin(), sealed.end(), words.begin(), words.end()) == sealed.end(), "sealed: the content does not show");
-  CHECK(openContainer(sealed, {other, key}).name == name, "sealed: any of the keys opens");
-  CHECK(openContainer(file, {}).name == name, "unsealed: opens without keys");
-  CHECK(!unseal(sealed, {other}), "sealed: no key, nothing");
-  CHECK(error([&] { openContainer(sealed, {other}); }) == "sealed with a key this build does not have", "sealed: no key, refused");
-  for (const size_t i : {size_t(0), size_t(1), size_t(9), size_t(33), sealed.size() - 1}) {
+  CHECK(openUnit(sealed, {other, key}, id, 0) == header, "sealed: any of the keys opens");
+  CHECK(sealUnit(&key, id, 0, header) == sealed && sealUnit(&key, id, 1, header) != sealed, "sealed: the same bytes, unless moved");
+  CHECK(!error([&] { openUnit(sealed, {other}, id, 0); }).empty() && !error([&] { openUnit(sealed, {}, id, 0); }).empty(), "sealed: no key, refused");
+  for (size_t i = 0; i < sealed.size(); i++) {
     Bytes bad = sealed;
     bad[i] ^= 1;
-    CHECK(!error([&] { openContainer(bad, {key}); }).empty(), "sealed: changed byte " + std::to_string(i) + " accepted");
+    CHECK(!error([&] { openUnit(bad, {key}, id, 0); }).empty(), "sealed: changed byte " + std::to_string(i) + " accepted");
   }
-  for (size_t n = 0; n < 49; n++)
-    CHECK(!error([&] { openContainer(Bytes(sealed.begin(), sealed.begin() + n), {key}); }).empty(), "sealed: cut to " + std::to_string(n));
-  CHECK(error([&] { openContainer(seal(key, sealed), {key}); }) == "unknown container type", "sealed: no nesting");
-  for (const std::string meta : {"text/plain x", "text/plain %\n", "text/plain %4\n", "text/plain %ZZ\n", "text/plain %FF\n", "text/plain %C0%AF\n"}) {
-    Bytes c{TAG_FILE};
-    c.insert(c.end(), meta.begin(), meta.end());
-    CHECK(error([&] { openFile(c); }) == "malformed container", "file: accepted " + meta);
+  for (size_t n = 0; n < 41; n++)
+    CHECK(!error([&] { openUnit(Bytes(sealed.begin(), sealed.begin() + long(n)), {key}, id, 0); }).empty(), "sealed: cut to " + std::to_string(n));
+  const Bytes open = sealUnit(nullptr, id, 0, header);
+  CHECK(std::search(open.begin(), open.end(), name.begin(), name.end()) != open.end(), "plain: nothing is hidden");
+  for (size_t i = 0; i < open.size(); i++) {
+    Bytes bad = open;
+    bad[i] ^= 1;
+    CHECK(!error([&] { openUnit(bad, {}, id, 0); }).empty(), "plain: changed byte " + std::to_string(i) + " accepted");
   }
-  Bytes odd{TAG_FILE, 0xff, '\n'};
-  CHECK(openFile(odd).mime == "application/octet-stream", "file: an odd type is not passed on");
+  for (const std::string name : {"%", "%4", "%ZZ", "%FF", "%C0%AF"}) {
+    const std::string line = "text/plain " + name + " 0 0 0 0 -\n";
+    CHECK(error([&] { openHeader(Bytes(line.begin(), line.end())); }) == "malformed container", "header: accepted the name " + name);
+  }
+  for (const std::string &rest : std::vector<std::string>{" 0 0 0 0 -", "x 0 0 0 0 -", "1 0 0 -", "12345678 0 0 0 0 -", "0 0 0 0 A", "0 0 0 0 0G", "0 0 0 0 " + std::string(130, 'A'), "0 0 0 0 -x"}) {
+    const std::string line = "text/plain n " + rest + "\n";
+    CHECK(!error([&] { openHeader(Bytes(line.begin(), line.end())); }).empty(), "header: accepted " + rest);
+  }
+  const std::string odd = "xx  0 0 0 0 -\n";
+  const Header o = openHeader(Bytes(odd.begin(), odd.end()));
+  CHECK(o.mime == "application/octet-stream" && o.name == "file", "header: an odd type is not passed on, an empty name is called file");
+  CHECK(!error([] { openHeader(Bytes{'a', ' ', 'b', '\n'}); }).empty() && !error([] { openHeader(noise(40, 3)); }).empty(), "header: nonsense refused");
+  CHECK(openHeader(packHeader(Header{std::string(59, 'x') + "\xc3\xa9", "image/png"})).name == std::string(59, 'x'), "header: long names are cut between characters");
 }
 
-// The codes drawn for the frames.
+// The codes drawn for the transfer.
 static void adverseQr() {
-  const Encoder e(noise(60000, 5), 700);
-  const Bytes q = qrPixels(e.frame(1));
+  Sender tx(TransferId{1}, Header{"a.bin", "application/octet-stream"}, {noise(60000, 5)}, nullptr);
+  const std::string one = tx.next(700), two = tx.next(700);
+  const Bytes q = qrPixels(one);
   size_t side = 0;
   while (side * side < q.size()) side++;
   CHECK(side * side == q.size() && (side - 8 - 21) % 4 == 0, "QR: a square of a QR version");
@@ -208,76 +258,30 @@ static void adverseQr() {
       if (x < 4 || y < 4 || x >= side - 4 || y >= side - 4) quiet = quiet && q[y * side + x] == 255;
   CHECK(quiet, "QR: quiet zone");
   for (size_t i = 0; i < 7; i++) CHECK(q[4 * side + 4 + i] == 0 && q[(4 + i) * side + 4] == 0, "QR: finder pattern");
-  CHECK(qrPixels(e.frame(1)) == q && qrPixels(e.frame(2)) != q, "QR: follows the text");
+  CHECK(qrPixels(one) == q && qrPixels(two) != q, "QR: follows the text");
   CHECK(!error([] { qrPixels(std::string(5000, 'A')); }).empty(), "QR: too long a text is refused");
-  CHECK(blockFor(1000, 700) == 700 && blockFor(MAX_LEN, 700) == 1024, "block size");
 }
 
-// What the receiver must refuse or survive.
+// Base45 and the decoder on their own.
 static void adverse() {
-  const std::string protocol(PROTOCOL);
   CHECK(b45decode("GGW") == std::nullopt && b45decode("a") == std::nullopt, "base45: bad input refused");
   for (size_t n = 0; n < 12; n++) {
     const Bytes x = noise(n, uint32_t(n));
     CHECK(b45decode(b45encode(x.data(), x.size())) == x, "base45 round trip of " + std::to_string(n));
   }
-
-  const Encoder e(noise(3000, 1), 300);
-  CHECK(e.frame(1).find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:") == std::string::npos, "frames are QR alphanumeric");
-  CHECK(!parseFrame("HTTPS://STEGANOSCOPE.APP/SCAN"), "a link is not a frame");
-  CHECK(!parseFrame("STG000000/0123456789ABCDEF/1/4/1/000000"), "another revision is not read");
-
-  {  // a frame whose n or len disagrees with its stream is ignored, not merged
-    Receiver rx;
-    CHECK(rx.push(e.frame(1), 0).status == Pushed::Progress, "mismatch: first frame taken");
-    const std::string f = e.frame(2), prefix = protocol + '/' + e.id + '/';
-    CHECK(rx.push(prefix + std::to_string(e.n + 1) + f.substr(f.find('/', prefix.size())), 0).status == Pushed::Ignored, "mismatch: ignored");
-  }
-  {  // a completed stream is delivered exactly once
-    Receiver rx;
-    int completed = 0;
-    for (uint32_t s = 1; s < 60; s++) completed += rx.push(e.frame(s), 0).status == Pushed::Complete;
-    CHECK(completed == 1, "delivered once");
-  }
-  {  // a corrupt reconstruction is reported, and the stream held for a while
-    const Encoder c(noise(1000, 2), 100);
-    auto forged = [&](uint32_t s) { return c.frame(s).replace(protocol.size() + 1, 16, "0123456789ABCDEF"); };
-    Receiver rx;
-    Pushed r;
-    uint32_t s = 1;
-    while ((r = rx.push(forged(s++), 0)).status == Pushed::Progress) {}
-    CHECK(r.status == Pushed::Corrupt && r.container.empty(), "corrupt: reported without bytes");
-    CHECK(rx.push(forged(1000), 4000).status == Pushed::Ignored, "corrupt: held");
-    CHECK(rx.push(forged(1001), 6000).status == Pushed::Progress, "corrupt: may be retried");
-  }
-  {  // hold()
-    Receiver rx;
-    rx.push(e.frame(1), 0);
-    rx.hold(e.id, 60000);
-    CHECK(rx.push(e.frame(2), 100).status == Pushed::Ignored, "held stream ignored");
-    CHECK(rx.push(e.frame(2), 60001).status == Pushed::Progress, "held stream taken again");
-  }
-  {  // shuffled, with 30% lost
-    const Bytes c = noise(9000, 3);
-    const Encoder x(c, 200);
-    std::mt19937 g(4);
-    std::vector<uint32_t> seeds;
-    for (uint32_t s = 1; s <= 150; s++)
-      if (g() % 10 >= 3) seeds.push_back(s);
-    std::shuffle(seeds.begin(), seeds.end(), g);
-    Receiver rx;
-    Pushed r;
-    for (uint32_t s : seeds)
-      if ((r = rx.push(x.frame(s), 0)).status == Pushed::Complete) break;
-    CHECK(r.status == Pushed::Complete && r.container == c, "shuffled and lossy round trip");
-  }
-  for (uint32_t n : {8u, 40u, 150u}) {  // about n + 2 symbols are needed
+  CHECK(systematicMask(2, 5) == std::vector<uint64_t>{4} && systematicMask(0, 1) == std::vector<uint64_t>{1}, "the first k symbols are the blocks");
+  for (uint32_t seed = 0; seed < 5000; seed++)
+    for (const uint32_t n : {1u, 2u, 33u}) {
+      const auto m = systematicMask(seed, n);
+      CHECK(std::any_of(m.begin(), m.end(), [](uint64_t w) { return w != 0; }), "no symbol is empty");
+    }
+  for (uint32_t n : {8u, 40u, 150u}) {  // about n + 2 symbols are needed, once the blocks themselves are past
     std::mt19937 g(n);
     const int trials = 200;
     double total = 0;
     for (int t = 0; t < trials; t++) {
       Decoder d(n, n * 16);
-      uint32_t s = g(), used = 1;
+      uint32_t s = n + g() % 1000000, used = 1;
       while (!d.add(s++, Bytes(16, 0))) used++;
       total += used;
     }
@@ -429,52 +433,28 @@ int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "no vectors file\n"); return 2; }
   for (int i = 1; i < argc; i++) runFile(argv[i]);
   adverse();
-  adverseContainers();
+  adverseUnits();
   adverseQr();
   streaming();
 
-  // One block: whatever number a still code starts from, that single code delivers the content.
-  {
-    const Bytes c(85, 7);
-    const Encoder e(c, 700);
-    bool all = e.n == 1;
-    for (uint32_t s : {0u, 1u, 2u, 3u, 4u, 1000u, 0x7fffffffu, 0xffffffffu}) {
-      Receiver rx;
-      all = all && rx.push(e.frame(e.useful(s)), 0).status == Pushed::Complete;
-    }
-    CHECK(all, "single code: delivers on its own");
-  }
-
-  // Deferred reassembly: Ready first, then take() and assemble().
-  {
-    std::mt19937 g(3);
-    Bytes c(5000);
-    for (auto &x : c) x = uint8_t(g());
-    Encoder e(c, 300);
-    Receiver deferred(8, true);
-    Pushed r;
-    uint32_t s = 1;
-    while ((r = deferred.push(e.frame(s), 0)).status == Pushed::Progress) s++;
-    CHECK(r.status == Pushed::Ready && r.container.empty(), "deferred: reported ready without reassembling");
-    CHECK(deferred.push(e.frame(s + 1), 0).status == Pushed::Ignored, "deferred: no frames taken once ready");
-    auto d = deferred.take(r.id);
-    CHECK(d.has_value() && !deferred.take(r.id), "deferred: taken exactly once");
-    CHECK(d && Receiver::assemble(r.id, *d).container == c, "deferred: reassembles the container");
-  }
-
-  // 4 MiB of noise at 1,200 bytes per block, about 3,500 blocks: encode and decode.
+  // 4 MiB of noise in segments as large as a unit may be, at the densest a code may be: send and receive.
   std::mt19937 gen(7);
-  Bytes big(MAX_LEN);
-  for (auto &x : big) x = uint8_t(gen());
+  std::vector<Bytes> parts;
+  for (size_t i = 0; i < MAX_LEN / 65000 + 1; i++) parts.push_back(Bytes(i < MAX_LEN / 65000 ? 65000 : MAX_LEN % 65000));
+  for (auto &p : parts)
+    for (auto &x : p) x = uint8_t(gen());
   const auto t0 = std::chrono::steady_clock::now();
-  Encoder e(big, 1200);
-  Decoder d(e.n, e.len);
-  uint32_t seed = 1;
-  while (!d.add(seed, parseFrame(e.frame(seed))->data)) seed++;
-  const bool same = d.solve() == big;
+  Sender tx(TransferId{7}, Header{"big.bin", "application/octet-stream"}, parts, nullptr);
+  StreamReceiver rx({});
+  uint32_t codes = 0, opened = 0;
+  bool same = true;
+  while (!rx.complete() && codes < 100000) {
+    const Arrived a = rx.push(tx.next(MAX_B), codes++ * 66.0);
+    if (a.status == Arrived::Opened && !a.header) same = same && a.data == parts[a.unit - 1], opened++;
+  }
   const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  CHECK(same, "4 MiB round trip");
-  std::printf("%d containers; %d cases, %d frames, %d feeds; n=%u: encode + decode %.2f s, %u symbols\n", containers, cases, frames, feeds, e.n, secs, seed);
+  CHECK(same && rx.complete() && opened == parts.size(), "4 MiB round trip");
+  std::printf("%d vectors and transfers; 4 MiB in %zu segments: %u codes, send and receive %.2f s\n", checked, parts.size(), codes, secs);
   if (failures) std::fprintf(stderr, "%d failures\n", failures);
   return failures ? 1 : 0;
 }

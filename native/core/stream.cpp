@@ -152,7 +152,7 @@ Arrived StreamReceiver::push(std::string_view raw, double now) {
   auto it = partial_.find(f->unit);
   if (it == partial_.end()) {
     if (f->unit && held_ + f->len > max_) return out;  // the header is always taken
-    it = partial_.emplace(f->unit, Decoder(f->k, f->len, true)).first;
+    it = partial_.emplace(f->unit, Decoder(f->k, f->len)).first;
     held_ += f->len;
   } else if (it->second.len != f->len) {
     return out;

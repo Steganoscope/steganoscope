@@ -1,4 +1,5 @@
-// The streaming transfer: content sent as units that are each usable on arrival.
+// The transfer: content sent as units that are each usable on arrival (spec/steganoscope.yaml `code`
+// and `symbols`; docs/protocol.md).
 //
 // A code is "<STREAM>/<transfer id>/<unit>/<unit length>/<seed>/<base45 symbols>". Unit 0 is the
 // header, the others are segments. A unit of len bytes is cut into k = ceil(len / SYMBOL) blocks of
@@ -14,8 +15,13 @@
 
 namespace steganoscope {
 
-inline constexpr std::string_view STREAM = "STS1";  // provisional, until the spec has it
+// Derived from `parameters` in the spec: the tests say what to put here when they change.
+inline constexpr std::string_view STREAM = "STGD01F33";
 inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 65535;
+// The most bytes of symbols in one code, which is as dense as a code may be.
+inline constexpr uint32_t MAX_B = 2900;
+// The most content the app sends. This is the sender's own limit: the protocol allows far more.
+inline constexpr uint32_t MAX_LEN = 1u << 22;
 // A single segment up to this size travels inside the header.
 inline constexpr uint32_t INLINE = 4096;
 // One code in this many is the header, so that a receiver that joins late soon knows what it is getting.

@@ -10,28 +10,23 @@ const root = new URL('..', import.meta.url).pathname;
 const works = c => spawnSync(c, ['--version']).status === 0;
 const cxx = ['c++', 'g++', 'clang++'].find(works), cc = ['cc', 'gcc', 'clang'].find(works);
 
-const hex = s => Buffer.from(s).toString('hex') || '-';
+const hex = s => Buffer.from(s).toString('hex').toUpperCase() || '-';
 
 // The spec's vectors, in the line format native/core/test.cpp reads.
 function specVectors() {
-  const { mask, base45, stream, sealed, containers: c } = spec.vectors;
-  const opened = (container, f) => `open ${c.key} ${container} ${hex(f.name)} ${hex(f.mime)} ${f.bytes}`;
-  const file = c.file.opened;
+  const v = spec.vectors;
   return [
-    `mask ${mask.seed} ${mask.n} ${mask.bits}`,
-    ...base45.map(v => `base45 ${Buffer.from(v.text).toString('hex')} ${v.base45}`),
-    `streamid ${stream.container} ${stream['stream-id']}`,
-    `case spec ${stream.block}`,
-    `container ${stream.container}`,
-    ...stream.frames.map((f, i) => `frame ${i + 1} ${f}`),
-    `keyid ${sealed.key} ${sealed['key-id']}`,
-    `seal ${sealed.key} ${stream.container} ${sealed.container}`,
-    `keyid ${c.key} ${c['sealed-file'].opened['key-id']}`,
-    `seal ${c.key} ${c['sealed-file'].opened.inner} ${c['sealed-file'].container}`,
-    `pack ${hex(file.name)} ${hex(file.mime)} ${file.bytes} ${c.file.container}`,
-    opened(c.file.container, file),
-    opened(c['sealed-file'].container, file),
-    ...c.reject.map(r => `refuse ${c.key} ${r.container} ${r.error}`),
+    `mask ${v.mask.seed} ${v.mask.n} ${v.mask.bits}`,
+    ...v.base45.map(b => `base45 ${hex(b.text)} ${b.base45}`),
+    ...v.systematic.map(m => `systematic ${m.seed} ${m.n} ${m.bits}`),
+    `aead ${v.aead.key} ${v.aead['enc-key']} ${v.aead.nonce} ${v.aead.ad} ${v.aead.plain} ${v.aead.sealed}`,
+    ...v.headers.map(h => `header ${h.packed} ${h['name-hex']} ${hex(h.mime)} ${h.segments} ${h.width} ${h.height} ${h.strip} ${h.wave} ${h.content}`),
+    ...v.units.map(u => `unit ${u['sealed-with-key'] ? v.key : '-'} ${v.transfer} ${u.position} ${u.bytes} ${u.unit}`),
+    ...v.transfers.flatMap(t => [
+      `transfer ${t.name} ${v.key} ${v.transfer} ${t.density} ${t.sent ? 1 : 0} ${hex(t.header.name)} ${hex(t.header.mime)} ${t.header.width} ${t.header.height} ${t.header.strip} ${t.header.wave}`,
+      ...t.segments.map(s => `segment ${s}`),
+      ...t.codes.map(c => `code ${c}`),
+    ]),
   ].join('\n') + '\n';
 }
 
@@ -42,7 +37,7 @@ test('the C++ core reproduces the vectors and refuses what it should', { skip: !
   execFileSync(cc, ['-std=c99', '-O2', '-c', '-o', mono, `${vendor}/monocypher/monocypher.c`], { cwd: root });
   execFileSync(cxx, ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', `-I${vendor}/monocypher`, `-I${vendor}/qrcodegen`, '-o', exe,
     'native/core/steganoscope.cpp', 'native/core/containers.cpp', 'native/core/qr.cpp', 'native/core/stream.cpp', `${vendor}/qrcodegen/qrcodegen.cpp`, 'native/core/test.cpp', mono], { cwd: root });
-  const r = spawnSync(exe, ['test/vectors/streams.txt', 'test/vectors/containers.txt', fromSpec], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync(exe, ['test/vectors/primitives.txt', 'test/vectors/sealing.txt', fromSpec], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   console.log('  ' + r.stdout.trim());
 });

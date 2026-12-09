@@ -5,7 +5,7 @@
 | Path | Content |
 |---|---|
 | `spec/steganoscope.yaml` | Protocol parameters and test vectors; the protocol identifier is derived from them |
-| `native/core/` | The protocol in C++: frames, erasure code, containers, sealing, QR drawing |
+| `native/core/` | The protocol in C++: codes, erasure code, units, sealing, QR drawing |
 | `native/vendor/` | Monocypher (encryption) and Project Nayuki's QR code generator, unchanged copies |
 | `native/` | `@steganoscope/native`: the core bound to the app with Nitro modules |
 | `app/` | The Expo app (Android and iOS) |
@@ -25,7 +25,9 @@ npm run bundle -w @steganoscope/app  # Metro bundles for Android and iOS
 
 The native test compiles `native/core` with the system compiler and runs it against the vectors of
 the spec and of `test/vectors/`. The latter are fixed: they were produced by the JavaScript
-implementation that the core replaced.
+implementation that the core replaced, and check what the transfer is built from (masks, SHA-256,
+XChaCha20-Poly1305). The vectors for units, headers and transfers in the spec came from the C++ core
+itself: they keep the format from changing unnoticed, and are not an independent check.
 
 ## Keys
 
@@ -82,10 +84,9 @@ build without it shows an error instead of starting.
 Expo Go cannot load it, so use a development build. Node cannot load it either, so the app's tests
 use a small stand-in.
 
-Reassembly of a completed stream runs on a background thread, so the camera keeps running. After
-changing the Nitro spec, run the code generator; CI fails if the generated files are out of date.
+After changing the Nitro spec, run the code generator; CI fails if the generated files are out of date.
 
 ## Protocol changes
 
-Change `parameters` in `spec/steganoscope.yaml`, set `PROTOCOL` in `native/core/steganoscope.hpp` to
+Change `parameters` in `spec/steganoscope.yaml`, set `STREAM` in `native/core/stream.hpp` to
 the identifier the tests print, and update the vectors.
