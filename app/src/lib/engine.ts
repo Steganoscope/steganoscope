@@ -7,8 +7,8 @@ export type Content = { name: string; mime: string; bytes: Uint8Array };
 
 // The same, ready to broadcast: cut into segments that are each of use on arrival (lib/prepare.ts).
 // For a picture, width, height and the height of the strip each segment holds. For sound, width is its
-// length and height that of each segment, in milliseconds, and wave its loudness. For a long text, height is its
-// lines and strip the lines in each segment (lib/segments.ts).
+// length and height that of each segment, in milliseconds, and wave its loudness. A text has none of them: it is
+// cut into pieces of about a code (lib/segments.ts).
 export type Parcel = {
   name: string; mime: string; width: number; height: number; strip: number;
   wave: Uint8Array; segments: Uint8Array[];

@@ -1,12 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { offer, seconds } from '../src/lib/levels.ts';
-
-test('time is size over the useful rate, at least a second', () => {
-  assert.equal(seconds(110_000), 20);
-  assert.equal(seconds(55_000), 10);
-  assert.equal(seconds(100), 1);
-});
+import { offer } from '../src/lib/levels.ts';
 
 test('all three versions are offered when they differ, starting on the middle one', () => {
   assert.deepEqual(offer([48_000, 103_000, 182_000], 4e6), { keep: [0, 1, 2], start: 1 });

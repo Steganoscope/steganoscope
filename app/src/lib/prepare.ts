@@ -10,7 +10,7 @@ import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import audio from '../../modules/steganoscope-audio';
 import { busiest } from './detail.ts';
 import type { Content, Parcel } from './engine.ts';
-import { chunks, isMovingWebp, soundPieces, stripHeight, textParcel } from './segments.ts';
+import { chunks, isMovingWebp, soundPieces, stripHeight, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
 
 const LONG_SIDE = 1600, QUALITY = 0.7, STRIP_BYTES = 60000, SMALL = 6000, BARS = 48;
@@ -129,11 +129,7 @@ const sound = (content: Content) => scratch(async file => {
 
 export async function prepare(content: Content): Promise<Parcel> {
   const { mime, bytes } = content;
-  if (mime.startsWith('text/')) {
-    // For a long text, `strip` is the lines in each piece and `height` the lines in all.
-    const { segments, lines, per } = textParcel(new TextDecoder().decode(bytes));
-    return { ...plain(content, segments), height: lines, strip: per };
-  }
+  if (mime.startsWith('text/')) return plain(content, textPieces(new TextDecoder().decode(bytes)));
   if (mime.startsWith('audio/')) return sound(content);
   if (isStill(mime, bytes)) return (await preparePhoto(content, [1], false)).make(0);
   return plain(content, chunks(bytes));

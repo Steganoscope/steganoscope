@@ -1,11 +1,6 @@
 // The sizes a photo is offered in before it is broadcast. No React Native imports, so it is tested in
 // Node (test/levels.test.ts).
 
-// Bytes of content that arrive in a second at the broadcast screen's starting speed of 10 codes a second:
-// a code holds 700 B, less the headers and the spare. An estimate, so the screen says "about".
-export const USEFUL = 5500;
-export const seconds = (bytes: number) => Math.max(1, Math.round(bytes / USEFUL));
-
 // From the sizes of the versions made, smallest first, which ones to offer, and which to start on.
 // A version that is too large to send, or less than a sixth bigger than the one before, is left out:
 // it would look the same and take as long. `start` is the version closest to the middle one, the

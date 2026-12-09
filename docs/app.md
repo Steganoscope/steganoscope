@@ -7,13 +7,17 @@ The app opens on the camera, ready to receive. It makes no network connections.
 Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
 picture prints over it from the top down, a message types itself, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
-a picture, sound or message joined halfway is filled in from there, and its beginning comes round
+a picture or sound joined halfway is filled in from there, and its beginning comes round
 afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
-then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A short message arrives whole. A longer one (more than six lines of about twenty
-characters) is sent in pieces of fourteen lines and drawn as a tall sheet seen through the code's
-square: lines type in at their own place, the window follows the typing, and a finger moving over the
-code scrolls it (a line cut at the edge says there is more, and small arrows show while you drag).
-Once you scroll, the window stays where you put it; when everything is there it rests at the top.
+then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
+each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
+are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
+blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's
+square is set in the largest type that fits; a longer one is a tall sheet seen through the square: the window
+follows the typing, and a finger moving over the code scrolls it, and a flick keeps it gliding. A bar at the right edge shows where the window is: drag it to
+go anywhere in the text, or tap the arrow at either end to jump to the head or the foot. Once you scroll, the
+window stays where you put it until you double-tap the text, which sets it following the typing again; when
+everything is there it rests at the top.
 When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
 
 **Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
@@ -35,7 +39,7 @@ camera, 20 to 40 cm away, and tap **Stop** when done.
 On Android there is a shorter way for text: select it in any app, and choose **Broadcast** from the
 menu over the selection (often behind its **⋮**). Some apps have menus of their own without it.
 
-Under the code are the sliders, both starting at their highest. If the other phone struggles, slow
+Under the code are the sliders, both starting in the middle. If the other phone struggles, slow
 the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
 then holds less and is easier to read. Either can be changed at any time without losing what the other
 phone already has. Short messages only fit one density, and have no lower slider. What fits in a single

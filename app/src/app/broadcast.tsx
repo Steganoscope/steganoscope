@@ -8,18 +8,18 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QrCode } from '../components/QrCode.tsx';
+import type { SkImage } from '@shopify/react-native-skia';
+import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Slider } from '../components/Slider.tsx';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
+import { SPEEDS, START_SPEED, offered, startBlock } from '../lib/notches.ts';
+import { Pacing } from '../lib/pacing.ts';
 import { SendLog } from '../lib/sendlog.ts';
 
-// Codes per second, and bytes per code. Both start at their highest. A phone camera reading a screen catches
-// every code up to about 9 a second and some of those sent faster, so the slower notches are for a poor view.
-const SPEEDS = [4, 6, 8, 10, 12, 15];
-const BLOCKS = [250, 400, 550, 700];
 // Spare sent, in per cent: about a fifth of the codes are missed by a real camera at the faster speeds. A quarter
 // of it goes in a unit's own turn and the rest among the codes of the group after (native/core/stream.hpp).
 // Sound gets more, since a piece that comes late stalls it.
@@ -31,9 +31,9 @@ export default function Broadcast() {
   useKeepAwake();
   const inset = useSafeAreaInsets(), { width, height } = useWindowDimensions();
   const [content] = useState(outgoing);
-  const [speed, setSpeed] = useState(SPEEDS.length - 1);
-  const [block, setBlock] = useState(BLOCKS[BLOCKS.length - 1]);
+  const [speed, setSpeed] = useState(SPEEDS.indexOf(START_SPEED));
   const total = useMemo(() => content?.segments.reduce((n, s) => n + s.length, 0) ?? 0, [content]);
+  const [block, setBlock] = useState(() => startBlock(total));
   const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
     if (!content) return { error: 'Nothing to broadcast.' };
     try {
@@ -42,34 +42,53 @@ export default function Broadcast() {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
   }, [content]);
-  // Only densities that make different codes: what already fits in one code looks the same at any
-  // higher density.
-  const blocks = BLOCKS.filter((_, i) => sender && (i === 0 || BLOCKS[i - 1] < total));
+  const blocks = sender ? offered(total) : [];
   const fixed = blocks.length < 2;
   const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
   const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
   perSecond.current = SPEEDS[speed];
   perCode.current = block;
   const still = !!sender && sender.still(block);
-  const [pixels, setPixels] = useState<Uint8Array | null>(null);
+  // The code on the screen: swapped in without the screen being rebuilt, `side` modules across.
+  const current = useSharedValue<SkImage | null>(null);
+  const [side, setSide] = useState(0), sideNow = useRef(0);
+  const show = (pixels: Uint8Array) => {
+    const n = Math.sqrt(pixels.length);
+    if (n !== sideNow.current) { sideNow.current = n; setSide(n); }
+    current.value = codeImage(pixels, n);
+  };
 
   // For the send log: what opened, the settings in use, and when it stopped.
   useEffect(() => { if (content) SendLog.note('start', total, content.segments.length, content.mime); return () => SendLog.note('stop'); }, []);
   useEffect(() => { SendLog.note('settings', SPEEDS[speed], block); }, [speed, block]);
 
-  // A code at a time, each drawn once. One that is all there is stays as it is.
+  // A code at a time, each drawn once. One that is all there is stays as it is. The next code is made right after
+  // one is shown, so that when its turn comes it only has to be swapped in.
   useEffect(() => {
     if (!sender) return;
-    setPixels(sender.code(perCode.current));
+    const make = () => {
+      const from = Date.now();
+      return { pixels: sender.code(perCode.current), ms: Date.now() - from };
+    };
+    show(make().pixels);
     if (still) return;
-    let shown = 0;
-    const count = setInterval(() => { SendLog.note('sent', shown); shown = 0; }, 1000); // codes drawn in the last second
+    let drawn = 0, next = make();
+    const pacing = new Pacing();
+    const count = setInterval(() => { // what the last second was like
+      SendLog.note('sent', drawn);
+      drawn = 0;
+      const pace = pacing.flush(1000 / perSecond.current);
+      SendLog.note('pace', pace.longest, pace.late, pace.slowest);
+      SendLog.note('draws', pace.first, pace.count, pace.offsets);
+    }, 1000);
     let due: number | undefined, frame = requestAnimationFrame(function step(now) {
       due ??= now;
       if (now + 8 >= due) {
-        setPixels(sender.code(perCode.current));
-        shown++;
+        show(next.pixels);
+        pacing.step(Date.now(), next.ms);
+        drawn++;
         due = Math.max(due + 1000 / perSecond.current, now);
+        next = make();
       }
       frame = requestAnimationFrame(step);
     });
@@ -91,7 +110,7 @@ export default function Broadcast() {
       <StatusBar style="dark" />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-          {pixels && <QrCode pixels={pixels} size={size} />}
+          {side > 0 && <QrCode image={current} side={side} size={size} />}
         </View>
         {/* A still code has no speed. Its slider keeps its place, so that nothing jumps. */}
         <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}

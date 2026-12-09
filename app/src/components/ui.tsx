@@ -47,7 +47,6 @@ export const icons = {
   bolt: { ios: 'bolt.fill', android: 'bolt' },
   sharp: { ios: 'sparkles', android: 'auto_awesome' },
   zoom: { ios: 'plus.magnifyingglass', android: 'zoom_in' },
-  clock: { ios: 'clock', android: 'schedule' },
   back: { ios: 'chevron.left', android: 'arrow_back' },
   quick: { ios: 'hare.fill', android: 'directions_run' },
   steady: { ios: 'figure.walk', android: 'directions_walk' },

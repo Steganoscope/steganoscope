@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chunks, isMovingWebp, join, soundPieces, stripHeight, textParcel, wrapLines, FITS_LINES, PIECE_LINES } from '../src/lib/segments.ts';
+import { chunks, isMovingWebp, join, soundPieces, stripHeight, textPieces, TEXT_PIECE, TEXT_WHOLE } from '../src/lib/segments.ts';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
@@ -13,41 +13,42 @@ test('chunks cover everything, and nothing is one empty chunk', () => {
 const encode = (s: string) => new TextEncoder().encode(s);
 const strict = new TextDecoder('utf-8', { fatal: true });
 
-test('lines are wrapped at spaces, cut in words that are too long, and say where they begin', () => {
-  const lines = wrapLines('See you at noon, at the old mill by the river. Bring a hat');
-  assert.deepEqual(lines.map(l => l.text), ['See you at noon, at', 'the old mill by the', 'river. Bring a hat']);
-  assert.deepEqual(lines.map(l => l.start), [0, 20, 40]);
-  assert.deepEqual(wrapLines('a\n\nb\n').map(l => l.text), ['a', '', 'b']);
-  assert.deepEqual(wrapLines('').map(l => l.text), ['']);
-  assert.deepEqual(wrapLines('x'.repeat(50)).map(l => l.text), ['x'.repeat(21), 'x'.repeat(21), 'x'.repeat(8)]);
-  assert.deepEqual(wrapLines('字'.repeat(12)).map(l => l.text), ['字'.repeat(10), '字'.repeat(2)]);
-  assert.deepEqual(wrapLines('go ' + 'y'.repeat(25) + ' on').map(l => l.text), ['go', 'y'.repeat(21), 'yyyy on']);
+test('a text that fits a header is sent whole', () => {
+  assert.deepEqual(textPieces('See you at noon').map(p => strict.decode(p)), ['See you at noon']);
+  assert.equal(textPieces('').length, 1);
+  assert.equal(textPieces('x'.repeat(TEXT_WHOLE)).length, 1);
+  assert.equal(textPieces('x'.repeat(TEXT_WHOLE + 1)).length, 2);
 });
 
-test('a short text is sent whole, a long one in pieces of the same number of lines', () => {
-  const short = textParcel('See you at noon');
-  assert.deepEqual([short.segments.length, short.lines, short.per], [1, 0, 0]);
-  const six = Array.from({ length: FITS_LINES }, () => 'word '.repeat(4).trim()).join('\n');
-  assert.equal(textParcel(six).per, 0);
-  const long = Array.from({ length: 40 }, (_, i) => `line ${i} of the text`).join('\n'), made = textParcel(long);
-  assert.deepEqual([made.lines, made.per, made.segments.length], [40, PIECE_LINES, 3]);
-  assert.equal(made.segments.map(p => strict.decode(p)).join(''), long);
+test('a longer one is cut by size into even pieces of about a code, at the end of a line where it can be', () => {
+  const text = Array.from({ length: 700 }, (_, i) => `line ${i} of the text`).join('\n');
+  const pieces = textPieces(text), sizes = pieces.map(p => p.length);
+  assert.equal(strict.decode(join(pieces)), text);
+  assert.equal(pieces.length, Math.ceil(encode(text).length / TEXT_PIECE));
+  assert.ok(Math.max(...sizes) <= TEXT_PIECE, `${sizes}`);
+  assert.ok(Math.min(...sizes) >= 0.8 * Math.max(...sizes), `no stub: ${sizes}`);
+  pieces.slice(0, -1).forEach(p => assert.equal(strict.decode(p).at(-1), '\n'));
 });
 
-// What the receiver does with each piece it gets, on its own, has to give the sender's lines again.
-test('every piece, laid out alone, gives the lines of the whole', () => {
+test('with no line to cut at it is cut at a space, and with no space, between letters', () => {
+  const words = Array.from({ length: 1500 }, (_, i) => `w${i}`).join(' '), spaced = textPieces(words);
+  assert.equal(strict.decode(join(spaced)), words);
+  spaced.slice(0, -1).forEach(p => assert.match(strict.decode(p), /\s$/));
+  assert.ok(Math.max(...spaced.map(p => p.length)) <= TEXT_PIECE);
+  const run = '字'.repeat(3000), solid = textPieces(run); // three bytes each
+  assert.equal(strict.decode(join(solid)), run);
+  assert.ok(solid.length >= 3 && Math.max(...solid.map(p => p.length)) <= TEXT_PIECE);
+});
+
+test('whatever the text, the pieces are whole characters that put together are it, none over a code', () => {
   let seed = 7;
   const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const bits = ['hello', 'a', 'to', 'world', 'x'.repeat(30), 'y'.repeat(21), ' ', '  ', '\n', '\n\n', '字字字', '🦊', 'café', 'ünï', '\t', ' \n '];
-  for (let round = 0; round < 300; round++) {
-    const text = Array.from({ length: 20 + Math.floor(random() * 200) }, () => bits[Math.floor(random() * bits.length)] + (random() < 0.6 ? ' ' : '')).join('');
-    const whole = wrapLines(text).map(l => l.text), { segments, per, lines } = textParcel(text);
-    assert.equal(strict.decode(join(segments)), text);
-    if (!per) { assert.ok(whole.length <= FITS_LINES); continue; }
-    assert.equal(lines, whole.length);
-    const again = segments.flatMap(p => wrapLines(strict.decode(p)).map(l => l.text));
-    assert.deepEqual(again, whole, JSON.stringify(text));
-    segments.forEach((p, i) => assert.equal(wrapLines(strict.decode(p)).length, Math.min(per, lines - i * per)));
+  const bits = ['hello', 'a', 'to', 'world', 'x'.repeat(30), ' ', '  ', '\n', '\n\n', '字字字', '🦊', 'café', 'ünï', '\t', ' \n '];
+  for (let round = 0; round < 200; round++) {
+    const text = Array.from({ length: 500 + Math.floor(random() * 3000) }, () => bits[Math.floor(random() * bits.length)] + (random() < 0.6 ? ' ' : '')).join('');
+    const pieces = textPieces(text);
+    assert.equal(strict.decode(join(pieces)), text);
+    if (pieces.length > 1) for (const p of pieces) assert.ok(p.length <= TEXT_PIECE, `${p.length}`);
   }
 });
 

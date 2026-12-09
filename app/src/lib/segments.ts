@@ -12,64 +12,38 @@ export function chunks(bytes: Uint8Array, size = CHUNK): Uint8Array[] {
 
 // ---- Text ---------------------------------------------------------------------------------------
 //
-// A long message is laid out in lines of the same few characters, and sent in pieces of a fixed number
-// of lines, so that the receiver knows where every line goes before it has arrived and can lay each
-// piece out on its own. Both ends use `wrapLines`, so they agree to the letter.
+// A text up to what a header holds is sent whole. A longer one is cut by size into pieces of at most a code each,
+// at the end of a line where it can be, so that put together they are the text and each can be read on arrival.
 
-export const LINE_WIDTH = 21;  // characters in a line; a wide one (Chinese, emoji) counts as two
-export const FITS_LINES = 6;   // a message of up to this many lines is shown whole, in large type
-export const PIECE_LINES = 14; // lines in each piece of a longer one
-const PIECE_MAX = 60000;
+export const TEXT_WHOLE = 4096; // a text up to this size travels inside the header (INLINE in native/core/stream.hpp)
+export const TEXT_PIECE = 2800; // about what a code holds
 
-const wide = (c: number) => c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
-  (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) ||
-  (c >= 0x1f300 && c <= 0x1faff) || c >= 0x20000);
-const cost = (ch: string) => (wide(ch.codePointAt(0)!) ? 2 : 1);
-const costOf = (word: string) => { let n = 0; for (const ch of word) n += cost(ch); return n; };
+const bytesOf = (cp: number) => (cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4);
 
-export type Line = { text: string; start: number }; // `start`: where the line begins in the text
-
-// The lines of `text`, wrapped at spaces, and at `width` in a word that is longer. Each line says where
-// it begins, and the lines run on from one another: the text between one `start` and the next is all
-// the first one stands for. A new line begins at each line break, and a break at the very end adds none.
-export function wrapLines(text: string, width = LINE_WIDTH): Line[] {
-  const lines: Line[] = [];
-  let pos = 0;
-  do {
-    const nl = text.indexOf('\n', pos), end = nl < 0 ? text.length : nl;
-    let any = false, row: string[] = [], used = 0, begin = pos;
-    const flush = () => { lines.push({ text: row.join(' '), start: begin }); row = []; used = 0; };
-    for (const m of text.slice(pos, end).matchAll(/\S+/g)) {
-      const at = pos + m.index!, size = costOf(m[0]);
-      any = true;
-      if (row.length && used + 1 + size > width) { flush(); begin = at; }
-      if (size <= width) { row.push(m[0]); used += (row.length > 1 ? 1 : 0) + size; continue; }
-      // A word longer than a line is cut where the line is full.
-      let chunk = '', have = 0, from = at;
-      for (const ch of m[0]) {
-        if (have + cost(ch) > width) { row.push(chunk); flush(); from += chunk.length; begin = from; chunk = ''; have = 0; }
-        chunk += ch; have += cost(ch);
-      }
-      row.push(chunk); used = have;
+export function textPieces(text: string): Uint8Array[] {
+  const encoder = new TextEncoder(), whole = encoder.encode(text);
+  if (whole.length <= TEXT_WHOLE) return [whole];
+  const pieces: Uint8Array[] = [];
+  let from = 0, rest = whole.length;
+  for (;;) {
+    // What is left is shared evenly among as few pieces as a code each takes, and the first is cut off: at the end of a
+    // line if one ends in its last fifth, else at a space, else between two characters.
+    const left = Math.ceil(rest / TEXT_PIECE);
+    if (left <= 1) break;
+    const target = Math.ceil(rest / left);
+    let at = from, used = 0, line = 0, lineUsed = 0, space = 0, spaceUsed = 0;
+    while (at < text.length) {
+      const cp = text.codePointAt(at)!, size = bytesOf(cp);
+      if (used + size > target) break;
+      used += size; at += cp > 0xffff ? 2 : 1;
+      if (cp === 10) { line = at; lineUsed = used; } else if (cp === 32 || cp === 9) { space = at; spaceUsed = used; }
     }
-    if (row.length || !any) flush();
-    pos = end + 1;
-  } while (pos < text.length);
-  return lines;
-}
-
-// What a text is sent as: a short one whole (`lines` 0), a longer one in pieces of `per` lines, of
-// which there are `lines` in all. The pieces are cut from the text itself, so put together they are it.
-export function textParcel(text: string): { segments: Uint8Array[]; lines: number; per: number } {
-  const lines = wrapLines(text), encoder = new TextEncoder();
-  if (lines.length <= FITS_LINES) return { segments: [encoder.encode(text)], lines: 0, per: 0 };
-  const segments: Uint8Array[] = [];
-  for (let i = 0; i < lines.length; i += PIECE_LINES) {
-    const piece = encoder.encode(text.slice(lines[i].start, lines[i + PIECE_LINES]?.start ?? text.length));
-    if (piece.length > PIECE_MAX) throw new Error('There is too much blank space in this message.');
-    segments.push(piece);
+    const [end, size] = lineUsed >= 0.8 * target ? [line, lineUsed] : spaceUsed >= 0.8 * target ? [space, spaceUsed] : [at, used];
+    pieces.push(encoder.encode(text.slice(from, end)));
+    from = end; rest -= size;
   }
-  return { segments, lines: lines.length, per: PIECE_LINES };
+  pieces.push(encoder.encode(text.slice(from)));
+  return pieces;
 }
 
 const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];

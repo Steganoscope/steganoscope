@@ -7,7 +7,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RoundButton, icons, kb, rounded, useColors, type Icon } from '../components/ui.tsx';
-import { seconds } from '../lib/levels.ts';
 import { cannot, choose, discard, offering, watchPreparing } from '../lib/outbox.ts';
 
 const LOUPE = 190;
@@ -58,13 +57,9 @@ export default function Choose() {
             const on = i === at, fg = on ? c.onAccent : c.dim;
             return (
               <Pressable key={i} onPress={() => !busy && setAt(i)} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                accessibilityLabel={`${kb(sizes[i])}, about ${seconds(sizes[i])} seconds`}
+                accessibilityLabel={kb(sizes[i])}
                 style={{ width: 96, paddingVertical: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: on ? c.accent : c.card }}>
                 <SymbolView name={icons[ICONS[offer.levels[i]]]} size={30} tintColor={fg} />
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <SymbolView name={icons.clock} size={14} tintColor={fg} />
-                  <Text style={{ color: fg, fontFamily: rounded, fontWeight: '700', fontSize: 17 }}>{seconds(sizes[i])} s</Text>
-                </View>
                 <Dots icon="bolt" lit={3 - offer.levels[i]} color={fg} faded={on ? c.onAccent + '59' : c.dim + '40'} />
                 <Dots icon="sharp" lit={offer.levels[i] + 1} color={fg} faded={on ? c.onAccent + '59' : c.dim + '40'} />
               </Pressable>
