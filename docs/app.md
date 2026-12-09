@@ -17,7 +17,7 @@ When the code leaves the view, the content goes with it and sound pauses; point 
 
 **Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
 opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
-a white rim), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
+a soft shadow, on a clear background), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
 arrived.
 
 ## Broadcast
