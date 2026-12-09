@@ -1,4 +1,5 @@
-// A line for every code the camera reports, for measuring a transfer afterwards: when, how long the code was,
+// A line for every code the camera reports, for measuring a transfer afterwards: when (in milliseconds from the first
+// line, which says what the clock read then, so that the log can be lined up with the sender's), how long the code was,
 // which unit and symbol it carried, and what the engine made of it. Written to a file only in builds made
 // with STEGANOSCOPE_STATS=1 (see index.tsx). No React Native imports, so it is tested in Node.
 const MAX_LINES = 40000;
@@ -15,7 +16,7 @@ export class ScanLog {
   // A code reported by the camera: `status` is what the engine said ('-' if it ignored the code).
   scan(now: number, raw: string, status: string) {
     const f = raw.split('/', 6);
-    const mine = f.length >= 5 && f[0].startsWith('STGD');
+    const mine = f.length >= 5 && f[0].startsWith('STG');
     this.add(now, `code,${raw.length},${mine ? f[2] : ''},${mine ? f[4] : ''},${status}`);
   }
 
@@ -32,7 +33,10 @@ export class ScanLog {
   }
 
   private add(now: number, rest: string) {
-    if (!this.t0) this.t0 = now;
+    if (!this.t0) {
+      this.t0 = now;
+      this.lines.push(`0,clock,${now},,,`); // what the clock said at the start: the other times count from it
+    }
     if (this.lines.length >= MAX_LINES) return;
     this.lines.push(`${now - this.t0},${rest}`);
     this.dirty = true;

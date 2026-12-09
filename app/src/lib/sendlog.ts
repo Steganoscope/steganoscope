@@ -9,6 +9,9 @@
 //   start                   a = bytes, b = pieces, c = type (the broadcast screen opened)
 //   settings                a = codes a second, b = bytes a code
 //   sent                    a = codes shown in the last second
+//   pace                    a = the longest gap between two codes, b = how many came late, c = the longest a code took to make (ms)
+//   draws                   a = the clock when the first of the last second's codes was drawn, b = how many, c = when each
+//                           was drawn, in milliseconds after the first, separated by spaces
 //   stop
 const MAX_LINES = 20000;
 
