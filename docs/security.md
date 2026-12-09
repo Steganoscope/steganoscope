@@ -6,8 +6,9 @@
   depends on its content.
 - **Transmission errors** are caught: every unit is sealed or carries a checksum, tied to its transfer
   and its place in it, so a damaged or misplaced one is refused.
-- **Received content is data.** Nothing received is run or opens by itself. Text is shown as plain
-  text.
+- **Received content is data.** Nothing received is run or opens by itself. Text is drawn, not
+  interpreted: a few marks (headings, list items, bold and italic) change the type, links are not
+  followed, and anything else is shown as written.
 
 ## What is not protected
 

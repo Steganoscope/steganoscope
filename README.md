@@ -24,9 +24,10 @@ cd app && npx expo run:android      # or run:ios, on macOS
 
 ## Status
 
-The C++ core is tested in CI. The app is being reduced to one feature, content
-that plays while you scan it; see the open pull requests for what has been tried on a device. Transfer
-speed over the camera has not been measured yet.
+The C++ core is tested in CI. The app does one thing: content that plays while you scan it. It has
+been run on an iPhone and in the iOS Simulator; the Android build has not been run on a device. How
+fast a transfer goes depends on the phones, the light and the distance; the sender has two sliders
+for it (see [docs/app.md](docs/app.md)).
 
 ## Licence
 

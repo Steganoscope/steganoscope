@@ -75,8 +75,9 @@ npm run ios:device -w @steganoscope/app
 It builds the release configuration, which carries the JavaScript inside the app, so the phone does
 not need to reach your computer. It refuses to build without a key, and afterwards checks that the
 app has the keys compiled in and not readable as they are. It regenerates `app/ios` each time. It sets
-`STEGANOSCOPE_IOS_PERSONAL_TEAM=1`, for a free Apple ID: a personal team cannot sign Associated Domains
-or App Groups, so this leaves out the steganoscope.app link and the iOS share extension. With a paid
+`STEGANOSCOPE_IOS_PERSONAL_TEAM=1`, for a free Apple ID: a personal team cannot sign Associated Domains,
+so this leaves out the steganoscope.app link, and the iOS share extension with it unless
+`STEGANOSCOPE_IOS_APP_GROUPS=1` is set too, whose App Group a free Apple ID can sign. With a paid
 account, set `STEGANOSCOPE_IOS_PERSONAL_TEAM=0`. A free profile expires after 7 days; build again to
 renew it.
 

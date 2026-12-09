@@ -5,7 +5,7 @@ The app opens on the camera, ready to receive. It makes no network connections.
 ## Receive
 
 Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
-picture prints over it from the top down, a message types itself, and sound takes the code over from
+picture prints over it from the top down, a message types itself within a second of arriving, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
 a picture or sound joined halfway is filled in from there, and its beginning comes round
 afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
@@ -39,8 +39,9 @@ camera, 20 to 40 cm away, and tap **Stop** when done.
 On Android there is a shorter way for text: select it in any app, and choose **Broadcast** from the
 menu over the selection (often behind its **⋮**). Some apps have menus of their own without it.
 
-Under the code are the sliders, both starting in the middle. If the other phone struggles, slow
-the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
+Under the code are the sliders, both starting in the middle of their notches. If the other phone struggles,
+slow the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
 then holds less and is easier to read. Either can be changed at any time without losing what the other
-phone already has. Short messages only fit one density, and have no lower slider. What fits in a single
+phone already has. The lower slider offers only densities that make different codes, so a short message has
+fewer notches than a picture, always an odd number so that there is a middle one. What fits in a single
 code is shown as one still code, with no sliders at all.

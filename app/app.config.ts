@@ -3,8 +3,8 @@
 //                 sent is sealed with the first, and any of them opens what is received. They are
 //                 compiled into the native code (native/scripts/keys.mjs), not put in this config.
 //   STEGANOSCOPE_IOS_PERSONAL_TEAM set to 1 to build for an iPhone with a free Apple ID: a personal team cannot
-//                 sign Associated Domains or App Groups, so app links and sharing into the app are left out.
-//   STEGANOSCOPE_IOS_APP_GROUPS set to 1 with the above to try the iOS share extension (and its App Group) on a personal team.
+//                 sign Associated Domains, so app links are left out, and sharing into the app with them.
+//   STEGANOSCOPE_IOS_APP_GROUPS set to 1 with the above to keep the iOS share extension (and its App Group), which a personal team can sign.
 //   STEGANOSCOPE_STATS set to 1 to show receive statistics (codes per second, duplicates) on the camera screen.
 //   STEGANOSCOPE_RELEASE set to 1 for store builds: APP_KEYS becomes mandatory and Android loses the
 //                 INTERNET permission, which only the development server needs.
