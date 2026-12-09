@@ -4,10 +4,18 @@ import { router } from 'expo-router';
 import { Alert } from 'react-native';
 import { kb } from '../components/ui.tsx';
 import { engine, type Content, type Parcel } from './engine.ts';
-import { prepare } from './prepare.ts';
+import { offer } from './levels.ts';
+import { ScanLog } from './scanlog.ts';
+import { SendLog } from './sendlog.ts';
+import { isStill, prepare, preparePhoto } from './prepare.ts';
 import { checkSendable, isPhoto } from './shared.ts';
 
 let next: Parcel | null = null;
+// A photo seen in several sizes, waiting for one to be chosen (app/choose.tsx), with a picture of it and a
+// detail of each. `make` cuts the size chosen into what is sent.
+type Offer = { sizes: number[]; levels: number[]; start: number; preview: string; zooms: string[]; make: (i: number) => Promise<Parcel> };
+let offered: Offer | null = null;
+let shown: File[] = [];
 let busy = false;
 const watchers = new Set<(busy: boolean) => void>();
 
@@ -19,6 +27,14 @@ export function watchPreparing(watch: (busy: boolean) => void) {
 }
 const preparing = (value: boolean) => { busy = value; for (const w of watchers) w(value); };
 
+// How long something made the user wait, for both logs.
+const waited = (what: string, began: number) => { ScanLog.note(what, Date.now() - began); SendLog.note(what, Date.now() - began); };
+const made = (p: Parcel) => SendLog.note('ready', sizeOf(p), p.segments.length, p.mime);
+
+// What is being prepared is the latest thing asked for: a newer one replaces it, and the older one, which cannot be
+// stopped half way, is dropped when it finishes, without a word.
+let latest = 0;
+
 // A source file larger than this is not read at all.
 const SOURCE = 100 * 1024 * 1024;
 
@@ -26,18 +42,81 @@ const checkSize = (name: string, size: number, most = engine.maxLen) => {
   if (size > most) throw new Error(`${name} is ${kb(size)}; up to ${kb(most)} can be broadcast.`);
 };
 
+const sizeOf = (p: Parcel) => p.segments.reduce((n, s) => n + s.length, 0);
+
 export async function send(content: Content) {
   checkSendable(content.name, content.mime);
+  const mine = ++latest;
   preparing(true);
+  let choosing = false, kind = 'prepare';
+  const began = Date.now();
   try {
-    const ready = await prepare(content);
-    checkSize(ready.name, ready.segments.reduce((n, s) => n + s.length, 0));
-    next = ready;
+    if (isStill(content.mime, content.bytes)) {
+      // A photo is seen in three sizes, and the one to send is chosen unless they hardly differ.
+      kind = 'look';
+      const look = await preparePhoto(content);
+      if (mine !== latest) return;
+      const { keep, start } = offer(look.sizes, engine.maxLen);
+      if (keep.length === 0) checkSize(content.name, look.sizes[0]);
+      if (keep.length < 2) {
+        const ready = await look.make(keep[0] ?? 0);
+        if (mine !== latest) return;
+        next = ready;
+        made(ready);
+      } else {
+        discard();
+        const stamp = Date.now(); // a new name each time, so that no old picture is shown
+        const write = (name: string, bytes: Uint8Array) => {
+          const f = new File(Paths.cache, `${stamp}-${name}`);
+          f.create({ overwrite: true });
+          f.write(bytes);
+          shown.push(f);
+          return f.uri;
+        };
+        offered = { sizes: keep.map(i => look.sizes[i]), levels: keep, start, preview: write('preview.webp', look.preview), zooms: keep.map(i => write(`detail${i}.png`, look.zooms[i])), make: i => look.make(keep[i]) };
+        SendLog.note('sizes', keep.map(i => look.sizes[i]).join(' '), start);
+        choosing = true;
+      }
+    } else {
+      const ready = await prepare(content);
+      if (mine !== latest) return;
+      checkSize(ready.name, sizeOf(ready));
+      next = ready;
+      made(ready);
+    }
+  } catch (e) {
+    if (mine !== latest) return;
+    throw e;
   } finally {
-    preparing(false);
+    if (mine === latest) { waited(kind, began); preparing(false); }
   }
   if (router.canDismiss()) router.dismissAll();
-  router.push('/broadcast');
+  if (choosing) router.push('/choose');
+  else router.push('/broadcast');
+}
+
+// The sizes on offer. Choosing one cuts it into what is sent, which takes a moment, and moves on to the
+// broadcast screen's source: `outgoing()`.
+export const offering = () => offered;
+export async function choose(i: number) {
+  if (!offered) return;
+  preparing(true);
+  const began = Date.now();
+  try {
+    const ready = await offered.make(i);
+    checkSize(ready.name, sizeOf(ready));
+    next = ready;
+    made(ready);
+  } finally {
+    waited('strips', began);
+    preparing(false);
+  }
+  discard();
+}
+export function discard() {
+  offered = null;
+  for (const f of shown) if (f.exists) f.delete();
+  shown = [];
 }
 
 export const outgoing = () => next;

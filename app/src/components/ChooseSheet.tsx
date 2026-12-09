@@ -1,37 +1,44 @@
-// What to broadcast: a panel over the camera with one row for each way of getting it. Not a system
-// pop-up, so that the system's own pickers can open straight from it.
+// What to broadcast: round buttons on a circle over the dimmed camera, icons only (each has its name
+// for screen readers), a close button in the middle. Not a system pop-up, so that the system's own
+// pickers can open straight from it.
 import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
-import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Caption, icons, useColors, type Icon } from './ui.tsx';
+import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
+import { icons, useColors, type Icon } from './ui.tsx';
 
 export type Choice = { title: string; icon: Icon; onPress: () => void };
 
+const BUTTON = 72, RING = 110, MIDDLE = 52;
+
 export function ChooseSheet({ choices, onClose }: { choices: Choice[]; onClose: () => void }) {
-  const c = useColors(), inset = useSafeAreaInsets();
-  useEffect(() => { // Android's back button closes the panel, not the app
+  const c = useColors(), { width, height } = useWindowDimensions();
+  useEffect(() => { // Android's back button closes the menu, not the app
     const back = BackHandler.addEventListener('hardwareBackPress', () => (onClose(), true));
     return () => back.remove();
   }, [onClose]);
+  const x = width / 2, y = height * 0.55;
 
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={onClose}>
       <Animated.View entering={FadeIn.duration(200)} style={[StyleSheet.absoluteFill, styles.backdrop]}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityRole="button" accessibilityLabel="Cancel" />
       </Animated.View>
-      <Animated.View entering={SlideInDown.duration(250)} style={[styles.panel, { backgroundColor: c.bg, paddingBottom: inset.bottom + 12 }]}>
-        <View style={[styles.grip, { backgroundColor: c.dim }]} />
-        {choices.map(({ title, icon, onPress }) => (
-          <Pressable key={title} accessibilityRole="button" onPress={() => { onClose(); onPress(); }}
-            style={({ pressed }) => [styles.row, { backgroundColor: c.card, opacity: pressed ? 0.7 : 1 }]}>
-            <View style={[styles.badge, { backgroundColor: c.accent }]}>
-              <SymbolView name={icons[icon]} size={20} tintColor={c.onAccent} />
-            </View>
-            <Caption color={c.fg}>{title}</Caption>
-          </Pressable>
-        ))}
+      <Animated.View entering={ZoomIn.duration(200)} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        {choices.map(({ title, icon, onPress }, i) => {
+          const angle = (i * 2 * Math.PI) / choices.length; // clockwise from the top
+          return (
+            <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={() => { onClose(); onPress(); }}
+              style={({ pressed }) => [styles.button, { width: BUTTON, height: BUTTON, borderRadius: BUTTON / 2, backgroundColor: c.accent, opacity: pressed ? 0.7 : 1,
+                left: x + RING * Math.sin(angle) - BUTTON / 2, top: y - RING * Math.cos(angle) - BUTTON / 2 }]}>
+              <SymbolView name={icons[icon]} size={28} tintColor={c.onAccent} />
+            </Pressable>
+          );
+        })}
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onClose}
+          style={({ pressed }) => [styles.button, { width: MIDDLE, height: MIDDLE, borderRadius: MIDDLE / 2, backgroundColor: c.accent, opacity: pressed ? 0.7 : 1, left: x - MIDDLE / 2, top: y - MIDDLE / 2 }]}>
+          <SymbolView name={icons.close} size={20} tintColor={c.onAccent} />
+        </Pressable>
       </Animated.View>
     </View>
   );
@@ -39,8 +46,5 @@ export function ChooseSheet({ choices, onClose }: { choices: Choice[]; onClose: 
 
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-  panel: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 12, paddingTop: 10, gap: 8 },
-  grip: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, opacity: 0.4, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10, borderRadius: 18 },
-  badge: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  button: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
 });

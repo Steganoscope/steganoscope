@@ -1,5 +1,5 @@
 // A received picture as what there is of it so far, and the sticker made from a whole one.
-import { ClipOp, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
+import { BlurStyle, ClipOp, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { complete, type Item } from './receive.ts';
 import { join } from './segments.ts';
 
@@ -29,23 +29,30 @@ export function picture(item: Item): Picture {
   return { width: w, height: h, parts: image ? [{ image, x: 0, y: 0, width: w, height: h }] : [] };
 }
 
-// The whole picture, small, with rounded corners and a white rim, as a WebP on a clear square.
-const SIDE = 512, RIM = 14, MARGIN = 6;
+// The whole picture, small, with rounded corners and a soft shadow, as a PNG on a clear background.
+const LONG = 512, PAD = 28, RADIUS = 30;
 
 export function sticker(item: Item): Uint8Array {
   const { width, height, parts } = picture(item);
-  const surface = Skia.Surface.Make(SIDE, SIDE);
-  if (!surface || !parts.length) throw new Error('This picture cannot be made into a sticker.');
-  const box = SIDE - 2 * (RIM + MARGIN), scale = Math.min(box / width, box / height);
-  const w = width * scale, h = height * scale, x = (SIDE - w) / 2, y = (SIDE - h) / 2;
+  if (!parts.length) throw new Error('This picture cannot be made into a sticker.');
+  const scale = LONG / Math.max(width, height), w = Math.round(width * scale), h = Math.round(height * scale);
+  const surface = Skia.Surface.Make(w + 2 * PAD, h + 2 * PAD);
+  if (!surface) throw new Error('This picture cannot be made into a sticker.');
   const canvas = surface.getCanvas(), paint = Skia.Paint();
   paint.setAntiAlias(true);
-  paint.setColor(Skia.Color('white'));
-  canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(x - RIM, y - RIM, w + 2 * RIM, h + 2 * RIM), 44, 44), paint);
-  canvas.clipRRect(Skia.RRectXY(Skia.XYWHRect(x, y, w, h), 30, 30), ClipOp.Intersect, true);
+  const shape = Skia.RRectXY(Skia.XYWHRect(PAD, PAD, w, h), RADIUS, RADIUS);
+  const shadow = Skia.Paint(); // the same shape, black, blurred and a little lower
+  shadow.setAntiAlias(true);
+  shadow.setColor(Skia.Color('rgba(0, 0, 0, 0.45)'));
+  shadow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 7, true));
+  canvas.save();
+  canvas.translate(0, 5);
+  canvas.drawRRect(shape, shadow);
+  canvas.restore();
+  canvas.clipRRect(shape, ClipOp.Intersect, true);
   for (const p of parts)
     canvas.drawImageRect(p.image, Skia.XYWHRect(0, 0, p.image.width(), p.image.height()),
-      Skia.XYWHRect(x + p.x * scale, y + p.y * scale, p.width * scale, p.height * scale + 0.5), paint);
+      Skia.XYWHRect(PAD + p.x * scale, PAD + p.y * scale, p.width * scale, p.height * scale + 0.5), paint);
   surface.flush();
-  return surface.makeImageSnapshot().encodeToBytes(ImageFormat.WEBP, 90);
+  return surface.makeImageSnapshot().encodeToBytes(ImageFormat.PNG);
 }
