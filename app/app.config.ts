@@ -4,12 +4,14 @@
 //                 compiled into the native code (native/scripts/keys.mjs), not put in this config.
 //   STEGANOSCOPE_IOS_PERSONAL_TEAM set to 1 to build for an iPhone with a free Apple ID: a personal team cannot
 //                 sign Associated Domains or App Groups, so app links and sharing into the app are left out.
+//   STEGANOSCOPE_IOS_APP_GROUPS set to 1 with the above to try the iOS share extension (and its App Group) on a personal team.
 //   STEGANOSCOPE_STATS set to 1 to show receive statistics (codes per second, duplicates) on the camera screen.
 //   STEGANOSCOPE_RELEASE set to 1 for store builds: APP_KEYS becomes mandatory and Android loses the
 //                 INTERNET permission, which only the development server needs.
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const personalTeam = process.env.STEGANOSCOPE_IOS_PERSONAL_TEAM === '1';
+const iosSharing = !personalTeam || process.env.STEGANOSCOPE_IOS_APP_GROUPS === '1';
 const release = process.env.STEGANOSCOPE_RELEASE === '1' || process.env.EAS_BUILD_PROFILE === 'production';
 
 // What iOS says when it asks. Several plugins set these, so they share one wording.
@@ -69,11 +71,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-audio', { microphonePermission: microphone, enableBackgroundPlayback: false }],
     // Other apps can share a picture, an audio file, text or a link to Steganoscope, to broadcast it.
     ['expo-sharing', {
-      ios: { enabled: !personalTeam, activationRule: shareRule },
+      ios: { enabled: iosSharing, activationRule: shareRule },
       android: { enabled: true, singleShareMimeTypes: ['image/*', 'audio/*', 'text/plain'] },
     }],
     // On Android, selected text can also be broadcast straight from the menu over the selection.
     './plugins/selection.js',
   ],
-  extra: { sharing: !personalTeam, stats: process.env.STEGANOSCOPE_STATS === '1' },
+  extra: { sharing: iosSharing, stats: process.env.STEGANOSCOPE_STATS === '1' },
 });

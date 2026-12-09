@@ -20,12 +20,11 @@ const env = { ...process.env, STEGANOSCOPE_IOS_PERSONAL_TEAM: process.env.STEGAN
 const args = process.argv.slice(2);
 if (!args.includes('--device') && !args.includes('-d')) args.push('--device');
 
-const run = (...command) => {
-  if (spawnSync('npx', command, { cwd: app, env, stdio: 'inherit' }).status !== 0) process.exit(1);
-};
+const run = (...command) => spawnSync('npx', command, { cwd: app, env, stdio: 'inherit' }).status === 0;
 const started = Date.now();
-run('expo', 'prebuild', '--platform', 'ios', '--clean'); // clean: the project differs with the kind of Apple account
-run('expo', 'run:ios', '--configuration', 'Release', ...args);
+if (!run('expo', 'prebuild', '--platform', 'ios', '--clean')) process.exit(1); // clean: the project differs with the kind of Apple account
+// Installing can work and opening fail (the phone does not trust the profile yet): check the keys anyway.
+const ran = run('expo', 'run:ios', '--configuration', 'Release', ...args);
 
 const derived = join(homedir(), 'Library/Developer/Xcode/DerivedData');
 const built = readdirSync(derived)
@@ -38,3 +37,4 @@ for (const dir of built) {
   if (wrong) fail(`${wrong} Do not use it.`);
 }
 console.log('ios:device: the built app has the keys compiled in.');
+if (!ran) fail('the build did not finish cleanly (see above); if only opening the app failed, trust the developer profile on the phone and open it by hand.');

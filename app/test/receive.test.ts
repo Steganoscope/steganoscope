@@ -56,14 +56,12 @@ test('what cannot be opened says why', () => {
   assert.ok(reception.shown.kind === 'error' && /does not have/.test(reception.shown.message));
 });
 
-test('dismissed, a broadcast stays away while in view, and can be received again afterwards', () => {
+test('dismissed, a broadcast still in view is received again from the start', () => {
   const { rx, forgotten } = standIn(), reception = new Reception(rx);
   reception.scan('short 0', 0);
-  reception.dismiss(0);
-  for (let t = 1000; t <= 10000; t += 1000) assert.equal(reception.scan('short 0', t), null);
-  assert.equal(reception.shown.kind, 'waiting');
-  reception.scan('short 0', 14000); // out of view for four seconds
+  reception.dismiss();
   assert.equal(forgotten(), 1);
-  reception.scan('short 0', 14100);
+  assert.equal(reception.shown.kind, 'waiting');
+  reception.scan('short 0', 100);
   assert.equal(item(reception).id, 'short');
 });

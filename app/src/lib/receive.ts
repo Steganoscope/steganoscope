@@ -15,9 +15,6 @@ export type Shown = { kind: 'waiting' } | { kind: 'content'; item: Item } | { ki
 
 export const complete = (item: Item) => item.got === item.parts.length;
 
-// A dismissed broadcast is left alone for as long as it stays in view, and this long after.
-const AGAIN_AFTER_MS = 3000;
-
 export class Reception {
   shown: Shown = { kind: 'waiting' };
   changed: (shown: Shown) => void = () => {};
@@ -25,7 +22,6 @@ export class Reception {
   private rx: StreamReceiver;
   private id = '';
   private early = new Map<number, Uint8Array>(); // segments that came before the header
-  private dismissed: { id: string; at: number } | null = null;
 
   constructor(rx: StreamReceiver) {
     this.rx = rx;
@@ -36,11 +32,6 @@ export class Reception {
   scan(raw: string, now = Date.now()): Arrival | null {
     const r = this.rx.push(raw);
     if (!r) return null;
-    if (this.dismissed && r.id === this.dismissed.id) {
-      if (now - this.dismissed.at < AGAIN_AFTER_MS) this.dismissed.at = now;
-      else { this.dismissed = null; this.start(''); this.rx.forget(); }
-      return null;
-    }
     if (r.id !== this.id) this.start(r.id);
     this.seenAt = now;
     if (r.status === 'failed') this.set({ kind: 'error', message: r.error ?? 'damaged' });
@@ -48,9 +39,10 @@ export class Reception {
     return r;
   }
 
-  // Throws away what arrived.
-  dismiss(now = Date.now()) {
-    if (this.id) this.dismissed = { id: this.id, at: now };
+  // Throws away what arrived. A broadcast still in view is received again from the start.
+  dismiss() {
+    this.start('');
+    this.rx.forget();
     this.set({ kind: 'waiting' });
   }
 
