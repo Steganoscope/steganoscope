@@ -289,6 +289,37 @@ static void adverse() {
   }
 }
 
+// Every code of a transfer is drawn in the same grid, the header's too, and a receiver is none the worse for it.
+static void sameGrid() {
+  const TransferId id{9, 8, 7, 6, 5, 4, 3, 2};
+  const Key key = keyOf(Bytes(32, 0x42));
+  std::vector<Bytes> segments;
+  for (uint32_t i = 0; i < 6; i++) segments.push_back(noise(i == 5 ? 3100 : 52000 - 1700 * i, 40 + i));
+  for (uint32_t density : {250u, 400u, 550u, 700u, 1500u, 2500u}) {  // 2900 does not fit in any QR code
+    // A header with a long name and a waveform: the longest one the app makes.
+    Header h{std::string(60, 'n') + ".webp", "image/webp", 0, 1600, 1200, 400};
+    h.wave = Bytes(64, 0x55);
+    Sender tx(id, h, segments, &key);
+    StreamReceiver rx({key});
+    size_t side = 0;
+    int headers = 0, codes = 0;
+    size_t longest = 0, shortestHeader = SIZE_MAX;
+    bool same = true;
+    for (; codes < 12000 && (!rx.complete() || codes < 200); codes++) {
+      const std::string code = tx.next(density);
+      if (code.compare(9 + 1 + 16 + 1, 2, "0/") == 0) headers++, shortestHeader = std::min(shortestHeader, code.size());
+      else longest = std::max(longest, code.size());
+      const size_t got = qrPixels(code, qrVersionFor(density)).size();
+      side = side ? side : got, same = same && got == side;
+      rx.push(code, codes * 66.0);
+    }
+    CHECK(same, "grid: every code has the same grid at density " + std::to_string(density));
+    CHECK(headers >= 8, "grid: header codes came round at density " + std::to_string(density));
+    CHECK(shortestHeader * 100 >= longest * 85, "grid: header codes carry nearly as much as the others at density " + std::to_string(density));
+    CHECK(rx.complete(), "grid: the filled header codes do no harm at density " + std::to_string(density));
+  }
+}
+
 // The streaming transfer (stream.hpp).
 static void streaming() {
   const Key key = keyOf(Bytes(32, 0x42)), other = keyOf(Bytes(32, 0x24));
@@ -350,7 +381,7 @@ static void streaming() {
     StreamReceiver rx({other, key});
     const Got got = run(tx, rx, 700, none);
     CHECK(intact(got) && !got.failed, "stream: segments arrive intact, under an older key too");
-    CHECK(got.codes < ideal * 1.45, "stream: no loss costs little over the content");
+    CHECK(got.codes < ideal * 1.55, "stream: no loss costs little over the content");
   }
   for (uint32_t loss : {10u, 40u}) {
     Sender tx(id, picture, segments, &key);
@@ -367,16 +398,31 @@ static void streaming() {
   }
   {  // Joining late: the segment being sent comes first.
     Sender tx(id, picture, segments, &key);
-    for (int i = 0; i < 80; i++) tx.next(700);
+    for (int i = 0; i < 250; i++) tx.next(700);  // past the first group of segments
     StreamReceiver rx({key});
     uint32_t first = 0;
-    for (int i = 0; i < 40 && !first; i++) {
+    for (int i = 0; i < 300 && !first; i++) {  // a group's segments finish together, towards its end
       const Arrived a = rx.push(tx.next(700), i * 66.0);
       if (a.status == Arrived::Opened && !a.header) first = a.unit;
     }
     CHECK(first > 1, "stream: a late joiner starts where the sender is");
     const Got got = run(tx, rx, 700, none);
     CHECK(rx.complete() && got.segments.count(1), "stream: and gets the beginning afterwards");
+  }
+  {  // Sound arrives piece by piece, in order, so that it can be played while it comes.
+    std::vector<Bytes> pieces;
+    for (uint32_t i = 0; i < 12; i++) pieces.push_back(noise(8000, 40 + i));
+    Sender tx(id, Header{"a.aac", "audio/aac", 0, 24000, 2000, 0, {}, {0, 128, 255}}, pieces, &key, 80);
+    StreamReceiver rx({key});
+    std::map<uint32_t, int> opened;
+    int codes = 0;
+    while (!rx.complete() && codes < 3000) {
+      const Arrived a = rx.push(tx.next(700), ++codes * 66.0);
+      if (a.status == Arrived::Opened && !a.header) opened[a.unit] = codes;
+    }
+    bool inOrder = opened.size() == 12;
+    for (uint32_t u = 2; inOrder && u <= 12; u++) inOrder = opened[u] > opened[u - 1];
+    CHECK(inOrder && opened[1] < 30, "stream: sound pieces open one after the other, the first soon");
   }
   {  // The density may change at any time without losing what has arrived.
     Sender tx(id, picture, segments, &key);
@@ -436,6 +482,7 @@ int main(int argc, char **argv) {
   adverseUnits();
   adverseQr();
   streaming();
+  sameGrid();
 
   // 4 MiB of noise in segments as large as a unit may be, at the densest a code may be: send and receive.
   std::mt19937 gen(7);

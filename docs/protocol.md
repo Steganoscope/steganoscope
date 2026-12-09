@@ -103,10 +103,14 @@ These are what the app does; none of it is needed for a receiver to work.
 
 - A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
   code, that code is the whole transfer and is held still.
-- Segments go out in order and round again. For each unit, the blocks themselves come first, then symbols
-  never sent before on this pass and every later one, plus a share of about one fifth of the unit's size
-  as repair.
-- The header is sent again about every ten codes, so that a receiver that joins late soon knows what
+- Segments go out in groups of about a hundred codes' worth, one code of each in turn, group after group,
+  and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
+  pass and every later one. The spare is 40 in 100 of a unit's size. A quarter of it is sent in the unit's
+  own turn; the rest is slipped in, a code now and then, among the codes of the group after it, so that a
+  unit that came up short is made good within a few seconds.
+- Sound is sent in groups of about eight codes, so that its pieces finish one after the other and playing
+  can start early, with a spare of 80 in 100, since a piece that comes late stalls playback.
+- The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
   it is getting.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.
 

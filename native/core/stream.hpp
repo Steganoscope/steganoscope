@@ -25,9 +25,18 @@ inline constexpr uint32_t MAX_LEN = 1u << 22;
 // A single segment up to this size travels inside the header.
 inline constexpr uint32_t INLINE = 4096;
 // One code in this many is the header, so that a receiver that joins late soon knows what it is getting.
-inline constexpr uint32_t HEADER_EVERY = 10;
-// Symbols sent beyond the k of each unit, in per cent.
-inline constexpr uint32_t REPAIR = 20;  // chosen by simulation; to be confirmed with a real camera
+// A receiver needs it once, so it is kept to a small share of the codes.
+inline constexpr uint32_t HEADER_EVERY = 20;
+// Symbols sent beyond the k of each unit, in per cent: enough to make up for the codes a camera misses.
+// A quarter of it is sent in the unit's own turn; the rest is slipped in among the codes of the group after
+// it, so that a unit that came up short is made good within a few seconds, not a whole pass later.
+inline constexpr uint32_t REPAIR = 40;
+// Units are sent in groups, one code of each in turn. A group is as many units as make up about this many
+// codes (at least one).
+inline constexpr uint32_t GROUP_CODES = 100;
+// Sound is heard in order, so its pieces are sent a few at a time, each finishing before the next: in a
+// large group they would all come in together at its end. A group is at least one piece.
+inline constexpr uint32_t SOUND_GROUP_CODES = 8;
 // Another transfer is followed only once the current one has not been seen for this long.
 inline constexpr double SWITCH_AFTER_MS = 1500;
 // Unfinished units kept at once, counted by their length. When it is reached, further units wait for a
@@ -49,9 +58,16 @@ class Sender {
     Bytes data;  // padded to k * b
   };
   std::string code(uint32_t unit, uint32_t seed, uint32_t symbols) const;
+  // A spare symbol set for a unit of an earlier group, still to be sent among the codes of this one.
+  struct Late {
+    uint32_t unit, left;
+  };
   std::string id_;
   std::vector<Unit> units_;
-  uint32_t repair_, unit_, pass_ = 0, sent_ = 0, sinceHeader_ = HEADER_EVERY, fresh_ = 1u << 20;
+  uint32_t repair_, group_ = GROUP_CODES, first_ = 0, end_ = 0, cursor_ = 0, pass_ = 0, sinceHeader_ = HEADER_EVERY, fresh_ = 1u << 20;
+  std::vector<uint32_t> done_;  // symbols of each unit sent in the current group's turn
+  std::vector<Late> late_;      // spare symbols owed to units of the groups before, one code at a time
+  uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0;
 };
 
 struct Arrived {

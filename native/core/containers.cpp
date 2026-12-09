@@ -138,7 +138,10 @@ Header openHeader(const Bytes &unit) {
   h.name = percentDecode(std::string_view(line).substr(a + 1, b - a - 1));
   if (h.name.empty()) h.name = "file";
   size_t p = b + 1;
-  h.segments = headerNumber(line, p), h.width = headerNumber(line, p), h.height = headerNumber(line, p), h.strip = headerNumber(line, p);
+  h.segments = headerNumber(line, p);
+  h.width = headerNumber(line, p);
+  h.height = headerNumber(line, p);
+  h.strip = headerNumber(line, p);
   const std::string wave = line.substr(p);
   if (wave != "-") {
     if (wave.empty() || wave.size() % 2 || wave.size() > 2 * MAX_WAVE || wave.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw malformed();

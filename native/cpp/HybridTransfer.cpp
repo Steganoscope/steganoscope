@@ -73,7 +73,10 @@ Arrival HybridTransferReceiver::push(const std::string& code, double now) {
 bool HybridTransferSender::still(double density) { return tx_.still(whole(density, 1, ::steganoscope::MAX_B, "density")); }
 
 std::shared_ptr<ArrayBuffer> HybridTransferSender::code(double density) {
-  return ArrayBuffer::copy(::steganoscope::qrPixels(tx_.next(whole(density, 1, ::steganoscope::MAX_B, "density"))));
+  const uint32_t bytes = whole(density, 1, ::steganoscope::MAX_B, "density");
+  // Content in one code keeps its own small grid; otherwise every code has the grid the density allows.
+  const int version = tx_.still(bytes) ? 1 : ::steganoscope::qrVersionFor(bytes);
+  return ArrayBuffer::copy(::steganoscope::qrPixels(tx_.next(bytes), version));
 }
 
 }  // namespace margelo::nitro::steganoscopenative

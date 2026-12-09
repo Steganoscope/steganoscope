@@ -62,6 +62,7 @@ TransferId transferOf(const std::string &hex) {
 
 Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair)
     : id_(hex(transfer.data(), transfer.size())), repair_(repair) {
+  if (header.mime.rfind("audio/", 0) == 0) group_ = SOUND_GROUP_CODES;
   const bool within = segments.size() == 1 && segments[0].size() <= INLINE;
   if (segments.size() > MAX_SEGMENTS) throw std::invalid_argument("too many segments");
   header.segments = within ? 0 : uint32_t(segments.size());
@@ -76,7 +77,8 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
   add(packHeader(header));
   if (!within)
     for (const Bytes &s : segments) add(s);
-  unit_ = units_.size() > 1 ? 1 : 0;
+  first_ = cursor_ = units_.size() > 1 ? 1 : 0;
+  done_.assign(units_.size(), 0);
 }
 
 bool Sender::still(uint32_t density) const { return units_.size() == 1 && uint64_t(units_[0].k) * units_[0].b <= std::max(density, units_[0].b); }
@@ -99,28 +101,74 @@ std::string Sender::next(uint32_t density) {
   if (still(density)) return code(0, 0, units_[0].k);
   if (units_.size() > 1 && sinceHeader_ >= HEADER_EVERY) {  // the whole header, in one code
     sinceHeader_ = 0;
-    return code(0, 0, units_[0].k);
+    // It is short, so the code is filled up with more symbols of the header, which a receiver has no use for:
+    // the point is that it is as dense as the codes around it, not a sparse one that stands out.
+    const Unit &h = units_[0];
+    return code(0, 0, std::max(h.k, std::min(density, MAX_B) / h.b));
   }
   sinceHeader_++;
-  const Unit &u = units_[unit_];
-  const uint32_t most = std::max(1u, density / u.b);
-  // What fits in the header is short and comes round again at once: it needs no spare symbols.
-  const uint32_t total = units_.size() == 1 ? u.k : u.k + (u.k * repair_ + 99) / 100;
-  // Spread evenly, so that the codes of a unit are all of one size and none fuller than it needs to be.
-  const uint32_t codes = (total + most - 1) / most, symbols = (total + codes - 1) / codes;
-  // First the blocks themselves, then, on this pass and all later ones, symbols never sent before.
-  const bool plain = pass_ == 0 && sent_ < u.k;
-  const std::string out = code(unit_, plain ? sent_ : fresh_, symbols);
-  if (!plain) fresh_ += symbols;
-  sent_ += symbols;
-  if (sent_ >= total) {
-    sent_ = 0;
-    if (units_.size() == 1 || ++unit_ == units_.size()) {
-      unit_ = units_.size() > 1 ? 1 : 0;
+  const size_t n = units_.size();
+  // What a unit gets in its group's turn: itself and a quarter of its spare, the rest being owed to it for
+  // the turn of the next group. What fits in the header is short and comes round again at once: it needs no spare.
+  const uint32_t own = (repair_ + 2) / 4;
+  const auto quota = [&](const Unit &u) -> uint32_t { return n == 1 ? u.k : u.k + (u.k * own + 99) / 100; };
+  // Spare symbols owed to the units of the group before: one code of them every so often, among this group's.
+  if (!late_.empty() && sinceLate_ >= lateEvery_) {
+    sinceLate_ = 0;
+    lateAt_ %= late_.size();
+    Late &l = late_[lateAt_];
+    const Unit &u = units_[l.unit];
+    const uint32_t symbols = std::min(l.left, std::max(1u, density / u.b));
+    const std::string out = code(l.unit, fresh_, symbols);
+    fresh_ += symbols;
+    l.left -= symbols;
+    if (l.left == 0) late_.erase(late_.begin() + lateAt_);
+    else lateAt_++;
+    return out;
+  }
+  sinceLate_++;
+  for (;;) {
+    if (end_ <= first_) {  // a new group: units until they come to about GROUP_CODES codes
+      uint32_t codes = 0;
+      for (end_ = first_; end_ < n && (codes < group_ || end_ == first_); end_++) {
+        const Unit &u = units_[end_];
+        const uint32_t total = quota(u), most = std::max(1u, density / u.b);
+        codes += (total + most - 1) / most;
+      }
+      // The spare owed is spread over the turn of this group.
+      uint32_t owed = 0;
+      for (const Late &l : late_) owed += (l.left + std::max(1u, density / units_[l.unit].b) - 1) / std::max(1u, density / units_[l.unit].b);
+      lateEvery_ = std::max(1u, codes / std::max(1u, owed));
+    }
+    const uint32_t size = end_ - first_;
+    for (uint32_t i = 0; i < size; i++) {
+      const uint32_t unit = first_ + (cursor_ - first_ + i) % size;
+      const Unit &u = units_[unit];
+      const uint32_t total = quota(u);
+      if (done_[unit] >= total) continue;
+      cursor_ = first_ + (unit - first_ + 1) % size;
+      const uint32_t most = std::max(1u, density / u.b);
+      // Spread evenly, so that the codes of a unit are all of one size and none fuller than it needs to be.
+      const uint32_t codes = (total + most - 1) / most, symbols = (total + codes - 1) / codes;
+      // First the blocks themselves, then, on this pass and all later ones, symbols never sent before.
+      const bool plain = pass_ == 0 && done_[unit] < u.k;
+      const std::string out = code(unit, plain ? done_[unit] : fresh_, symbols);
+      if (!plain) fresh_ += symbols;
+      done_[unit] += symbols;
+      return out;
+    }
+    // Every unit of the group has had its turn: the next group. What is still owed to this one comes with it.
+    if (n > 1 && repair_ > own)
+      for (uint32_t unit = first_; unit < end_; unit++) late_.push_back({unit, (units_[unit].k * (repair_ - own) + 99) / 100});
+    first_ = end_;
+    end_ = 0;
+    if (first_ >= n) {
+      first_ = n > 1 ? 1 : 0;
       pass_++;
     }
+    cursor_ = first_;
+    std::fill(done_.begin(), done_.end(), 0);
   }
-  return out;
 }
 
 // ---- Receiver ---------------------------------------------------------------------------------
