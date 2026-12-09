@@ -2,16 +2,24 @@
 // imports, so it is tested in Node (test/playorder.test.ts).
 import type { Item } from './receive.ts';
 
-// `after` is the piece queued last, or null at the start. Returns null to wait.
-export function nextPiece(after: number | null, { parts, first, latest }: Item): number | null {
+// Sound starts at once, from the first piece that has arrived, counting from where the sender was when it
+// came into view, then goes on in order. `after` is the piece queued last, or null at the start. Returns
+// null to wait for the next piece: one that is missing comes round again with the next pass, which is better
+// than a gap or a jump. At the end it goes round to the beginning, which has arrived by then or is waited for.
+export function nextPiece(after: number | null, { parts, first }: Item): number | null {
   const n = parts.length;
-  if (after === null) return parts[first] ? first : null;
-  const next = (after + 1) % n;
-  if (parts[next]) return next;
-  // It is missing. If the sender has gone past it, it will not be back for a whole round: carry on
-  // with what there is, and hear it the next time through.
-  const past = (latest - next + n) % n;
-  if (past === 0 || past > n / 2) return null;
-  for (let i = 1; i <= past; i++) if (parts[(next + i) % n]) return (next + i) % n;
+  if (after !== null) { const next = (after + 1) % n; return parts[next] ? next : null; }
+  for (let d = 0; d < n; d++) if (parts[(first + d) % n]) return (first + d) % n;
+  return null;
+}
+
+// Where a drag to piece `want` lands: that piece if it has arrived, else the nearest one that has
+// (the earlier one on a tie). Null if none has.
+export function nearestReady(parts: (Uint8Array | undefined)[], want: number): number | null {
+  const n = parts.length;
+  for (let d = 0; d < n; d++) {
+    if (want - d >= 0 && parts[want - d]) return want - d;
+    if (want + d < n && parts[want + d]) return want + d;
+  }
   return null;
 }

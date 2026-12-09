@@ -17,7 +17,7 @@ public class SteganoscopeAudioModule: Module {
         self.player?.setMuted(self.muted)
       }
       try self.player?.play(piece, tag)
-    }.runOnQueue(.main)
+    }
     Function("status") { () -> [String: Int] in
       self.player?.status() ?? ["tag": -1, "ms": 0, "ahead": 0]
     }

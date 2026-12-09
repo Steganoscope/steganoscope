@@ -7,18 +7,20 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture } from '../lib/pictures.ts';
+import { MuteButton, PauseButton } from './Controls.tsx';
 import { between, homography, type Quad } from '../lib/quad.ts';
 import { complete, type Item } from '../lib/receive.ts';
+import { nearestReady } from '../lib/playorder.ts';
 import { join, wrapLines } from '../lib/segments.ts';
 
 const SIDE = 1000, EDGE = 50; // the code, and the white margin around it that the content covers too
 const FULL = SIDE + 2 * EDGE;
 const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8';
 
-type Sound = { at: number; waiting: boolean };
-type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound };
+type Sound = { at: number; waiting: boolean; seek: (piece: number) => void };
+type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void };
 
-export function Overlay({ item, target, visible, sound }: Props) {
+export function Overlay({ item, target, visible, sound, muted, paused, onMute, onPause }: Props) {
   const [quad, setQuad] = useState<Quad | null>(null);
   const shown = useRef<Quad | null>(null);
 
@@ -57,7 +59,38 @@ export function Overlay({ item, target, visible, sound }: Props) {
       },
     });
   }, []);
+  // A finger moving left or right over the code moves the sound; it lands on the start of a piece that has
+  // arrived (nearest to where the finger stops).
+  const [dragAt, setDragAt] = useState<number | null>(null);
+  const live = useRef({ item, sound, at: 0 });
+  live.current = { item, sound, at: live.current.at };
+  const seekPan = useMemo(() => {
+    let base = 0;
+    const where = (dx: number) => {
+      const q = here.current, side = q ? Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) : 0, { item: it, sound: sd } = live.current;
+      return side > 20 ? Math.max(0, Math.min(it.header.width, base + dx * (SIDE / side) / FULL * it.header.width)) : sd.at;
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => { base = live.current.sound.at; live.current.at = base; },
+      onPanResponderMove: (_, g) => { live.current.at = where(g.dx); setDragAt(live.current.at); },
+      onPanResponderRelease: (_, g) => {
+        const { item: it, sound: sd } = live.current, ms = where(g.dx);
+        const to = nearestReady(it.parts, Math.min(it.parts.length - 1, Math.floor(ms / it.header.height)));
+        if (to !== null) sd.seek(to);
+        setDragAt(null);
+      },
+      onPanResponderTerminate: () => setDragAt(null),
+    });
+  }, []);
+  const drags = mime.startsWith('audio/');
   const middle = quad && { x: (quad[0].x + quad[2].x) / 2, y: (quad[0].y + quad[2].y) / 2 };
+  // Pause and mute for sound: upright, just under the waveform, following the code.
+  const under = quad && (() => {
+    const top = { x: (quad[0].x + quad[1].x) / 2, y: (quad[0].y + quad[1].y) / 2 }, bottom = { x: (quad[3].x + quad[2].x) / 2, y: (quad[3].y + quad[2].y) / 2 };
+    return { x: top.x + 0.97 * (bottom.x - top.x), y: top.y + 0.97 * (bottom.y - top.y) };
+  })();
   return (
     <Animated.View style={[StyleSheet.absoluteFill, fade]} pointerEvents="box-none">
       <Canvas style={StyleSheet.absoluteFill}>
@@ -65,7 +98,7 @@ export function Overlay({ item, target, visible, sound }: Props) {
           <Group matrix={homography(SIDE, quad)}>
             <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
-                : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={sound.at} />
+                : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
                 : <Words key={item.id} item={item} scroller={scroller} />}
             </Group>
           </Group>
@@ -75,6 +108,13 @@ export function Overlay({ item, target, visible, sound }: Props) {
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
         : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : `Message: ${arrived(item)}`} style={{ width: 1, height: 1 }} />
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
+      {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
+      {mime.startsWith('audio/') && under && (
+        <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 49, top: under.y - 22 }]}>
+          <PauseButton paused={paused} onPress={onPause} />
+          <MuteButton muted={muted} onPress={onMute} />
+        </View>
+      )}
       {/* Over the code the spinner needs something dark behind it to be seen. */}
       {sound.waiting && middle && (
         <View pointerEvents="none" style={[styles.spinner, { left: middle.x - 28, top: middle.y - 28 }]}>
@@ -86,6 +126,7 @@ export function Overlay({ item, target, visible, sound }: Props) {
 }
 
 const styles = StyleSheet.create({
+  controls: { position: 'absolute', flexDirection: 'row', gap: 6 },
   spinner: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center' },
 });
 
@@ -391,28 +432,30 @@ function label(text: string, align: TextAlign) {
 }
 
 function Heard({ item, at }: { item: Item; at: number }) {
-  const { width: length, wave } = item.header;
+  const { width: length, height: piece, wave } = item.header;
   const bars = wave.length || 1, column = FULL / bars;
-  const share = length ? Math.min(1, at / length) : 0, current = Math.min(bars - 1, Math.floor(share * bars));
-  // The columns that have been heard. They are where the code has given way.
-  const heard = useRef({ columns: new Set<number>(), last: -1 }).current;
-  if (at > 0) {
-    if (heard.last >= 0 && current > heard.last && current - heard.last < 4) for (let i = heard.last; i < current; i++) heard.columns.add(i);
-    heard.columns.add(current);
-    heard.last = current;
-  }
+  const share = length ? Math.min(1, at / length) : 0;
+  // What has arrived is drawn, whether or not it has been played: the columns of every piece that is here.
+  const columns: number[] = [];
+  const per = length && piece ? (piece / length) * bars : bars; // columns in one piece
+  item.parts.forEach((part, k) => {
+    if (!part) return;
+    const from = Math.floor(k * per), to = k === item.parts.length - 1 ? bars : Math.min(bars, Math.floor((k + 1) * per));
+    for (let i = from; i < to; i++) columns.push(i);
+  });
+  const here = new Set(columns);
   const time = useMemo(() => label(clock(at), TextAlign.Left), [clock(at)]);
   const total = useMemo(() => label(clock(length), TextAlign.Right), [length]);
   return (
     <>
-      {[...heard.columns].map(i => <Rect key={i} x={-EDGE + i * column} y={-EDGE} width={column + 1} height={FULL} color={BACK} />)}
-      {[...heard.columns].map(i => {
+      {columns.map(i => <Rect key={i} x={-EDGE + i * column} y={-EDGE} width={column + 1} height={FULL} color={BACK} />)}
+      {columns.map(i => {
         const tall = 30 + ((wave[i] ?? 0) / 255) * 520;
         return <Rect key={i} x={-EDGE + i * column + column * 0.18} y={(SIDE - tall) / 2} width={column * 0.64} height={tall}
           color={(i + 0.5) / bars <= share ? MARK : '#EEF3F6AA'} />;
       })}
-      {heard.columns.has(1) && <Paragraph paragraph={time} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
-      {heard.columns.has(bars - 2) && <Paragraph paragraph={total} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
+      {here.has(1) && <Paragraph paragraph={time} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
+      {here.has(bars - 2) && <Paragraph paragraph={total} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
       {at > 0 && <Rect x={-EDGE + share * FULL - 4} y={-EDGE} width={8} height={FULL} color={MARK} />}
     </>
   );
