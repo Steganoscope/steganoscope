@@ -29,6 +29,13 @@ implementation that the core replaced, and check what the transfer is built from
 XChaCha20-Poly1305). The vectors for units, headers and transfers in the spec came from the C++ core
 itself: they keep the format from changing unnoticed, and are not an independent check.
 
+`native/core/bench.cpp` measures how long a broadcast takes to arrive when the camera misses codes, for
+different settings of the sender: it sends and receives real codes and models only the camera (independent
+misses, or outages of some seconds), starting at a random point of the round. It prints CSV with the mean,
+median, 90th and 99th percentile of the time, and for sound the time spent waiting for pieces. Build it as
+the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,
+`schedule`, `audio`, `burst` or `speed` and a number of trials (200 by default).
+
 ## Keys
 
 Everything sent is sealed with the first key of `APP_KEYS`, and any of them opens what is received.

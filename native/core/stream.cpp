@@ -62,7 +62,10 @@ TransferId transferOf(const std::string &hex) {
 
 Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair)
     : id_(hex(transfer.data(), transfer.size())), repair_(repair) {
+  // Sound plays as it arrives, so its pieces come in short groups, which already bring each round soon; all else
+  // spreads its spare over the whole loop, so that no unit is long without a code.
   if (header.mime.rfind("audio/", 0) == 0) group_ = SOUND_GROUP_CODES;
+  else spread_ = true;
   const bool within = segments.size() == 1 && segments[0].size() <= INLINE;
   if (segments.size() > MAX_SEGMENTS) throw std::invalid_argument("too many segments");
   header.segments = within ? 0 : uint32_t(segments.size());
@@ -96,6 +99,45 @@ std::string Sender::code(uint32_t unit, uint32_t seed, uint32_t symbols) const {
          b45encode(data.data(), data.size());
 }
 
+// The spare codes of each unit in a loop: what the spare asks for, and at least enough that the unit comes round
+// within about a group however long the loop is. They are interleaved among the ordinary codes at a fixed rate.
+void Sender::plan(uint32_t density) {
+  planned_ = density;
+  const size_t n = units_.size();
+  rev_.assign(n, 0);
+  credit_.assign(n, 0);
+  uint32_t ordinary = 0;
+  for (size_t i = 1; i < n; i++) {
+    const uint32_t most = std::max(1u, density / units_[i].b);
+    ordinary += (units_[i].k + most - 1) / most;
+    rev_[i] = (units_[i].k * repair_ + 100 * most - 1) / (100 * most);
+  }
+  const uint32_t every = std::max(1u, GROUP_CODES * 3 / 4);
+  for (int round = 0; round < 3; round++) {
+    revTotal_ = 0;
+    for (size_t i = 1; i < n; i++) revTotal_ += rev_[i];
+    const uint32_t loop = ordinary + revTotal_ + (ordinary + revTotal_) / HEADER_EVERY;
+    for (size_t i = 1; i < n; i++) rev_[i] = std::max(rev_[i], (loop + every - 1) / every);
+  }
+  revTotal_ = 0;
+  for (size_t i = 1; i < n; i++) revTotal_ += rev_[i];
+  revEvery_ = std::max(1u, ordinary / std::max(1u, revTotal_));
+}
+
+// The next spare code: the unit furthest behind its share, so that the codes of each are evenly spaced.
+std::string Sender::revisit(uint32_t density) {
+  size_t pick = 1;
+  for (size_t i = 1; i < units_.size(); i++) {
+    credit_[i] += rev_[i];
+    if (credit_[i] > credit_[pick]) pick = i;
+  }
+  credit_[pick] -= revTotal_;
+  const uint32_t symbols = std::max(1u, density / units_[pick].b);
+  const std::string out = code(uint32_t(pick), fresh_, symbols);
+  fresh_ += symbols;
+  return out;
+}
+
 std::string Sender::next(uint32_t density) {
   density = std::min(density, MAX_B);
   if (still(density)) return code(0, 0, units_[0].k);
@@ -108,10 +150,18 @@ std::string Sender::next(uint32_t density) {
   }
   sinceHeader_++;
   const size_t n = units_.size();
+  if (spread_ && n > 1) {
+    if (planned_ != density) plan(density);
+    if (sinceRev_ >= revEvery_) {
+      sinceRev_ = 0;
+      return revisit(density);
+    }
+    sinceRev_++;
+  }
   // What a unit gets in its group's turn: itself and a quarter of its spare, the rest being owed to it for
   // the turn of the next group. What fits in the header is short and comes round again at once: it needs no spare.
   const uint32_t own = (repair_ + 2) / 4;
-  const auto quota = [&](const Unit &u) -> uint32_t { return n == 1 ? u.k : u.k + (u.k * own + 99) / 100; };
+  const auto quota = [&](const Unit &u) -> uint32_t { return n == 1 || spread_ ? u.k : u.k + (u.k * own + 99) / 100; };
   // Spare symbols owed to the units of the group before: one code of them every so often, among this group's.
   if (!late_.empty() && sinceLate_ >= lateEvery_) {
     sinceLate_ = 0;
@@ -158,7 +208,7 @@ std::string Sender::next(uint32_t density) {
       return out;
     }
     // Every unit of the group has had its turn: the next group. What is still owed to this one comes with it.
-    if (n > 1 && repair_ > own)
+    if (n > 1 && repair_ > own && !spread_)
       for (uint32_t unit = first_; unit < end_; unit++) late_.push_back({unit, (units_[unit].k * (repair_ - own) + 99) / 100});
     first_ = end_;
     end_ = 0;

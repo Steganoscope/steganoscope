@@ -51,6 +51,8 @@ class Sender {
   bool still(uint32_t density) const;
   // The next code to show, holding about `density` bytes at most.
   std::string next(uint32_t density);
+  // Whether the spare codes are spread evenly over the whole loop, or slipped into the next group (what sound does).
+  void spread(bool on) { spread_ = on; planned_ = 0; }
 
  private:
   struct Unit {
@@ -68,6 +70,13 @@ class Sender {
   std::vector<uint32_t> done_;  // symbols of each unit sent in the current group's turn
   std::vector<Late> late_;      // spare symbols owed to units of the groups before, one code at a time
   uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0;
+  // The spread schedule: how many spare codes each unit gets in a loop, and when they come.
+  void plan(uint32_t density);
+  std::string revisit(uint32_t density);
+  bool spread_ = false;
+  uint32_t planned_ = 0, revEvery_ = 1, sinceRev_ = 0, revTotal_ = 0;
+  std::vector<uint32_t> rev_;
+  std::vector<int64_t> credit_;
 };
 
 struct Arrived {

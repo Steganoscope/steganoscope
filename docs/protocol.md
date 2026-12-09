@@ -105,11 +105,14 @@ These are what the app does; none of it is needed for a receiver to work.
   code, that code is the whole transfer and is held still.
 - Segments go out in groups of about a hundred codes' worth, one code of each in turn, group after group,
   and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
-  pass and every later one. The spare is 40 in 100 of a unit's size. A quarter of it is sent in the unit's
-  own turn; the rest is slipped in, a code now and then, among the codes of the group after it, so that a
-  unit that came up short is made good within a few seconds.
+  pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
+  spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
+  each unit are evenly spaced over the whole round. Every unit gets enough of them to come round within about
+  three quarters of a group however long the round is, which a short unit would not otherwise do. A receiver
+  that misses a code of a unit then waits seconds for the next, not a round.
 - Sound is sent in groups of about eight codes, so that its pieces finish one after the other and playing
-  can start early, with a spare of 80 in 100, since a piece that comes late stalls playback.
+  can start early, with a spare of 80 in 100, since a piece that comes late stalls playback. Its round is
+  short, so the spare goes to the group after, a quarter in the unit's own turn.
 - The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
   it is getting.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.

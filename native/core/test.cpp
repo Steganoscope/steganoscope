@@ -473,6 +473,26 @@ static void streaming() {
     CHECK(first.header && first.header->wave == (Bytes{0, 128, 255}) && first.header->width == 900, "header: carries the loudness");
     CHECK(again.status == Arrived::Seen && again.id == "0102030405060708", "stream: a code seen again says so");
   }
+  {  // However it is cut, every unit comes round often: a receiver that misses a code of a unit waits for its next
+     // one, which must not be a whole loop away. No unit goes without a code for longer than a group takes.
+    for (uint32_t last : {800u, 17500u}) {
+      std::vector<Bytes> parts;
+      for (uint32_t i = 0; i < 15; i++) parts.push_back(noise(i == 14 ? last : 17500, 300 + i));
+      Sender tx(id, picture, parts, &key);
+      std::map<uint32_t, int> at;
+      uint32_t worst = 0, worstUnit = 0;
+      for (int n = 0; n < 4000; n++) {
+        const std::string code = tx.next(700);
+        const size_t from = code.find('/', code.find('/') + 1) + 1;
+        const uint32_t unit = uint32_t(std::stoul(code.substr(from, code.find('/', from) - from)));
+        if (unit == 0) continue;
+        if (n > 500 && at.count(unit) && uint32_t(n - at[unit]) > worst) worst = uint32_t(n - at[unit]), worstUnit = unit;
+        at[unit] = n;
+      }
+      CHECK(worst <= GROUP_CODES, "stream: no unit waits longer than a group (last unit " + std::to_string(last) + " bytes: unit " +
+                                      std::to_string(worstUnit) + " waited " + std::to_string(worst) + " codes)");
+    }
+  }
 }
 
 int main(int argc, char **argv) {
