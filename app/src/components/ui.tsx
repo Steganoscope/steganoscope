@@ -37,6 +37,21 @@ export const icons = {
   save: { ios: 'arrow.down.to.line', android: 'download' },
   sound: { ios: 'speaker.wave.2.fill', android: 'volume_up' },
   muted: { ios: 'speaker.slash.fill', android: 'volume_off' },
+  pause: { ios: 'pause.fill', android: 'pause' },
+  play: { ios: 'play.fill', android: 'play_arrow' },
+  scan: { ios: 'qrcode.viewfinder', android: 'qr_code_scanner' },
+  chevron: { ios: 'chevron.right', android: 'chevron_right' },
+  warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+  waveform: { ios: 'waveform', android: 'graphic_eq' },
+  text: { ios: 'text.alignleft', android: 'notes' },
+  bolt: { ios: 'bolt.fill', android: 'bolt' },
+  sharp: { ios: 'sparkles', android: 'auto_awesome' },
+  zoom: { ios: 'plus.magnifyingglass', android: 'zoom_in' },
+  clock: { ios: 'clock', android: 'schedule' },
+  back: { ios: 'chevron.left', android: 'arrow_back' },
+  quick: { ios: 'hare.fill', android: 'directions_run' },
+  steady: { ios: 'figure.walk', android: 'directions_walk' },
+  thorough: { ios: 'tortoise.fill', android: 'hiking' },
 } satisfies Record<string, SymbolViewProps['name']>;
 export type Icon = keyof typeof icons;
 
@@ -60,8 +75,8 @@ export function Caption({ children, color, size = 17 }: { children: ReactNode; c
   return <Text style={[styles.caption, { color, fontSize: size }, color === '#FFFFFF' && styles.shadow]}>{children}</Text>;
 }
 
-// The one action of a screen: a large round icon, with a word under it to confirm what it does.
-export function RoundButton({ title, icon, color, onPress, disabled }: { title: string; icon: Icon; color: string; onPress: () => void; disabled?: boolean }) {
+// The one action of a screen: a large round icon. Its `title` is for screen readers.
+export function RoundButton({ title, icon, onPress, disabled }: { title: string; icon: Icon; onPress: () => void; disabled?: boolean }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }}
@@ -69,7 +84,6 @@ export function RoundButton({ title, icon, color, onPress, disabled }: { title: 
       <View style={[styles.round, { backgroundColor: c.accent }]}>
         <SymbolView name={icons[icon]} size={30} tintColor={c.onAccent} />
       </View>
-      <Caption color={color} size={15}>{title}</Caption>
     </Pressable>
   );
 }

@@ -29,8 +29,8 @@ export function prepareSave(item: Item): Saved {
   const { mime, name } = item.header, bytes = () => join(item.parts as Uint8Array[]);
   if (mime.startsWith('text/')) return { share: () => Share.share({ message: new TextDecoder().decode(bytes()) }) };
   if (mime.startsWith('image/')) {
-    const uri = keep('sticker.webp', sticker(item));
-    return { sticker: uri, share: () => Sharing.shareAsync(uri, { mimeType: 'image/webp', UTI: 'org.webmproject.webp' }) };
+    const uri = keep('sticker.png', sticker(item));
+    return { sticker: uri, share: () => Sharing.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png' }) };
   }
   // The name comes from the sender: letters, digits and a few signs only, so that it stays a name.
   const safe = name.replace(/\.[^.]*$/, '').replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 40) || 'sound';

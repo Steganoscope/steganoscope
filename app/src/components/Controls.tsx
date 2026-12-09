@@ -1,5 +1,5 @@
 // The round buttons beside Broadcast while something is received: Save, greyed out while a ring
-// around it fills; for sound, mute; and once it is all there, close.
+// around it fills, and once it is all there, close. Sound has pause and mute too, drawn under it.
 import { Canvas, Path } from '@shopify/react-native-skia';
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet } from 'react-native';
@@ -39,6 +39,15 @@ export function MuteButton({ muted, onPress }: { muted: boolean; onPress: () => 
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={muted ? 'Unmute' : 'Mute'}
       style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
       <SymbolView name={icons[muted ? 'muted' : 'sound']} size={22} tintColor="#fff" />
+    </Pressable>
+  );
+}
+
+export function PauseButton({ paused, onPress }: { paused: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={paused ? 'Play' : 'Pause'}
+      style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      <SymbolView name={icons[paused ? 'play' : 'pause']} size={22} tintColor="#fff" />
     </Pressable>
   );
 }

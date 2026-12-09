@@ -85,7 +85,7 @@ export default function Record() {
         </View>
         <Caption color={isRecording ? c.fg : c.dim} size={48}>{clock(isRecording ? durationMillis : 0)}</Caption>
       </View>
-      <RoundButton icon={isRecording ? 'stop' : 'mic'} title={isRecording ? 'Stop and broadcast' : 'Record'} color={c.fg} onPress={press} />
+      <RoundButton icon={isRecording ? 'stop' : 'mic'} title={isRecording ? 'Stop and broadcast' : 'Record'} onPress={press} />
     </View>
   );
 }

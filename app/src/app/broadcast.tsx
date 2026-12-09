@@ -14,12 +14,16 @@ import { Slider } from '../components/Slider.tsx';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
+import { SendLog } from '../lib/sendlog.ts';
 
-// Codes per second, and bytes per code. Both start at their highest.
+// Codes per second, and bytes per code. Both start at their highest. A phone camera reading a screen catches
+// every code up to about 9 a second and some of those sent faster, so the slower notches are for a poor view.
 const SPEEDS = [4, 6, 8, 10, 12, 15];
 const BLOCKS = [250, 400, 550, 700];
-// Spare sent, in per cent. Sound gets more: a piece that is missed is heard as a jump.
-const REPAIR = 20, REPAIR_SOUND = 35;
+// Spare sent, in per cent: about a fifth of the codes are missed by a real camera at the faster speeds. A quarter
+// of it goes in a unit's own turn and the rest among the codes of the group after (native/core/stream.hpp).
+// Sound gets more, since a piece that comes late stalls it.
+const REPAIR = 40, REPAIR_SOUND = 80;
 
 const stop = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -49,20 +53,27 @@ export default function Broadcast() {
   const still = !!sender && sender.still(block);
   const [pixels, setPixels] = useState<Uint8Array | null>(null);
 
+  // For the send log: what opened, the settings in use, and when it stopped.
+  useEffect(() => { if (content) SendLog.note('start', total, content.segments.length, content.mime); return () => SendLog.note('stop'); }, []);
+  useEffect(() => { SendLog.note('settings', SPEEDS[speed], block); }, [speed, block]);
+
   // A code at a time, each drawn once. One that is all there is stays as it is.
   useEffect(() => {
     if (!sender) return;
     setPixels(sender.code(perCode.current));
     if (still) return;
+    let shown = 0;
+    const count = setInterval(() => { SendLog.note('sent', shown); shown = 0; }, 1000); // codes drawn in the last second
     let due: number | undefined, frame = requestAnimationFrame(function step(now) {
       due ??= now;
       if (now + 8 >= due) {
         setPixels(sender.code(perCode.current));
+        shown++;
         due = Math.max(due + 1000 / perSecond.current, now);
       }
       frame = requestAnimationFrame(step);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelAnimationFrame(frame); clearInterval(count); };
   }, [sender, still]);
 
   useEffect(() => { // full brightness while broadcasting, restored afterwards
@@ -97,11 +108,16 @@ export default function Broadcast() {
             <Squares across={5} />
           </View>
         )}
-        <Caption color={grey} size={15}>
-          {content && sender ? `${content.name} · ${kb(total)}` : error}
-        </Caption>
+        {content && sender ? (
+          <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}`}>
+            <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : 'text']} size={22} tintColor={grey} />
+            <Caption color={grey} size={15}>{kb(total)}</Caption>
+          </View>
+        ) : (
+          <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>
+        )}
       </View>
-      <RoundButton icon="stop" title="Stop" color="#14212B" onPress={stop} />
+      <RoundButton icon="stop" title="Stop" onPress={stop} />
     </View>
   );
 }

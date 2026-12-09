@@ -16,10 +16,9 @@ export default function Message() {
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }}>
       <KeyboardAvoidingView style={{ flex: 1, paddingTop: inset.top + 8, paddingBottom: inset.bottom + 12, paddingHorizontal: 16, gap: 12 }}>
         <Close />
-        <TextInput value={text} onChangeText={setText} multiline autoFocus placeholder="Type a message"
-          placeholderTextColor={c.dim} cursorColor={c.accent} selectionColor={c.accent} accessibilityLabel="Message"
+        <TextInput value={text} onChangeText={setText} multiline autoFocus cursorColor={c.accent} selectionColor={c.accent} accessibilityLabel="Message"
           style={{ flex: 1, color: c.fg, fontFamily: rounded, fontSize: 28, textAlignVertical: 'top' }} />
-        <RoundButton icon="broadcast" title="Broadcast" color={c.fg} onPress={broadcast} disabled={!text.trim()} />
+        <RoundButton icon="broadcast" title="Broadcast" onPress={broadcast} disabled={!text.trim()} />
       </KeyboardAvoidingView>
     </KeyboardAvoidingView>
   );
