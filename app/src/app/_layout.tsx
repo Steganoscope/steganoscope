@@ -8,6 +8,9 @@ import { sharingEnabled } from '../lib/config.ts';
 import { engineError } from '../lib/engine.ts';
 import { cannot, send, sendText } from '../lib/outbox.ts';
 import { readShared } from '../lib/shared.ts';
+import { keepSendLog } from '../lib/sendlogfile.ts';
+
+keepSendLog();
 
 // Broadcasts what another app shares to Steganoscope.
 function IncomingShare() {
@@ -49,6 +52,7 @@ export default function Layout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="message" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="record" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="choose" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="broadcast" options={{ presentation: 'fullScreenModal' }} />
       </Stack>
       {sharingEnabled && <IncomingShare />}

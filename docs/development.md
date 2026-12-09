@@ -72,7 +72,11 @@ account, set `STEGANOSCOPE_IOS_PERSONAL_TEAM=0`. A free profile expires after 7 
 renew it.
 
 To measure a transfer, build with `STEGANOSCOPE_STATS=1`. The camera screen then shows codes per second,
-duplicates and rank against n while a stream arrives, and a summary line when it completes.
+duplicates and rank against n while a stream arrives, and a summary line when it completes. Such a
+build also keeps two files in the app's Documents folder, `scanlog.csv` (every code the camera
+read) and `sendlog.csv` (what a broadcast took to prepare, its size and settings, and the codes shown
+each second). The column meanings are at the top of `app/src/lib/scanlog.ts` and
+`app/src/lib/sendlog.ts`.
 
 ## The native module
 

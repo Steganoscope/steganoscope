@@ -1,0 +1,35 @@
+// A line for what a broadcast did, for measuring it afterwards, in the same way as the scan log does for what
+// was received: how long a photo or sound took to make ready, how big it came out, the speed and density
+// set, and how many codes were shown each second. Written to a file only in builds made with
+// STEGANOSCOPE_STATS=1 (lib/sendlogfile.ts). No React Native imports, so it is tested in Node.
+//
+// Columns: ms (the clock, in milliseconds since 1970), event, and three values whose meaning depends on it:
+//   look, strips, prepare   a = how long it took, in milliseconds
+//   ready                   a = bytes, b = pieces, c = type
+//   start                   a = bytes, b = pieces, c = type (the broadcast screen opened)
+//   settings                a = codes a second, b = bytes a code
+//   sent                    a = codes shown in the last second
+//   stop
+const MAX_LINES = 20000;
+
+export class SendLog {
+  // The log being kept now, so that any screen can add to it.
+  static active: SendLog | null = null;
+  static note(what: string, a: number | string = '', b: number | string = '', c: number | string = '') {
+    SendLog.active?.add(Date.now(), what, a, b, c);
+  }
+
+  private lines = ['ms,event,a,b,c'];
+  // Called with the whole text after every line, to keep a file up to date.
+  sink?: (text: string) => void;
+
+  add(now: number, what: string, a: number | string = '', b: number | string = '', c: number | string = '') {
+    if (this.lines.length >= MAX_LINES) return;
+    this.lines.push(`${now},${what},${a},${b},${c}`);
+    this.sink?.(this.text());
+  }
+
+  get count() { return this.lines.length - 1; }
+
+  text() { return this.lines.join('\n') + '\n'; }
+}
