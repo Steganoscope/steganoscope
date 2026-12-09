@@ -162,6 +162,114 @@ std::optional<Bytes> unseal(const Bytes &c, const std::vector<Key> &keys) {
   return out;
 }
 
+// ---- Units of the streaming transfer ------------------------------------------------------------
+
+namespace {
+
+constexpr uint8_t UNIT_PLAIN = 0, UNIT_SEALED = 1;
+constexpr size_t SUM = 8, NAME = 60;
+
+// Tag, transfer and position: what a unit is tied to.
+Bytes tie(uint8_t tag, const TransferId &transfer, uint32_t unit) {
+  Bytes out{tag};
+  out.insert(out.end(), transfer.begin(), transfer.end());
+  for (int i = 3; i >= 0; i--) out.push_back(uint8_t(unit >> (8 * i)));
+  return out;
+}
+
+std::array<uint8_t, 32> checksum(const TransferId &transfer, uint32_t unit, const uint8_t *data, size_t len) {
+  Bytes in = tie(UNIT_PLAIN, transfer, unit);
+  in.insert(in.end(), data, data + len);
+  return sha256(in.data(), in.size());
+}
+
+// A decimal number of at most seven digits, up to the next space or the end.
+uint32_t headerNumber(const std::string &s, size_t &p) {
+  const size_t start = p;
+  uint32_t v = 0;
+  while (p < s.size() && s[p] >= '0' && s[p] <= '9' && p - start < 7) v = v * 10 + uint32_t(s[p++] - '0');
+  if (p == start || (p < s.size() && s[p] != ' ')) throw malformed();
+  if (p < s.size()) p++;
+  return v;
+}
+
+}  // namespace
+
+Bytes packHeader(const Header &h) {
+  std::string name = h.name;
+  if (name.size() > NAME) {
+    size_t end = NAME;
+    while (end && (uint8_t(name[end]) >> 6) == 2) end--;  // not in the middle of a character
+    name.resize(end);
+  }
+  const std::string line = std::string(isType(h.mime) && h.mime.size() <= 80 ? h.mime : "application/octet-stream") + ' ' + percentEncode(name) + ' ' +
+                           std::to_string(h.segments) + ' ' + std::to_string(h.width) + ' ' + std::to_string(h.height) + ' ' +
+                           std::to_string(h.strip) + '\n';
+  Bytes out(line.begin(), line.end());
+  out.insert(out.end(), h.content.begin(), h.content.end());
+  return out;
+}
+
+Header openHeader(const Bytes &unit) {
+  const auto nl = std::find(unit.begin(), unit.end(), '\n');
+  if (nl == unit.end()) throw malformed();
+  const std::string line(unit.begin(), nl);
+  const size_t a = line.find(' '), b = a == std::string::npos ? a : line.find(' ', a + 1);
+  if (b == std::string::npos) throw malformed();
+  Header h;
+  h.mime = line.substr(0, a);
+  if (!isType(h.mime)) h.mime = "application/octet-stream";
+  h.name = percentDecode(std::string_view(line).substr(a + 1, b - a - 1));
+  if (h.name.empty()) h.name = "file";
+  size_t p = b + 1;
+  h.segments = headerNumber(line, p), h.width = headerNumber(line, p), h.height = headerNumber(line, p), h.strip = headerNumber(line, p);
+  h.content.assign(nl + 1, unit.end());
+  return h;
+}
+
+Bytes sealUnit(const Key *key, const TransferId &transfer, uint32_t unit, const Bytes &plain) {
+  if (!key) {
+    const auto sum = checksum(transfer, unit, plain.data(), plain.size());
+    Bytes out{UNIT_PLAIN};
+    out.insert(out.end(), sum.begin(), sum.begin() + SUM);
+    out.insert(out.end(), plain.begin(), plain.end());
+    return out;
+  }
+  const Bytes ad = tie(UNIT_SEALED, transfer, unit);
+  auto iv = derive(*key, "steganoscope iv"), enc = derive(*key, "steganoscope enc");
+  Bytes seen = ad;
+  seen.insert(seen.end(), plain.begin(), plain.end());
+  const auto nonce = hmac(iv.data(), iv.size(), seen.data(), seen.size());
+  Bytes out(1 + NONCE + plain.size() + MAC);
+  out[0] = UNIT_SEALED;
+  std::copy_n(nonce.begin(), NONCE, out.begin() + 1);
+  uint8_t *cipher = out.data() + 1 + NONCE;
+  crypto_aead_lock(cipher, cipher + plain.size(), enc.data(), out.data() + 1, ad.data(), ad.size(), plain.data(), plain.size());
+  crypto_wipe(iv.data(), iv.size());
+  crypto_wipe(enc.data(), enc.size());
+  return out;
+}
+
+Bytes openUnit(const Bytes &c, const std::vector<Key> &keys, const TransferId &transfer, uint32_t unit) {
+  if (c.size() >= 1 + SUM && c[0] == UNIT_PLAIN) {
+    const auto sum = checksum(transfer, unit, c.data() + 1 + SUM, c.size() - 1 - SUM);
+    if (!std::equal(sum.begin(), sum.begin() + SUM, c.begin() + 1)) throw std::runtime_error("damaged");
+    return Bytes(c.begin() + 1 + SUM, c.end());
+  }
+  if (c.size() < 1 + NONCE + MAC || c[0] != UNIT_SEALED) throw malformed();
+  const Bytes ad = tie(UNIT_SEALED, transfer, unit);
+  Bytes out(c.size() - 1 - NONCE - MAC);
+  const uint8_t *cipher = c.data() + 1 + NONCE;
+  // Nothing on the wire says which key: each is tried, the current one first.
+  for (const Key &key : keys) {
+    auto enc = derive(key, "steganoscope enc");
+    const int bad = crypto_aead_unlock(out.data(), cipher + out.size(), enc.data(), c.data() + 1, ad.data(), ad.size(), cipher, out.size());
+    crypto_wipe(enc.data(), enc.size());
+    if (!bad) return out;
+  }
+  throw std::runtime_error("damaged, or sealed with a key this build does not have");
+}
+
 FileItem openContainer(const Bytes &c, const std::vector<Key> &keys) {
   if (c.empty() || c[0] != TAG_SEALED) return openFile(c);
   const auto inner = unseal(c, keys);

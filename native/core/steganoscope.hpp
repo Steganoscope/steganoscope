@@ -22,6 +22,9 @@ using Bytes = std::vector<uint8_t>;
 uint32_t mulberry32(uint32_t &state);
 // The coefficient mask of symbol `seed` over n blocks: bit j of word j / 64 selects block j.
 std::vector<uint64_t> mask(uint32_t seed, uint32_t n);
+// The same for the streaming transfer (stream.hpp): symbols 0 to n - 1 are the blocks themselves, and
+// no later one is empty.
+std::vector<uint64_t> systematicMask(uint32_t seed, uint32_t n);
 
 std::string b45encode(const uint8_t *data, size_t len);
 std::optional<Bytes> b45decode(std::string_view s);
@@ -56,13 +59,14 @@ class Encoder {
 
 class Decoder {
  public:
-  Decoder(uint32_t n, uint32_t len);
+  Decoder(uint32_t n, uint32_t len, bool systematic = false);
   // Adds symbol `seed`; returns true once all n blocks are determined.
   bool add(uint32_t seed, const Bytes &data);
   Bytes solve();
   uint32_t n, len, b, rank = 0;
 
  private:
+  bool systematic_;
   size_t cw_, dw_;
   std::vector<uint64_t> coef_, data_;
   std::vector<bool> has_;

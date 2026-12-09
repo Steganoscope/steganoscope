@@ -1,0 +1,85 @@
+// The streaming transfer: content sent as units that are each usable on arrival. The app does not use
+// it yet. When it does, it replaces the one-container transfer of steganoscope.hpp and moves into
+// spec/steganoscope.yaml.
+//
+// A code is "<STREAM>/<transfer id>/<unit>/<unit length>/<seed>/<base45 symbols>". Unit 0 is the
+// header, the others are segments. A unit of len bytes is cut into k = ceil(len / SYMBOL) blocks of
+// ceil(len / k) bytes, and a code carries the symbols seed, seed + 1, ... of one unit: as many as the
+// sender's density allows, so the density can change at any time without losing what has arrived.
+#pragma once
+
+#include <map>
+#include <set>
+
+#include "containers.hpp"
+#include "steganoscope.hpp"
+
+namespace steganoscope {
+
+inline constexpr std::string_view STREAM = "STS1";  // provisional, until the spec has it
+inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 65535;
+// A single segment up to this size travels inside the header.
+inline constexpr uint32_t INLINE = 4096;
+// One code in this many is the header, so that a receiver that joins late soon knows what it is getting.
+inline constexpr uint32_t HEADER_EVERY = 10;
+// Symbols sent beyond the k of each unit, in per cent.
+inline constexpr uint32_t REPAIR = 20;  // chosen by simulation; to be confirmed with a real camera
+// Another transfer is followed only once the current one has not been seen for this long.
+inline constexpr double SWITCH_AFTER_MS = 1500;
+// Unfinished units kept at once, counted by their length. When it is reached, further units wait for a
+// later pass: dropping an old one instead would forget each unit just before its turn came again.
+inline constexpr size_t PARTIAL_BYTES = 8u << 20;
+
+class Sender {
+ public:
+  // `header.segments` and `header.content` are filled in from `segments`.
+  Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair = REPAIR);
+  // Whether everything fits in one code, which is then all there is to show.
+  bool still(uint32_t density) const;
+  // The next code to show, holding about `density` bytes at most.
+  std::string next(uint32_t density);
+
+ private:
+  struct Unit {
+    uint32_t len, k, b;
+    Bytes data;  // padded to k * b
+  };
+  std::string code(uint32_t unit, uint32_t seed, uint32_t symbols) const;
+  std::string id_;
+  std::vector<Unit> units_;
+  uint32_t repair_, unit_, pass_ = 0, sent_ = 0, sinceHeader_ = HEADER_EVERY, fresh_ = 1u << 20;
+};
+
+struct Arrived {
+  enum Status {
+    Ignored,
+    Progress,  // symbols taken
+    Opened,    // a unit is complete: the header, or a segment
+    Failed     // a complete unit could not be opened
+  } status = Ignored;
+  uint32_t unit = 0;
+  std::optional<Header> header;  // with unit 0
+  Bytes data;                    // with a segment
+  std::string error;
+};
+
+// Follows one transfer at a time. It keeps no content: each segment is handed over once, as it opens.
+class StreamReceiver {
+ public:
+  explicit StreamReceiver(std::vector<Key> keys, size_t partialBytes = PARTIAL_BYTES) : keys_(std::move(keys)), max_(partialBytes) {}
+  Arrived push(std::string_view code, double now);
+  const std::optional<Header> &header() const { return header_; }
+  bool complete() const;
+
+ private:
+  void follow(const std::string &id);
+  std::vector<Key> keys_;
+  size_t max_, held_ = 0;
+  std::string id_;
+  double seen_ = 0;
+  std::optional<Header> header_;
+  std::set<uint32_t> done_;
+  std::map<uint32_t, Decoder> partial_;
+};
+
+}  // namespace steganoscope

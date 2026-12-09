@@ -12,6 +12,7 @@
 #include "containers.hpp"
 #include "qr.hpp"
 #include "steganoscope.hpp"
+#include "stream.hpp"
 
 using namespace steganoscope;
 
@@ -284,12 +285,146 @@ static void adverse() {
   }
 }
 
+// The streaming transfer (stream.hpp).
+static void streaming() {
+  const Key key = keyOf(Bytes(32, 0x42)), other = keyOf(Bytes(32, 0x24));
+  const TransferId id{1, 2, 3, 4, 5, 6, 7, 8};
+  // What arrived of one broadcast.
+  struct Got {
+    Header header;
+    std::map<uint32_t, Bytes> segments;
+    int codes = 0, failed = 0;
+  };
+  // Feeds codes to a receiver until it has everything; `lost` says which codes the camera misses.
+  const auto run = [](Sender &tx, StreamReceiver &rx, uint32_t density, auto lost) {
+    Got got;
+    while (!rx.complete() && got.codes < 20000) {
+      const std::string code = tx.next(density);
+      if (lost(got.codes++)) continue;
+      const Arrived a = rx.push(code, got.codes * 66.0);
+      if (a.status == Arrived::Failed) got.failed++;
+      if (a.status != Arrived::Opened) continue;
+      if (a.header) got.header = *a.header;
+      else got.segments[a.unit] = a.data;
+    }
+    return got;
+  };
+  const auto none = [](int) { return false; };
+
+  // Short content: one code, held still, with or without a key.
+  for (const Key *k : {&key, static_cast<const Key *>(nullptr)}) {
+    const Bytes text = noise(15, 1);
+    Sender tx(id, Header{"message.txt", "text/plain"}, {text}, k);
+    CHECK(tx.still(700) && tx.next(700) == tx.next(700), "stream: short content is one still code");
+    StreamReceiver rx({key});
+    const Got got = run(tx, rx, 700, none);
+    CHECK(got.codes == 1 && got.header.content == text && got.header.name == "message.txt" && got.header.segments == 0, "stream: and one code delivers it");
+  }
+  {  // A little over one code: two of equal size.
+    const Bytes text = noise(750, 2);
+    Sender tx(id, Header{"a.txt", "text/plain"}, {text}, &key);
+    CHECK(!tx.still(700), "stream: more than a code is not still");
+    const std::string a = tx.next(700), b = tx.next(700);
+    CHECK(a.size() == b.size() && a.size() < 700 * 3 / 2, "stream: two equal codes, neither full");
+    StreamReceiver rx({key});
+    rx.push(a, 0);
+    const Arrived done = rx.push(b, 66);
+    CHECK(done.status == Arrived::Opened && done.header && done.header->content == text && rx.complete(), "stream: both are needed and enough");
+  }
+
+  std::vector<Bytes> segments;
+  for (uint32_t i = 0; i < 12; i++) segments.push_back(noise(i == 11 ? 1000 : 8192, 10 + i));
+  const Header picture{"photo.webp", "image/webp", 0, 1600, 1200, 100};
+  const auto intact = [&](const Got &got) {
+    bool ok = got.header.segments == 12 && got.header.width == 1600 && got.header.height == 1200 && got.header.strip == 100 && got.segments.size() == 12;
+    for (uint32_t i = 0; ok && i < 12; i++) ok = got.segments.at(i + 1) == segments[i];
+    return ok;
+  };
+  const double ideal = (11 * 8192 + 1000) / 700.0;
+  {
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver rx({other, key});
+    const Got got = run(tx, rx, 700, none);
+    CHECK(intact(got) && !got.failed, "stream: segments arrive intact, under an older key too");
+    CHECK(got.codes < ideal * 1.45, "stream: no loss costs little over the content");
+  }
+  for (uint32_t loss : {10u, 40u}) {
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver rx({key});
+    std::mt19937 g(loss);
+    const Got got = run(tx, rx, 700, [&](int) { return g() % 100 < loss; });
+    CHECK(intact(got) && got.codes < ideal * 5, "stream: arrives despite loss");
+  }
+  {  // With room for only two unfinished segments, loss slows the transfer but cannot stall it.
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver rx({key}, 17000);
+    std::mt19937 g(5);
+    CHECK(intact(run(tx, rx, 700, [&](int) { return g() % 100 < 30; })), "stream: arrives with little room");
+  }
+  {  // Joining late: the segment being sent comes first.
+    Sender tx(id, picture, segments, &key);
+    for (int i = 0; i < 80; i++) tx.next(700);
+    StreamReceiver rx({key});
+    uint32_t first = 0;
+    for (int i = 0; i < 40 && !first; i++) {
+      const Arrived a = rx.push(tx.next(700), i * 66.0);
+      if (a.status == Arrived::Opened && !a.header) first = a.unit;
+    }
+    CHECK(first > 1, "stream: a late joiner starts where the sender is");
+    const Got got = run(tx, rx, 700, none);
+    CHECK(rx.complete() && got.segments.count(1), "stream: and gets the beginning afterwards");
+  }
+  {  // The density may change at any time without losing what has arrived.
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver rx({key});
+    std::mt19937 g(9);
+    uint32_t density = 700;
+    Got got;
+    while (!rx.complete() && got.codes < 5000) {
+      if (g() % 7 == 0) density = 250 + 150 * (g() % 4);
+      const Arrived a = rx.push(tx.next(density), ++got.codes * 66.0);
+      if (a.status != Arrived::Opened) continue;
+      if (a.header) got.header = *a.header;
+      else got.segments[a.unit] = a.data;
+    }
+    CHECK(intact(got), "stream: density changes keep progress");
+  }
+  {  // What must be refused.
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver wrong({other});
+    CHECK(run(tx, wrong, 700, [](int n) { return n > 300; }).failed > 0 && !wrong.header(), "stream: a missing key opens nothing");
+
+    const Bytes unit = sealUnit(&key, id, 3, segments[0]);
+    CHECK(openUnit(unit, {key}, id, 3) == segments[0], "unit: opens where it belongs");
+    CHECK(!error([&] { openUnit(unit, {key}, id, 4); }).empty(), "unit: not at another position");
+    CHECK(!error([&] { openUnit(unit, {key}, TransferId{9}, 3); }).empty(), "unit: not in another transfer");
+    Bytes bent = unit;
+    bent.back() ^= 1;
+    CHECK(!error([&] { openUnit(bent, {key}, id, 3); }).empty(), "unit: not once changed");
+    const Bytes open = sealUnit(nullptr, id, 3, segments[0]);
+    CHECK(openUnit(open, {}, id, 3) == segments[0] && !error([&] { openUnit(open, {}, id, 4); }).empty(), "unit: unsealed ones are tied too");
+    CHECK(!error([] { openHeader(Bytes{'a', ' ', 'b', '\n'}); }).empty() && !error([] { openHeader(noise(40, 3)); }).empty(), "header: nonsense refused");
+    CHECK(openHeader(packHeader(Header{std::string(59, 'x') + "\xc3\xa9", "image/png"})).name == std::string(59, 'x'), "header: long names are cut between characters");
+
+    StreamReceiver rx({key});
+    const std::string prefix = std::string(STREAM) + "/0102030405060708/";
+    for (const std::string bad : {"1/65537/0/00", "65536/200/0/00", "1/1/0/00", "1/200/4294967296/00", "1/200/0/", "1/200/0/00000", "HTTPS://STEGANOSCOPE.APP"})
+      CHECK(rx.push(prefix + bad, 0).status == Arrived::Ignored, "stream: bad code ignored " + bad);
+
+    Sender one(id, picture, segments, &key), two(TransferId{9}, picture, segments, &key);
+    CHECK(rx.push(one.next(700), 0).status != Arrived::Ignored, "stream: follows a transfer");
+    CHECK(rx.push(two.next(700), 100).status == Arrived::Ignored, "stream: not another while it is in view");
+    CHECK(rx.push(two.next(700), 100 + SWITCH_AFTER_MS).status != Arrived::Ignored, "stream: another once it is gone");
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "no vectors file\n"); return 2; }
   for (int i = 1; i < argc; i++) runFile(argv[i]);
   adverse();
   adverseContainers();
   adverseQr();
+  streaming();
 
   // One block: whatever number a still code starts from, that single code delivers the content.
   {

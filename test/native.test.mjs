@@ -41,7 +41,7 @@ test('the C++ core reproduces the vectors and refuses what it should', { skip: !
   writeFileSync(fromSpec, specVectors());
   execFileSync(cc, ['-std=c99', '-O2', '-c', '-o', mono, `${vendor}/monocypher/monocypher.c`], { cwd: root });
   execFileSync(cxx, ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', `-I${vendor}/monocypher`, `-I${vendor}/qrcodegen`, '-o', exe,
-    'native/core/steganoscope.cpp', 'native/core/containers.cpp', 'native/core/qr.cpp', `${vendor}/qrcodegen/qrcodegen.cpp`, 'native/core/test.cpp', mono], { cwd: root });
+    'native/core/steganoscope.cpp', 'native/core/containers.cpp', 'native/core/qr.cpp', 'native/core/stream.cpp', `${vendor}/qrcodegen/qrcodegen.cpp`, 'native/core/test.cpp', mono], { cwd: root });
   const r = spawnSync(exe, ['test/vectors/streams.txt', 'test/vectors/containers.txt', fromSpec], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   console.log('  ' + r.stdout.trim());

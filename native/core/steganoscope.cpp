@@ -25,6 +25,13 @@ std::vector<uint64_t> mask(uint32_t seed, uint32_t n) {
   return m;
 }
 
+std::vector<uint64_t> systematicMask(uint32_t seed, uint32_t n) {
+  std::vector<uint64_t> m = seed < n ? std::vector<uint64_t>((n + 63) / 64, 0) : mask(seed, n);
+  const uint32_t j = seed % n;
+  if (seed < n || std::all_of(m.begin(), m.end(), [](uint64_t w) { return !w; })) m[j / 64] |= uint64_t(1) << (j % 64);
+  return m;
+}
+
 // ---- Base45 (RFC 9285) --------------------------------------------------------------------
 
 static constexpr char B45[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
@@ -186,7 +193,7 @@ std::string Encoder::frame(uint32_t seed) const {
 // Row j, when present, has its lowest coefficient at column j, so its words below j / 64 are zero
 // and reduction only touches the words from there on.
 
-Decoder::Decoder(uint32_t n_, uint32_t len_) : n(n_), len(len_), b((len_ + n_ - 1) / n_) {
+Decoder::Decoder(uint32_t n_, uint32_t len_, bool systematic) : n(n_), len(len_), b((len_ + n_ - 1) / n_), systematic_(systematic) {
   cw_ = (n + 63) / 64;
   dw_ = (b + 7) / 8;
   coef_.assign(size_t(n) * cw_, 0);
@@ -201,7 +208,7 @@ static int lowest(const uint64_t *c, size_t from, size_t words) {
 
 bool Decoder::add(uint32_t seed, const Bytes &symbol) {
   if (rank == n || symbol.size() != b || !seen_.insert(seed).second) return rank == n;
-  std::vector<uint64_t> c = mask(seed, n), d(dw_, 0);
+  std::vector<uint64_t> c = systematic_ ? systematicMask(seed, n) : mask(seed, n), d(dw_, 0);
   std::memcpy(d.data(), symbol.data(), b);
   for (int j = lowest(c.data(), 0, cw_); j >= 0; j = lowest(c.data(), j / 64, cw_)) {
     if (!has_[j]) {
