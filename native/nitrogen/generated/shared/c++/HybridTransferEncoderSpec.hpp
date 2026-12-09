@@ -16,6 +16,7 @@
 
 
 #include <string>
+#include <NitroModules/ArrayBuffer.hpp>
 
 namespace margelo::nitro::steganoscopenative {
 
@@ -51,7 +52,7 @@ namespace margelo::nitro::steganoscopenative {
 
     public:
       // Methods
-      virtual std::string frame(double seed) = 0;
+      virtual std::shared_ptr<ArrayBuffer> code(double seed) = 0;
 
     protected:
       // Hybrid Setup

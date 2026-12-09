@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Assembles the two sites:
 //   <website>  steganoscope.org: the project's page and privacy policy.
-//   <links>    steganoscope.app: only the countdown link. /SCAN is the page a phone without Steganoscope
+//   <links>    steganoscope.app: only the app link. /SCAN is the page a phone without Steganoscope
 //              opens; the association files let the same link open the installed app on iOS and
 //              Android. Everything else redirects to steganoscope.org.
 // The association files need:

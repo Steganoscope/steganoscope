@@ -1,4 +1,4 @@
-// The Nitro objects of src/specs/Transfer.nitro.ts, over the transfer layer in core/steganoscope.hpp.
+// The Nitro objects of src/specs/Transfer.nitro.ts, over the core in core/.
 #pragma once
 #include <mutex>
 #include "HybridTransferEncoderSpec.hpp"
@@ -11,9 +11,10 @@ namespace margelo::nitro::steganoscopenative {
 class HybridTransfer : public HybridTransferSpec {
  public:
   HybridTransfer() : HybridObject(TAG) {}
-  std::string getProtocol() override;
+  double getMaxLen() override { return ::steganoscope::MAX_LEN; }
   std::shared_ptr<HybridTransferReceiverSpec> createReceiver(double maxStreams) override;
-  std::shared_ptr<HybridTransferEncoderSpec> createEncoder(const std::shared_ptr<ArrayBuffer>& container, double block) override;
+  std::shared_ptr<HybridTransferEncoderSpec> createEncoder(const std::shared_ptr<ArrayBuffer>& content, const std::string& name,
+                                                           const std::string& mime, double block) override;
 };
 
 // Scanned strings arrive on the JavaScript thread; finish() reassembles on a background thread.
@@ -37,7 +38,7 @@ class HybridTransferEncoder : public HybridTransferEncoderSpec {
   double getN() override { return enc_.n; }
   double getB() override { return enc_.b; }
   double getLen() override { return enc_.len; }
-  std::string frame(double seed) override;
+  std::shared_ptr<ArrayBuffer> code(double seed) override;
 
  private:
   ::steganoscope::Encoder enc_;

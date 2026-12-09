@@ -1,7 +1,6 @@
 // Steganoscope transfer layer in C++ (spec/steganoscope.yaml `frame` and `code`): frames, the fountain encoder, the
-// GF(2) decoder and a receiver of interleaved streams. It produces the same frames and containers
-// as protocol/fountain.js, word for word, and is checked against test/vectors/streams.txt.
-// Containers are opened by the JS side; this layer only moves bytes.
+// GF(2) decoder and a receiver of interleaved streams. It is checked against the spec's vectors and
+// test/vectors/streams.txt. It moves bytes; what they hold is in containers.hpp.
 #pragma once
 
 #include <array>
@@ -15,7 +14,7 @@
 
 namespace steganoscope {
 
-inline constexpr std::string_view PROTOCOL = "STG0D97A4";
+inline constexpr std::string_view PROTOCOL = "STG862ED0";
 inline constexpr uint32_t MAX_N = 4096, MAX_LEN = 1u << 22, MAX_B = 2900;
 
 using Bytes = std::vector<uint8_t>;
@@ -30,6 +29,8 @@ std::optional<Bytes> b45decode(std::string_view s);
 std::array<uint8_t, 32> sha256(const uint8_t *data, size_t len);
 std::string hex(const uint8_t *data, size_t len);
 std::string streamId(const Bytes &container);
+// The block size nearest `preferred` that keeps a container of `len` bytes within MAX_N blocks.
+uint32_t blockFor(size_t len, uint32_t preferred);
 
 struct Frame {
   std::string id;

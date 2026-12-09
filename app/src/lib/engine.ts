@@ -1,20 +1,22 @@
-// The transfer layer the app runs on: the native one (native/, C++). It is built into every release;
-// without it the app does not start (_layout.tsx), rather than running a hundred times slower.
+// The engine the app runs on: the native one (native/, C++). It is built into every release; without
+// it the app does not start (_layout.tsx). A file goes in on one side and comes out on the other:
+// containers, sealing and the keys stay in C++.
 import { loadTransfer } from '@steganoscope/native';
-import type { Encoder, Pushed } from '@steganoscope/protocol/fountain.js';
 
-// What the inbox needs from a receiver. push() is called for every scanned string; finish()
-// reassembles a stream reported ready, off the JavaScript thread.
+export type Content = { name: string; mime: string; bytes: Uint8Array };
+export type Progress = { id: string; n: number; len: number; rank: number };
+export type Scanned = Progress & { ready?: boolean; error?: string };
+
+// push() is called for every scanned string; finish() reassembles and opens a stream reported ready,
+// off the JavaScript thread; hold() ignores a stream for the next `ms` milliseconds.
 export type StreamReceiver = {
-  push(raw: string): Pushed | null;
-  finish(id: string): Promise<{ container?: Uint8Array; error?: string }>;
+  push(raw: string): Scanned | null;
+  finish(id: string): Promise<{ file?: Content; error?: string }>;
   hold(id: string, ms: number): void;
 };
 
-export type Engine = {
-  encoder(container: Uint8Array, block: number): Encoder;
-  receiver(): StreamReceiver;
-};
+// code() is the QR code of one symbol, as src/components/QrCode.tsx draws it.
+export type Encoder = { n: number; len: number; code(seed: number): Uint8Array };
 
 const transfer = loadTransfer();
 
@@ -26,8 +28,13 @@ function need() {
   return transfer;
 }
 
-export const engine: Engine = {
-  receiver() {
+// An ArrayBuffer holding exactly these bytes.
+const buffer = (b: Uint8Array) =>
+  (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b.buffer : b.slice().buffer) as ArrayBuffer;
+
+export const engine = {
+  get maxLen() { return need().maxLen; },
+  receiver(): StreamReceiver {
     const rx = need().createReceiver(8);
     return {
       push(raw) {
@@ -39,16 +46,14 @@ export const engine: Engine = {
         return progress;
       },
       async finish(id) {
-        const r = await rx.finish(id);
-        return r.container ? { container: new Uint8Array(r.container) } : { error: r.error ?? 'corrupt stream' };
+        const { file, error } = await rx.finish(id);
+        return file ? { file: { name: file.name, mime: file.mime, bytes: new Uint8Array(file.bytes) } } : { error: error ?? 'corrupt stream' };
       },
       hold: (id, ms) => rx.hold(id, Date.now() + ms),
     };
   },
-  encoder(container, block) {
-    // An ArrayBuffer holding exactly the container's bytes.
-    const buffer = container.byteOffset === 0 && container.byteLength === container.buffer.byteLength
-      ? (container.buffer as ArrayBuffer) : container.slice().buffer;
-    return need().createEncoder(buffer, block);
+  encoder({ name, mime, bytes }: Content, block: number): Encoder {
+    const e = need().createEncoder(buffer(bytes), name, mime, block);
+    return { n: e.n, len: e.len, code: seed => new Uint8Array(e.code(seed)) };
   },
 };

@@ -28,10 +28,11 @@
 #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
 #endif
 
-
+// Forward declaration of `ReceivedFile` to properly resolve imports.
+namespace margelo::nitro::steganoscopenative { struct ReceivedFile; }
 
 #include <string>
-#include <NitroModules/ArrayBuffer.hpp>
+#include "ReceivedFile.hpp"
 #include <optional>
 
 namespace margelo::nitro::steganoscopenative {
@@ -42,12 +43,12 @@ namespace margelo::nitro::steganoscopenative {
   struct Assembled final {
   public:
     std::string id     SWIFT_PRIVATE;
-    std::optional<std::shared_ptr<ArrayBuffer>> container     SWIFT_PRIVATE;
+    std::optional<ReceivedFile> file     SWIFT_PRIVATE;
     std::optional<std::string> error     SWIFT_PRIVATE;
 
   public:
     Assembled() = default;
-    explicit Assembled(std::string id, std::optional<std::shared_ptr<ArrayBuffer>> container, std::optional<std::string> error): id(id), container(container), error(error) {}
+    explicit Assembled(std::string id, std::optional<ReceivedFile> file, std::optional<std::string> error): id(id), file(file), error(error) {}
 
   public:
     friend bool operator==(const Assembled& lhs, const Assembled& rhs) = default;
@@ -64,14 +65,14 @@ namespace margelo::nitro {
       jsi::Object obj = arg.asObject(runtime);
       return margelo::nitro::steganoscopenative::Assembled(
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "id"))),
-        JSIConverter<std::optional<std::shared_ptr<ArrayBuffer>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "container"))),
+        JSIConverter<std::optional<margelo::nitro::steganoscopenative::ReceivedFile>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "file"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::steganoscopenative::Assembled& arg) {
       jsi::Object obj(runtime);
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "id"), JSIConverter<std::string>::toJSI(runtime, arg.id));
-      obj.setProperty(runtime, PropNameIDCache::get(runtime, "container"), JSIConverter<std::optional<std::shared_ptr<ArrayBuffer>>>::toJSI(runtime, arg.container));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "file"), JSIConverter<std::optional<margelo::nitro::steganoscopenative::ReceivedFile>>::toJSI(runtime, arg.file));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "error"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.error));
       return obj;
     }
@@ -84,7 +85,7 @@ namespace margelo::nitro {
         return false;
       }
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "id")))) return false;
-      if (!JSIConverter<std::optional<std::shared_ptr<ArrayBuffer>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "container")))) return false;
+      if (!JSIConverter<std::optional<margelo::nitro::steganoscopenative::ReceivedFile>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "file")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "error")))) return false;
       return true;
     }

@@ -18,11 +18,11 @@ namespace margelo::nitro::steganoscopenative { class HybridTransferReceiverSpec;
 // Forward declaration of `HybridTransferEncoderSpec` to properly resolve imports.
 namespace margelo::nitro::steganoscopenative { class HybridTransferEncoderSpec; }
 
-#include <string>
 #include <memory>
 #include "HybridTransferReceiverSpec.hpp"
 #include "HybridTransferEncoderSpec.hpp"
 #include <NitroModules/ArrayBuffer.hpp>
+#include <string>
 
 namespace margelo::nitro::steganoscopenative {
 
@@ -51,12 +51,12 @@ namespace margelo::nitro::steganoscopenative {
 
     public:
       // Properties
-      virtual std::string getProtocol() = 0;
+      virtual double getMaxLen() = 0;
 
     public:
       // Methods
       virtual std::shared_ptr<HybridTransferReceiverSpec> createReceiver(double maxStreams) = 0;
-      virtual std::shared_ptr<HybridTransferEncoderSpec> createEncoder(const std::shared_ptr<ArrayBuffer>& container, double block) = 0;
+      virtual std::shared_ptr<HybridTransferEncoderSpec> createEncoder(const std::shared_ptr<ArrayBuffer>& content, const std::string& name, const std::string& mime, double block) = 0;
 
     protected:
       // Hybrid Setup

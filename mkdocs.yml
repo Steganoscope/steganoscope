@@ -1,6 +1,6 @@
 site_name: Steganoscope
 site_url: https://docs.steganoscope.org/
-site_description: Files and signed programs through QR codes, with no network.
+site_description: Photos, videos, sound and text through QR codes, with no network.
 repo_url: https://github.com/Steganoscope/steganoscope
 edit_uri: edit/main/docs/
 theme:
@@ -23,8 +23,6 @@ extra_css:
 nav:
   - Overview: index.md
   - Using the app: app.md
-  - Command line: cli.md
-  - Publishing programs: publishing.md
   - Protocol:
       - Explanation: protocol.md
       - Specification: protocol-spec.md
