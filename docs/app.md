@@ -4,17 +4,30 @@ The app opens on the camera, ready to receive. It makes no network connections.
 
 ## Receive
 
-Point the camera at a QR stream. Missed codes do not matter, and neither does where in the broadcast
-you start: reception completes once enough codes have been seen. Pictures and text are shown, and audio
-is named, until you close it or something else arrives; playing audio is not built yet. Nothing is saved.
+Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
+picture prints over it from the top down, a message types itself, and sound takes the code over from
+left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
+a picture, sound or message joined halfway is filled in from there, and its beginning comes round
+afterwards. A short message arrives whole. A longer one (more than six lines of about twenty
+characters) is sent in pieces of fourteen lines and drawn as a tall sheet seen through the code's
+square: lines type in at their own place, the window follows the typing, and a finger moving over the
+code scrolls it (a line cut at the edge says there is more, and small arrows show while you drag).
+Once you scroll, the window stays where you put it; when everything is there it rests at the top.
+When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
+
+**Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
+opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
+a white rim), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
+arrived.
 
 ## Broadcast
 
 Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
 Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
 from another app. Only pictures, audio and text can be broadcast, up to 4 MB. Photos are saved anew,
-at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken;
-your own copy is not changed. Music services such as Apple Music and Spotify do not hand over their
+at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
+Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
+loses some quality. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
 songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
 camera, 20 to 40 cm away, and tap **Stop** when done.
 
@@ -23,6 +36,6 @@ menu over the selection (often behind its **⋮**). Some apps have menus of thei
 
 Under the code are the sliders, both starting at their highest. If the other phone struggles, slow
 the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
-then holds less and is easier to read. Changing the density starts the transfer over. Short messages
-and very large files only fit one density, and have no lower slider. What fits in a single code is
-shown as one still code, with no sliders at all.
+then holds less and is easier to read. Either can be changed at any time without losing what the other
+phone already has. Short messages only fit one density, and have no lower slider. What fits in a single
+code is shown as one still code, with no sliders at all.

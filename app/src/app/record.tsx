@@ -9,9 +9,10 @@ import { Close } from '../components/Close.tsx';
 import { Caption, RoundButton, useColors } from '../components/ui.tsx';
 import { cannot, sendFile } from '../lib/outbox.ts';
 
-// Mono AAC at 32 kbit/s: about 240 KB a minute, small enough to broadcast.
+// Mono AAC. It is saved anew, smaller, before it is broadcast (lib/prepare.ts), so it is recorded with
+// room to spare.
 const OPTIONS: RecordingOptions = {
-  extension: '.m4a', sampleRate: 44100, numberOfChannels: 1, bitRate: 32000, isMeteringEnabled: true,
+  extension: '.m4a', sampleRate: 44100, numberOfChannels: 1, bitRate: 64000, isMeteringEnabled: true,
   android: { outputFormat: 'mpeg4', audioEncoder: 'aac' },
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MEDIUM },
   web: {},

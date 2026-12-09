@@ -16,7 +16,7 @@ namespace margelo::nitro::steganoscopenative {
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridGetter("maxLen", &HybridTransferSpec::getMaxLen);
       prototype.registerHybridMethod("createReceiver", &HybridTransferSpec::createReceiver);
-      prototype.registerHybridMethod("createEncoder", &HybridTransferSpec::createEncoder);
+      prototype.registerHybridMethod("createSender", &HybridTransferSpec::createSender);
     });
   }
 

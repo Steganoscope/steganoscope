@@ -1,0 +1,49 @@
+// The round buttons beside Broadcast while something is received: Save, greyed out while a ring
+// around it fills; for sound, mute; and once it is all there, close.
+import { Canvas, Path } from '@shopify/react-native-skia';
+import { SymbolView } from 'expo-symbols';
+import { Pressable, StyleSheet } from 'react-native';
+import { icons, useColors } from './ui.tsx';
+
+// A circle drawn clockwise from the top.
+const RING = 'M27 2 A25 25 0 1 1 26.99 2';
+
+export function SaveButton({ progress, onPress }: { progress: number; onPress: () => void }) {
+  const c = useColors(), ready = progress >= 1;
+  return (
+    <Pressable onPress={onPress} disabled={!ready} accessibilityRole="button" accessibilityLabel="Save"
+      accessibilityState={{ disabled: !ready }} accessibilityValue={{ text: ready ? 'ready' : `${Math.floor(100 * progress)} per cent arrived` }}
+      style={({ pressed }) => [styles.round, { backgroundColor: ready ? c.accent : 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      {!ready && (
+        <Canvas style={styles.ring} pointerEvents="none">
+          <Path path={RING} color="rgba(255, 255, 255, 0.2)" style="stroke" strokeWidth={3} />
+          <Path path={RING} color={c.accent} style="stroke" strokeWidth={3} end={progress} />
+        </Canvas>
+      )}
+      <SymbolView name={icons.save} size={22} tintColor={ready ? c.onAccent : 'rgba(255, 255, 255, 0.35)'} />
+    </Pressable>
+  );
+}
+
+export function CloseButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Close"
+      style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      <SymbolView name={icons.close} size={20} tintColor="#fff" />
+    </Pressable>
+  );
+}
+
+export function MuteButton({ muted, onPress }: { muted: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+      style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      <SymbolView name={icons[muted ? 'muted' : 'sound']} size={22} tintColor="#fff" />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  round: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  ring: { position: 'absolute', width: 54, height: 54, left: -3, top: -3 },
+});

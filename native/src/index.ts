@@ -1,7 +1,7 @@
 import { NitroModules } from 'react-native-nitro-modules'
 import type { Transfer } from './specs/Transfer.nitro'
 
-export type { Assembled, Pushed, PushStatus, ReceivedFile, Transfer, TransferEncoder, TransferReceiver } from './specs/Transfer.nitro'
+export type { Arrival, ArrivalStatus, ContentHeader, Transfer, TransferReceiver, TransferSender } from './specs/Transfer.nitro'
 
 // The native transfer layer, or null where it is not built in (such as Node, in tests).
 export function loadTransfer(): Transfer | null {

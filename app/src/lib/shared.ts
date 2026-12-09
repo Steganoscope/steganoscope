@@ -21,7 +21,7 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
 // What the file chooser offers.
 export const FILES = ['image/*', 'audio/*'];
 
-// The still pictures that are saved anew before they are broadcast (lib/photo.ts).
+// The still pictures that are saved anew before they are broadcast (lib/prepare.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
 
 // What may be broadcast: pictures, sound, and plain text that was typed or shared.

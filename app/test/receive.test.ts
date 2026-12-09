@@ -1,62 +1,69 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Content, StreamReceiver } from '../src/lib/engine.ts';
-import { Reception } from '../src/lib/receive.ts';
+import type { Arrival, Header, StreamReceiver } from '../src/lib/engine.ts';
+import { complete, Reception } from '../src/lib/receive.ts';
 
-// A stand-in for the native engine, which Node cannot load. It is not a fountain code: the "frame" of
-// a file named beforehand adds one of two blocks, and the second completes it.
-function standIn(files: Record<string, Content | string>) {
-  const seen = new Map<string, number>(), held = new Map<string, number>();
+// A stand-in for the native engine, which Node cannot load. A "code" is "<id> <unit>": unit 0 brings
+// the header of a broadcast of three segments, or the whole of one called "short".
+function standIn() {
+  let forgotten = 0;
   const rx: StreamReceiver = {
-    push(id) {
-      if (!(id in files) || (held.get(id) ?? 0) > 0) return null;
-      const rank = (seen.get(id) ?? 0) + 1;
-      seen.set(id, rank);
-      if (rank > 1) held.set(id, Infinity);
-      return { id, n: 2, len: 10, rank, ...(rank > 1 && { ready: true }) };
+    push(raw) {
+      const [id, n] = raw.split(' '), unit = Number(n);
+      if (!n) return null;
+      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : 3, width: 0, height: 0, strip: 0,
+        wave: new Uint8Array(0), content: new Uint8Array(id === 'short' ? [9] : []) };
+      const base = { id, unit };
+      if (id === 'bad') return { ...base, status: 'failed', error: 'a key this build does not have' } satisfies Arrival;
+      return unit === 0 ? { ...base, status: 'opened', header } : { ...base, status: 'opened', data: new Uint8Array([unit]) };
     },
-    finish: async id => {
-      const f = files[id];
-      return typeof f === 'string' ? { error: f } : { file: f };
-    },
-    hold: (id, ms) => { held.set(id, ms); seen.delete(id); },
+    forget: () => { forgotten++; },
   };
-  return { rx, held };
+  return { rx, forgotten: () => forgotten };
 }
 
-const settle = () => new Promise(r => setImmediate(r));
-const file = (name: string): Content => ({ name, mime: 'text/plain', bytes: new TextEncoder().encode(name) });
+const item = (r: Reception) => (assert.ok(r.shown.kind === 'content'), r.shown.item);
 
-test('progress, then the file; other codes are ignored', async () => {
-  const reception = new Reception(standIn({ a: file('a.txt') }).rx), kinds: string[] = [];
-  reception.changed = s => kinds.push(s.kind);
+test('segments are collected as they come, also before the header', () => {
+  const reception = new Reception(standIn().rx);
   assert.equal(reception.scan('HTTPS://EXAMPLE.ORG'), null);
-  reception.scan('a');
-  reception.scan('a');
-  assert.equal(reception.scan('a'), null, 'nothing is taken while assembling');
-  await settle();
-  assert.deepEqual(kinds, ['progress', 'progress', 'received']);
-  assert.ok(reception.shown.kind === 'received' && reception.shown.file.name === 'a.txt');
+  reception.scan('a 2');
+  assert.equal(reception.shown.kind, 'waiting', 'nothing to show until the header says what it is');
+  reception.scan('a 0');
+  assert.deepEqual([item(reception).got, item(reception).first, item(reception).latest], [1, 1, 1]);
+  reception.scan('a 3');
+  reception.scan('a 3');
+  assert.deepEqual([item(reception).got, item(reception).latest, complete(item(reception))], [2, 2, false]);
+  const before = item(reception);
+  reception.scan('a 1');
+  assert.notEqual(item(reception), before, 'a new object, so that the screen redraws');
+  assert.ok(complete(item(reception)));
+  assert.deepEqual(item(reception).parts.map(p => p![0]), [1, 2, 3]);
 });
 
-test('what cannot be opened says why', async () => {
-  const reception = new Reception(standIn({ a: 'sealed with a key this build does not have' }).rx);
-  reception.scan('a');
-  reception.scan('a');
-  await settle();
+test('short content is there with the header; another broadcast replaces it', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('short 0');
+  assert.ok(complete(item(reception)) && item(reception).parts[0]![0] === 9);
+  reception.scan('a 0');
+  assert.equal(item(reception).id, 'a');
+  assert.equal(item(reception).got, 0);
+});
+
+test('what cannot be opened says why', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('bad 0');
   assert.ok(reception.shown.kind === 'error' && /does not have/.test(reception.shown.message));
 });
 
-test('dismissed or replaced, a broadcast can be received again', async () => {
-  const { rx, held } = standIn({ a: file('a'), b: file('b') }), reception = new Reception(rx);
-  const receive = async (id: string) => { reception.scan(id); reception.scan(id); await settle(); };
-  await receive('a');
-  reception.dismiss();
+test('dismissed, a broadcast stays away while in view, and can be received again afterwards', () => {
+  const { rx, forgotten } = standIn(), reception = new Reception(rx);
+  reception.scan('short 0', 0);
+  reception.dismiss(0);
+  for (let t = 1000; t <= 10000; t += 1000) assert.equal(reception.scan('short 0', t), null);
   assert.equal(reception.shown.kind, 'waiting');
-  assert.equal(held.get('a'), 3000, 'not at once, while the sender is still in view');
-  held.set('a', 0);
-  await receive('a');
-  reception.scan('b');
-  assert.equal(reception.shown.kind, 'progress');
-  assert.equal(held.get('a'), 0);
+  reception.scan('short 0', 14000); // out of view for four seconds
+  assert.equal(forgotten(), 1);
+  reception.scan('short 0', 14100);
+  assert.equal(item(reception).id, 'short');
 });

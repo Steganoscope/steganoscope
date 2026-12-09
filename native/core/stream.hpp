@@ -1,6 +1,4 @@
-// The streaming transfer: content sent as units that are each usable on arrival. The app does not use
-// it yet. When it does, it replaces the one-container transfer of steganoscope.hpp and moves into
-// spec/steganoscope.yaml.
+// The streaming transfer: content sent as units that are each usable on arrival.
 //
 // A code is "<STREAM>/<transfer id>/<unit>/<unit length>/<seed>/<base45 symbols>". Unit 0 is the
 // header, the others are segments. A unit of len bytes is cut into k = ceil(len / SYMBOL) blocks of
@@ -52,11 +50,13 @@ class Sender {
 
 struct Arrived {
   enum Status {
-    Ignored,
+    Ignored,   // not a code, or of another transfer
+    Seen,      // of the transfer followed, with nothing new in it
     Progress,  // symbols taken
     Opened,    // a unit is complete: the header, or a segment
     Failed     // a complete unit could not be opened
   } status = Ignored;
+  std::string id;
   uint32_t unit = 0;
   std::optional<Header> header;  // with unit 0
   Bytes data;                    // with a segment
@@ -68,6 +68,8 @@ class StreamReceiver {
  public:
   explicit StreamReceiver(std::vector<Key> keys, size_t partialBytes = PARTIAL_BYTES) : keys_(std::move(keys)), max_(partialBytes) {}
   Arrived push(std::string_view code, double now);
+  // Starts afresh: the transfer followed is received again from nothing.
+  void forget() { follow(""); }
   const std::optional<Header> &header() const { return header_; }
   bool complete() const;
 

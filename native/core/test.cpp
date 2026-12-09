@@ -415,6 +415,13 @@ static void streaming() {
     CHECK(rx.push(one.next(700), 0).status != Arrived::Ignored, "stream: follows a transfer");
     CHECK(rx.push(two.next(700), 100).status == Arrived::Ignored, "stream: not another while it is in view");
     CHECK(rx.push(two.next(700), 100 + SWITCH_AFTER_MS).status != Arrived::Ignored, "stream: another once it is gone");
+    rx.forget();
+    CHECK(rx.push(one.next(700), 2000).status != Arrived::Ignored, "stream: after forgetting, any transfer is followed at once");
+    Sender still(id, Header{"a.aac", "audio/aac", 0, 900, 900, 0, {}, {0, 128, 255}}, {noise(20, 6)}, &key);
+    StreamReceiver heard({key});
+    const Arrived first = heard.push(still.next(700), 0), again = heard.push(still.next(700), 66);
+    CHECK(first.header && first.header->wave == (Bytes{0, 128, 255}) && first.header->width == 900, "header: carries the loudness");
+    CHECK(again.status == Arrived::Seen && again.id == "0102030405060708", "stream: a code seen again says so");
   }
 }
 

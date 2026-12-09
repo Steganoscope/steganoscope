@@ -144,6 +144,8 @@ Arrived StreamReceiver::push(std::string_view raw, double now) {
     follow(f->id);
   }
   seen_ = now;
+  out.status = Arrived::Seen;
+  out.id = f->id;
   out.unit = f->unit;
   if (done_.count(f->unit) || (header_ && f->unit > header_->segments)) return out;
 

@@ -41,12 +41,17 @@ FileItem openContainer(const Bytes &container, const std::vector<Key> &keys);
 using TransferId = std::array<uint8_t, 8>;
 
 // What is being sent: unit 0. `segments` units follow it; when there are none, the content is here.
-// For a picture, width and height are its size and strip the height of the strip in each segment.
+// For a picture, width and height are its size and strip the height of the strip in each segment. For
+// sound, width is its length and height the length of each segment, in milliseconds, and wave its
+// loudness from start to end, at most MAX_WAVE bars.
 struct Header {
   std::string name, mime;
   uint32_t segments = 0, width = 0, height = 0, strip = 0;
   Bytes content{};
+  Bytes wave{};
 };
+
+inline constexpr size_t MAX_WAVE = 64;
 
 // The name is shortened to 60 bytes, so that the header stays small enough to repeat often.
 Bytes packHeader(const Header &header);

@@ -34,6 +34,9 @@ export const icons = {
   stop: { ios: 'stop.fill', android: 'stop' },
   camera: { ios: 'camera.fill', android: 'photo_camera' },
   close: { ios: 'xmark', android: 'close' },
+  save: { ios: 'arrow.down.to.line', android: 'download' },
+  sound: { ios: 'speaker.wave.2.fill', android: 'volume_up' },
+  muted: { ios: 'speaker.slash.fill', android: 'volume_off' },
 } satisfies Record<string, SymbolViewProps['name']>;
 export type Icon = keyof typeof icons;
 

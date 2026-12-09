@@ -1,80 +1,79 @@
 #include "HybridTransfer.hpp"
 
 #include <cmath>
+#include <random>
 #include <stdexcept>
 
 #include "AppKeys.hpp"
-#include "containers.hpp"
 #include "qr.hpp"
 
 namespace margelo::nitro::steganoscopenative {
 
-std::shared_ptr<HybridTransferReceiverSpec> HybridTransfer::createReceiver(double maxStreams) {
-  if (!(maxStreams >= 1 && maxStreams <= 64)) throw std::invalid_argument("maxStreams must be between 1 and 64");
-  return std::make_shared<HybridTransferReceiver>(size_t(maxStreams));
+static uint32_t whole(double v, double least, double most, const char* what) {
+  if (!(v >= least && v <= most) || std::floor(v) != v) throw std::invalid_argument(std::string(what) + " out of range");
+  return uint32_t(v);
 }
 
-std::shared_ptr<HybridTransferEncoderSpec> HybridTransfer::createEncoder(const std::shared_ptr<ArrayBuffer>& content, const std::string& name,
-                                                                         const std::string& mime, double block) {
-  if (!(block >= 1 && block <= ::steganoscope::MAX_B)) throw std::invalid_argument("block out of range");
-  if (content->size() > ::steganoscope::MAX_LEN) throw std::invalid_argument("too large to send");
-  // The buffer belongs to JavaScript: packFile copies it now, on its thread.
-  ::steganoscope::Bytes container = ::steganoscope::packFile(name, mime, content->data(), content->size());
+// The buffer belongs to JavaScript: this copies it now, on its thread.
+static ::steganoscope::Bytes copy(const std::shared_ptr<ArrayBuffer>& b) { return {b->data(), b->data() + b->size()}; }
+
+std::shared_ptr<HybridTransferReceiverSpec> HybridTransfer::createReceiver() { return std::make_shared<HybridTransferReceiver>(); }
+
+std::shared_ptr<HybridTransferSenderSpec> HybridTransfer::createSender(const std::string& name, const std::string& mime, double width,
+                                                                       double height, double strip, const std::shared_ptr<ArrayBuffer>& wave,
+                                                                       const std::vector<std::shared_ptr<ArrayBuffer>>& segments,
+                                                                       double repair) {
+  size_t total = 0;
+  for (const auto& s : segments) total += s->size();
+  if (segments.empty() || total > ::steganoscope::MAX_LEN) throw std::invalid_argument("too large to send");
+  std::vector<::steganoscope::Bytes> parts;
+  for (const auto& s : segments) parts.push_back(copy(s));
+
+  ::steganoscope::Header header;
+  header.name = name;
+  header.mime = mime;
+  header.width = whole(width, 0, 9999999, "width");
+  header.height = whole(height, 0, 9999999, "height");
+  header.strip = whole(strip, 0, 9999999, "strip");
+  header.wave = copy(wave);
+
+  ::steganoscope::TransferId id;
+  std::random_device random;
+  for (auto& b : id) b = uint8_t(random());
   const auto keys = appKeys();
-  if (!keys.empty()) container = ::steganoscope::seal(keys.front(), container);
-  if (container.size() > ::steganoscope::MAX_LEN) throw std::invalid_argument("too large to send");
-  return std::make_shared<HybridTransferEncoder>(container, ::steganoscope::blockFor(container.size(), uint32_t(block)));
+  return std::make_shared<HybridTransferSender>(
+      ::steganoscope::Sender(id, header, parts, keys.empty() ? nullptr : &keys.front(), whole(repair, 0, 200, "repair")));
 }
 
-static PushStatus status(::steganoscope::Pushed::Status s) {
+HybridTransferReceiver::HybridTransferReceiver() : HybridObject(TAG), rx_(appKeys()) {}
+
+static ArrivalStatus status(::steganoscope::Arrived::Status s) {
   switch (s) {
-    case ::steganoscope::Pushed::Progress: return PushStatus::PROGRESS;
-    case ::steganoscope::Pushed::Ready: return PushStatus::READY;
-    case ::steganoscope::Pushed::Corrupt: return PushStatus::CORRUPT;
-    default: return PushStatus::IGNORED;
+    case ::steganoscope::Arrived::Seen: return ArrivalStatus::SEEN;
+    case ::steganoscope::Arrived::Progress: return ArrivalStatus::PROGRESS;
+    case ::steganoscope::Arrived::Opened: return ArrivalStatus::OPENED;
+    case ::steganoscope::Arrived::Failed: return ArrivalStatus::FAILED;
+    default: return ArrivalStatus::IGNORED;
   }
 }
 
-Pushed HybridTransferReceiver::push(const std::string& frame, double now) {
-  std::lock_guard<std::mutex> guard(lock_);
-  const ::steganoscope::Pushed r = rx_.push(frame, now);
-  return Pushed(status(r.status), r.id, r.n, r.len, r.rank);
-}
-
-std::shared_ptr<Promise<Assembled>> HybridTransferReceiver::finish(const std::string& id) {
-  std::optional<::steganoscope::Decoder> d;
-  {
-    std::lock_guard<std::mutex> guard(lock_);
-    d = rx_.take(id);
+Arrival HybridTransferReceiver::push(const std::string& code, double now) {
+  const ::steganoscope::Arrived a = rx_.push(code, now);
+  Arrival out(status(a.status), a.id, a.unit, std::nullopt, std::nullopt, std::nullopt);
+  if (a.header) {
+    const auto& h = *a.header;
+    out.header = ContentHeader(h.name, h.mime, h.segments, h.width, h.height, h.strip, ArrayBuffer::copy(h.wave), ArrayBuffer::copy(h.content));
+  } else if (a.status == ::steganoscope::Arrived::Opened) {
+    out.data = ArrayBuffer::copy(a.data);
   }
-  if (!d) return Promise<Assembled>::resolved(Assembled(id, std::nullopt, std::string("not ready")));
-  auto decoder = std::make_shared<::steganoscope::Decoder>(std::move(*d));
-  // Keeps this receiver alive until the work is done, even if JavaScript lets go of it.
-  auto self = shared_cast<HybridTransferReceiver>();
-  return Promise<Assembled>::async([self, id, decoder]() {
-    ::steganoscope::Pushed r = ::steganoscope::Receiver::assemble(id, *decoder);
-    if (r.status != ::steganoscope::Pushed::Complete) {
-      std::lock_guard<std::mutex> guard(self->lock_);
-      self->rx_.hold(id, 0);  // a corrupt stream may be received again at once
-      return Assembled(id, std::nullopt, std::string("corrupt stream"));
-    }
-    try {
-      const ::steganoscope::FileItem f = ::steganoscope::openContainer(r.container, appKeys());
-      return Assembled(id, ReceivedFile(f.name, f.mime, ArrayBuffer::copy(f.bytes)), std::nullopt);
-    } catch (const std::exception& e) {
-      return Assembled(id, std::nullopt, std::string(e.what()));
-    }
-  });
+  if (!a.error.empty()) out.error = a.error;
+  return out;
 }
 
-void HybridTransferReceiver::hold(const std::string& id, double until) {
-  std::lock_guard<std::mutex> guard(lock_);
-  rx_.hold(id, until);
-}
+bool HybridTransferSender::still(double density) { return tx_.still(whole(density, 1, ::steganoscope::MAX_B, "density")); }
 
-std::shared_ptr<ArrayBuffer> HybridTransferEncoder::code(double seed) {
-  if (!(seed >= 0 && seed <= 4294967295.0) || std::floor(seed) != seed) throw std::invalid_argument("seed must be a 32-bit unsigned integer");
-  return ArrayBuffer::copy(::steganoscope::qrPixels(enc_.frame(enc_.useful(uint32_t(seed)))));
+std::shared_ptr<ArrayBuffer> HybridTransferSender::code(double density) {
+  return ArrayBuffer::copy(::steganoscope::qrPixels(tx_.next(whole(density, 1, ::steganoscope::MAX_B, "density"))));
 }
 
 }  // namespace margelo::nitro::steganoscopenative

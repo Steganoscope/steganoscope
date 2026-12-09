@@ -12,13 +12,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QrCode } from '../components/QrCode.tsx';
 import { Slider } from '../components/Slider.tsx';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
-import { engine, type Encoder } from '../lib/engine.ts';
+import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
 
 // Codes per second, and bytes per code. Both start at their highest.
 const SPEEDS = [4, 6, 8, 10, 12, 15];
 const BLOCKS = [250, 400, 550, 700];
-const MAX_BLOCKS = 4096; // the protocol's limit on how many parts a file is cut into
+// Spare sent, in per cent. Sound gets more: a piece that is missed is heard as a jump.
+const REPAIR = 20, REPAIR_SOUND = 35;
 
 const stop = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -28,42 +29,41 @@ export default function Broadcast() {
   const [content] = useState(outgoing);
   const [speed, setSpeed] = useState(SPEEDS.length - 1);
   const [block, setBlock] = useState(BLOCKS[BLOCKS.length - 1]);
-  const [dragged, setDragged] = useState<number | null>(null); // the density under the finger
-  const { enc, error } = useMemo<{ enc?: Encoder; error?: string }>(() => {
+  const total = useMemo(() => content?.segments.reduce((n, s) => n + s.length, 0) ?? 0, [content]);
+  const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
     if (!content) return { error: 'Nothing to broadcast.' };
     try {
-      return { enc: engine.encoder(content, block) };
+      return { sender: engine.sender(content, content.mime.startsWith('audio/') ? REPAIR_SOUND : REPAIR) };
     } catch (e) {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
-  }, [content, block]);
-  // Only densities that make different codes: a large file cannot be cut into small parts, and what
-  // already fits in one code looks the same at any higher density.
-  const blocks = BLOCKS.filter((b, i) => enc && b * MAX_BLOCKS >= enc.len && (i === 0 || BLOCKS[i - 1] < enc.len));
+  }, [content]);
+  // Only densities that make different codes: what already fits in one code looks the same at any
+  // higher density.
+  const blocks = BLOCKS.filter((_, i) => sender && (i === 0 || BLOCKS[i - 1] < total));
   const fixed = blocks.length < 2;
-  const density = dragged ?? Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
-  const perSecond = useRef(SPEEDS[speed]);
+  const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
+  const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
   perSecond.current = SPEEDS[speed];
-  // Symbols are numbered from a random start, so that restarting adds to what a receiver has.
-  const [first] = useState(() => (Math.random() * 0x80000000) >>> 0);
-  const [tick, setTick] = useState(0);
-  const still = enc?.n === 1, at = still ? first : (first + tick) >>> 0;
-  const pixels = useMemo(() => enc?.code(at), [enc, at]);
+  perCode.current = block;
+  const still = !!sender && sender.still(block);
+  const [pixels, setPixels] = useState<Uint8Array | null>(null);
 
-  // Each code has a time it is due, checked at every screen refresh: a timer would only fire on a
-  // refresh too, and its delays would add up. The 8 ms is half a refresh of slack.
+  // A code at a time, each drawn once. One that is all there is stays as it is.
   useEffect(() => {
+    if (!sender) return;
+    setPixels(sender.code(perCode.current));
     if (still) return;
     let due: number | undefined, frame = requestAnimationFrame(function step(now) {
       due ??= now;
       if (now + 8 >= due) {
-        setTick(t => t + 1);
+        setPixels(sender.code(perCode.current));
         due = Math.max(due + 1000 / perSecond.current, now);
       }
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
-  }, [still]);
+  }, [sender, still]);
 
   useEffect(() => { // full brightness while broadcasting, restored afterwards
     let before: number | undefined;
@@ -93,12 +93,12 @@ export default function Broadcast() {
           <View style={[row, { width: track }]}>
             <Squares across={3} />
             <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
-              onChange={setDragged} onDone={i => { setDragged(null); setBlock(blocks[i]); }} />
+              onChange={i => setBlock(blocks[i])} />
             <Squares across={5} />
           </View>
         )}
         <Caption color={grey} size={15}>
-          {content && enc ? `${content.name} · ${kb(content.bytes.length)}` : error}
+          {content && sender ? `${content.name} · ${kb(total)}` : error}
         </Caption>
       </View>
       <RoundButton icon="stop" title="Stop" color="#14212B" onPress={stop} />

@@ -202,9 +202,10 @@ Bytes packHeader(const Header &h) {
     while (end && (uint8_t(name[end]) >> 6) == 2) end--;  // not in the middle of a character
     name.resize(end);
   }
+  const std::string wave = h.wave.empty() ? "-" : hex(h.wave.data(), std::min(h.wave.size(), MAX_WAVE));
   const std::string line = std::string(isType(h.mime) && h.mime.size() <= 80 ? h.mime : "application/octet-stream") + ' ' + percentEncode(name) + ' ' +
                            std::to_string(h.segments) + ' ' + std::to_string(h.width) + ' ' + std::to_string(h.height) + ' ' +
-                           std::to_string(h.strip) + '\n';
+                           std::to_string(h.strip) + ' ' + wave + '\n';
   Bytes out(line.begin(), line.end());
   out.insert(out.end(), h.content.begin(), h.content.end());
   return out;
@@ -223,6 +224,11 @@ Header openHeader(const Bytes &unit) {
   if (h.name.empty()) h.name = "file";
   size_t p = b + 1;
   h.segments = headerNumber(line, p), h.width = headerNumber(line, p), h.height = headerNumber(line, p), h.strip = headerNumber(line, p);
+  const std::string wave = line.substr(p);
+  if (wave != "-") {
+    if (wave.empty() || wave.size() % 2 || wave.size() > 2 * MAX_WAVE || wave.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw malformed();
+    for (size_t i = 0; i < wave.size(); i += 2) h.wave.push_back(uint8_t(std::stoi(wave.substr(i, 2), nullptr, 16)));
+  }
   h.content.assign(nl + 1, unit.end());
   return h;
 }
