@@ -17,7 +17,7 @@ Only the latest commit on `main` is supported.
 ## What is in scope
 
 - Execution or active rendering of received content.
-- Frames that cause excessive memory or time consumption before validation.
+- Codes that cause excessive memory or time consumption before validation.
 - Weaknesses in the release tooling (`.github/workflows/`), such as key disclosure.
 
 ## What is out of scope (by design)

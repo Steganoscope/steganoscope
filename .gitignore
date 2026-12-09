@@ -14,3 +14,6 @@ native/android/.cxx/
 
 # The app keys, written by native/scripts/keys.mjs.
 native/generated/
+
+# Audio module build output
+app/modules/*/android/build/

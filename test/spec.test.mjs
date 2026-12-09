@@ -5,23 +5,37 @@ import { canonical, protocolId, spec } from './helpers/spec.mjs';
 
 const { parameters: p } = spec;
 const source = name => readFileSync(new URL(`../native/core/${name}`, import.meta.url), 'utf8');
-const core = source('steganoscope.hpp');
+const stream = source('stream.hpp');
 
-test('PROTOCOL in the core is derived from the spec parameters', () => {
-  assert.equal(core.match(/PROTOCOL = "(STG[0-9A-F]{6})"/)?.[1], protocolId(), 'spec/steganoscope.yaml parameters changed: set PROTOCOL in native/core/steganoscope.hpp');
+test('STREAM in the core is derived from the spec parameters', () => {
+  assert.equal(stream.match(/STREAM = "(STG[0-9A-F]{6})"/)?.[1], protocolId(), 'spec/steganoscope.yaml parameters changed: set STREAM in native/core/stream.hpp');
 });
 
 test('the identifier covers every parameter but nothing else', () => {
   const changed = structuredClone(p);
-  changed.frame.limits['max-n']++;
+  changed.code.limits['max-unit']++;
   assert.notEqual(protocolId(changed), protocolId());
   assert.equal(canonical({ b: 1, a: [2, 'x'] }), '{"a":[2,"x"],"b":1}');
 });
 
-test('the core has the limits of the spec, and the containers its tags', () => {
-  const { 'max-n': n, 'max-len': len, 'max-block': block } = p.frame.limits;
-  assert.match(core, new RegExp(`MAX_N = ${n}, MAX_LEN = 1u << ${Math.log2(len)}, MAX_B = ${block};`));
-  const [file, sealed] = p.containers.tags;
-  assert.deepEqual([file.name, sealed.name], ['file', 'sealed']);
-  assert.match(source('containers.hpp'), new RegExp(`TAG_FILE = ${file.tag}, TAG_SEALED = ${sealed.tag};`));
+test('the core has the limits of the spec', () => {
+  const l = p.code.limits;
+  assert.match(stream, new RegExp(`SYMBOL = ${l.symbol}, MAX_UNIT = 1u << ${Math.log2(l['max-unit'])}, MAX_SEGMENTS = ${l['max-position']};`));
+  assert.match(stream, new RegExp(`MAX_B = ${l['max-block']};`));
+  assert.match(source('containers.cpp'), new RegExp(`NAME = ${p.header.limits['max-name']}`));
+  assert.match(source('containers.hpp'), new RegExp(`MAX_WAVE = ${p.header.limits['max-wave']};`));
+});
+
+test('the units have the tags of the spec', () => {
+  const [plain, sealed] = p.units.tags;
+  assert.deepEqual([plain.name, sealed.name], ['plain', 'sealed']);
+  assert.match(source('containers.cpp'), new RegExp(`UNIT_PLAIN = ${plain.tag}, UNIT_SEALED = ${sealed.tag};`));
+});
+
+test('the densest notch of the broadcast slider is the most a code may hold', () => {
+  const density = readFileSync(new URL('../app/src/lib/notches.ts', import.meta.url), 'utf8');
+  const notches = density.match(/BLOCKS = \[([\d, ]+)\]/)?.[1].split(',').map(Number);
+  assert.ok(notches && notches.length >= 2, 'BLOCKS in app/src/lib/notches.ts');
+  assert.deepEqual(notches, [...notches].sort((a, b) => a - b), 'in order, thinnest first');
+  assert.equal(notches.at(-1), Number(stream.match(/MAX_B = (\d+);/)?.[1]));
 });

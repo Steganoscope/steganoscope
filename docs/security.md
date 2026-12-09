@@ -2,11 +2,13 @@
 
 ## What is checked
 
-- **Frames are bounded.** Every frame is validated against fixed limits before any allocation that
+- **Codes are bounded.** Every code is validated against fixed limits before any allocation that
   depends on its content.
-- **Transmission errors** are caught: what is reassembled must match the stream identifier.
-- **Received content is data.** Nothing received is run or opens by itself. Text is shown as plain
-  text.
+- **Transmission errors** are caught: every unit is sealed or carries a checksum, tied to its transfer
+  and its place in it, so a damaged or misplaced one is refused.
+- **Received content is data.** Nothing received is run or opens by itself. Text is drawn, not
+  interpreted: a few marks (headings, list items, bold and italic) change the type, links are not
+  followed, and anything else is shown as written.
 
 ## What is not protected
 

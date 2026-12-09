@@ -1,6 +1,6 @@
 site_name: Steganoscope
 site_url: https://docs.steganoscope.org/
-site_description: Photos, videos, sound and text through QR codes, with no network.
+site_description: Pictures, music and messages through QR codes, with no network.
 repo_url: https://github.com/Steganoscope/steganoscope
 edit_uri: edit/main/docs/
 theme:

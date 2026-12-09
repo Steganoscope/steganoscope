@@ -1,50 +1,58 @@
-// The camera: it feeds every QR code it sees to the engine and shows what arrives. Broadcast picks a
-// file and broadcasts it.
+// The camera: it feeds every QR code it sees to the engine and draws what arrives onto the code.
+// Broadcast asks what to broadcast.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
+import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import { ActivityIndicator, Alert, Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
+import { CloseButton, SaveButton } from '../components/Controls.tsx';
 import { Mark } from '../components/Mark.tsx';
-import { Received } from '../components/Received.tsx';
-import { Button, Caption, Card, Label, RoundButton, kb, useColors } from '../components/ui.tsx';
+import { Hint, type Hinting } from '../components/Hint.tsx';
+import { Overlay } from '../components/Overlay.tsx';
+import { ZoomBadge } from '../components/ZoomBadge.tsx';
+import { hintAt, wayOut } from '../lib/hints.ts';
+import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
+import { useSound } from '../components/useSound.ts';
 import { statsEnabled } from '../lib/config.ts';
 import { engine } from '../lib/engine.ts';
-import { send } from '../lib/outbox.ts';
-import { Reception, type Shown } from '../lib/receive.ts';
-import { SHOWABLE } from '../lib/shared.ts';
+import { cannot, sendFile, watchPreparing } from '../lib/outbox.ts';
+import { toQuad, type Point, type Quad } from '../lib/quad.ts';
+import { complete, Reception, type Shown } from '../lib/receive.ts';
+import { forgetSaved, prepareSave } from '../lib/save.ts';
+import { FILES } from '../lib/shared.ts';
+import { ScanLog } from '../lib/scanlog.ts';
 import { Stats } from '../lib/stats.ts';
+import { gap, zoomed } from '../lib/zoom.ts';
 
-async function sendFile(uri: string, name: string, mime: string) {
-  try {
-    const file = new File(uri);
-    if ((file.size ?? 0) > engine.maxLen) throw new Error(`${name} is ${kb(file.size!)}; up to ${kb(engine.maxLen)} can be broadcast.`);
-    send({ name, mime, bytes: await file.bytes() });
-  } catch (e) {
-    Alert.alert('Cannot broadcast this', (e as Error).message);
-  }
-}
+// A buzz when everything has arrived.
+const buzz = () => (Platform.OS === 'android'
+  ? Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm)
+  : Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)).catch(() => {});
 
-async function pickPhoto() {
-  const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+// Without a code of it for this long, the code is out of view. The camera repeats an unchanged code
+// in the same place only twice a second, so this must be longer than that.
+const GONE_MS = 900;
+
+// A picture from the library, or one taken now with the system's camera.
+async function pickPicture(take: boolean) {
+  if (take && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
+  const open = take ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  const r = await open({ mediaTypes: ['images'], quality: 1 });
   if (r.canceled) return;
   const a = r.assets[0];
-  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg');
+  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', true);
 }
 
 async function pickFile() {
-  const r = await File.pickFileAsync({ mimeTypes: SHOWABLE });
+  const r = await File.pickFileAsync({ mimeTypes: FILES });
   if (!r.canceled) await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
 }
-
-const choose = () => Alert.alert('Broadcast', undefined, [
-  { text: 'Photo or video', onPress: pickPhoto },
-  { text: 'File', onPress: pickFile },
-  { text: 'Cancel', style: 'cancel' },
-]);
 
 export default function Camera() {
   const c = useColors(), focused = useIsFocused(), inset = useSafeAreaInsets();
@@ -52,62 +60,176 @@ export default function Camera() {
   const [reception] = useState(() => new Reception(engine.receiver()));
   const [shown, setShown] = useState<Shown>(reception.shown);
   const stats = useRef(new Stats());
+  const scanLog = useRef(new ScanLog()), logged = useRef(0), completed = useRef('');
+  useEffect(() => { ScanLog.active = scanLog.current; return () => { ScanLog.active = null; }; }, []);
   const [, redraw] = useState(0);
+  const [choosing, setChoosing] = useState(false);
+  // Pinching the view zooms the camera; the badge shows for a moment after the last change.
+  const [zoom, setZoom] = useState(0), [zooming, setZooming] = useState(false);
+  const pinch = useRef<{ gap: number; zoom: number } | null>(null), zoomNow = useRef(0), zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  zoomNow.current = zoom;
+  const touched = (e: { nativeEvent: { touches: readonly { pageX: number; pageY: number }[] } }) => {
+    const g = gap(e.nativeEvent.touches);
+    if (g === null) { pinch.current = null; return; }
+    if (!pinch.current) pinch.current = { gap: g, zoom: zoomNow.current };
+    setZoom(zoomed(pinch.current.zoom, pinch.current.gap, g));
+    setZooming(true);
+    clearTimeout(zoomTimer.current);
+    zoomTimer.current = setTimeout(() => setZooming(false), 1500);
+  };
+  useEffect(() => () => clearTimeout(zoomTimer.current), []);
+  const [taking, setTaking] = useState(false); // the system's camera needs ours to let go
+  const close = useCallback(() => setChoosing(false), []);
+  const choices: Choice[] = [
+    { title: 'Take a picture', icon: 'camera', onPress: () => { setTaking(true); pickPicture(true).catch(cannot).finally(() => setTaking(false)); } },
+    { title: 'Photos', icon: 'photo', onPress: () => { pickPicture(false).catch(cannot); } },
+    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().catch(cannot); } },
+    { title: 'Record audio', icon: 'mic', onPress: () => router.push('/record') },
+    { title: 'Type a message', icon: 'keyboard', onPress: () => router.push('/message') },
+  ];
   useEffect(() => { reception.changed = setShown; }, [reception]);
+  useEffect(forgetSaved, []);
+  useEffect(() => { if (!statsEnabled) return; const t = setInterval(() => redraw(x => x + 1), 1000); return () => clearInterval(t); }, []); // so the numbers clear when no code comes
 
-  const onCode = useCallback(({ data }: { data: string }) => {
+  const item = shown.kind === 'content' ? shown.item : null;
+  const done = !!item && complete(item);
+  const [muted, setMuted] = useState(false);
+  const target = useRef<Quad | null>(null); // where its code was last seen
+  const [visible, setVisible] = useState(false);
+  const [stopped, setStopped] = useState(false); // paused by the person, as opposed to the code being out of view
+  useEffect(() => setStopped(false), [item?.id]);
+  const sound = useSound(item, muted, focused && !taking, !visible || stopped);
+  const [sticker, setSticker] = useState<string | null>(null); // shown while it is being shared
+  const [preparing, setPreparing] = useState(false);
+  // The hints: from when the screen opened, ✕ was pressed or the code went out of view.
+  const since = useRef(Date.now());
+  const [hint, setHint] = useState<Hinting>(null);
+  const screen = useWindowDimensions();
+  useEffect(() => { since.current = Date.now(); }, [item?.id, visible]);
+  useEffect(() => {
+    const look = () => {
+      const kind = hintAt({ received: !!item, visible }, since.current, Date.now());
+      // A code that left the view is pointed to the way it went; one that vanished mid-screen, or nothing yet, gets the viewfinder.
+      setHint(prev => {
+        const way = kind === 'back' ? wayOut(target.current, screen.width, screen.height) : null;
+        return !kind ? null : prev && prev.kind === kind && prev.way === way ? prev : { kind, way };
+      });
+    };
+    look();
+    const timer = setInterval(look, 250);
+    return () => clearInterval(timer);
+  }, [item?.id, visible]);
+  useEffect(() => watchPreparing(setPreparing), []);
+  useEffect(() => { if (done) buzz(); }, [done, item?.id]);
+  useEffect(() => {
+    if (!item) return;
+    const look = () => setVisible(focused && !!target.current && Date.now() - reception.seenAt < GONE_MS);
+    look();
+    const timer = setInterval(look, 150);
+    return () => { clearInterval(timer); setVisible(false); };
+  }, [item?.id, focused, reception]);
+
+  const save = async () => {
+    if (!item) return;
+    try {
+      const saved = prepareSave(item);
+      setSticker(saved.sticker ?? null);
+      await saved.share();
+    } catch (e) {
+      Alert.alert('Cannot save this', (e as Error).message);
+    } finally {
+      setSticker(null);
+    }
+  };
+
+  const onCode = useCallback(({ data, cornerPoints }: { data: string; cornerPoints?: Point[] }) => {
     const r = reception.scan(data);
+    if (r) target.current = toQuad(cornerPoints) ?? target.current;
     if (!statsEnabled) return;
-    stats.current.scan(Date.now(), r && !r.error ? r : null);
-    if (r?.ready) { stats.current.finish(r.id); console.log(stats.current.report()); }
+    const at = Date.now(), log = scanLog.current;
+    log.scan(at, data, r?.status ?? '-');
+    if (r && completed.current !== r.id && reception.shown.kind === 'content' && complete(reception.shown.item)) { completed.current = r.id; log.event(at, 'complete'); }
+    if (log.dirty && at - logged.current > 2000) { // for reading over the cable: Documents/scanlog.csv
+      logged.current = at;
+      try { const f = new File(Paths.document, 'scanlog.csv'); f.create({ overwrite: true }); f.write(log.text()); } catch {}
+    }
+    const now = reception.shown.kind === 'content' ? reception.shown.item : null;
+    stats.current.scan(Date.now(), r && now ? { id: r.id, n: now.parts.length, len: now.parts.reduce((n, p) => n + (p?.length ?? 0), 0), rank: now.got } : null);
     redraw(x => x + 1);
   }, [reception]);
 
+  // Back to how the screen was when the app was first opened; a broadcast still in view is received again.
+  const startOver = () => {
+    target.current = null; completed.current = ''; since.current = Date.now();
+    scanLog.current.event(Date.now(), 'dismissed');
+    stats.current = new Stats();
+    setMuted(false); setStopped(false); setSticker(null); setChoosing(false);
+    reception.dismiss();
+  };
+
   const asking = !!permission && !permission.granted;
   return (
-    <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }}>
+    <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
       {focused && !asking && <StatusBar style="light" />}
-      {focused && permission?.granted && (
-        <CameraView style={StyleSheet.absoluteFill} facing="back" autofocus="on"
+      {focused && !taking && permission?.granted && (
+        <CameraView style={StyleSheet.absoluteFill} facing="back" zoom={zoom} autofocus="off" // "off" is continuous focus; "on" would lock it after the first
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onCode} />
       )}
+      {!asking && <ZoomBadge zoom={zoom} visible={zooming} top={inset.top + 8 + (130 * 84) / 216 + 12} />}
+      {item && <Overlay item={item} target={target} visible={visible} sound={sound} muted={muted} paused={stopped} onMute={() => setMuted(!muted)} onPause={() => setStopped(!stopped)} />}
       {!asking && <>
         <View style={[styles.shade, styles.shadeTop]} pointerEvents="none" />
         <View style={[styles.shade, styles.shadeBottom]} pointerEvents="none" />
       </>}
-      <View style={{ flex: 1, alignItems: 'center', gap: 16, padding: 16, paddingTop: inset.top + 8, paddingBottom: inset.bottom + 16 }}>
+      <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center', gap: 16, padding: 16, paddingTop: inset.top + 8, paddingBottom: inset.bottom + 16 }}>
         {asking ? (
           <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 24 }}>
             <Mark width={260} />
-            <Label>Point your camera at a QR stream to receive it.</Label>
-            <Button kind="primary" icon="camera" title="Allow camera" onPress={requestPermission} />
+            <SymbolView name={icons.scan} size={110} tintColor={c.accent} />
+            <RoundButton icon="camera" title="Allow camera" onPress={requestPermission} />
           </View>
         ) : (
           <>
             <Mark width={130} onDark />
-            <View style={{ flex: 1 }} />
-            {shown.kind === 'waiting' && <Caption color="#FFFFFF">Point at a QR stream</Caption>}
+            <View style={{ flex: 1 }} pointerEvents="none" />
           </>
         )}
-        <View style={{ alignSelf: 'stretch', gap: 12 }}>
-          {shown.kind === 'error' && <Card><Label>Cannot open this: {shown.message}.</Label></Card>}
-          {shown.kind === 'progress' && (
-            <Card>
-              <Label bold>{kb(shown.progress.len)} · {Math.floor((100 * shown.progress.rank) / shown.progress.n)}%</Label>
-              <Label dim size={14}>{shown.progress.rank} of {shown.progress.n} blocks</Label>
-            </Card>
+        <View style={{ alignSelf: 'stretch', gap: 12 }} pointerEvents="box-none">
+          {shown.kind === 'error' && (
+            <View style={{ alignItems: 'center' }} accessible accessibilityLabel={`Cannot open this: ${shown.message}`}>
+              <Card><SymbolView name={icons.warning} size={40} tintColor={c.danger} /></Card>
+            </View>
           )}
-          {shown.kind === 'received' && <Received file={shown.file} onDismiss={() => reception.dismiss()} />}
-          {statsEnabled && <Card><Label dim size={13}>{stats.current.live(Date.now()) ?? stats.current.report() ?? 'stats on: waiting for codes'}</Label></Card>}
+          {preparing && (
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
+              <ActivityIndicator color="#fff" />
+            </View>
+          )}
+          {statsEnabled && <Text style={styles.stats}>{stats.current.live(Date.now()) ?? ' '}</Text>}
         </View>
-        <RoundButton icon="broadcast" title="Broadcast" color={asking ? c.fg : '#FFFFFF'} onPress={choose} />
+        <View style={{ alignSelf: 'stretch', alignItems: 'center' }} pointerEvents="box-none">
+          <RoundButton icon="broadcast" title="Broadcast" onPress={() => setChoosing(true)} />
+          {(item || shown.kind === 'error') && <View style={styles.close}><CloseButton onPress={startOver} /></View>}
+          {item && <View style={styles.save}><SaveButton progress={item.got / item.parts.length} onPress={save} /></View>}
+        </View>
       </View>
+      {!asking && !preparing && <Hint hint={hint} />}
+      {sticker && (
+        <View style={styles.preview} pointerEvents="none">
+          <Image source={{ uri: sticker }} style={{ width: 300, height: 260, transform: [{ rotate: '-4deg' }] }} resizeMode="contain" accessibilityLabel="Your sticker" />
+        </View>
+      )}
+      {choosing && <ChooseSheet choices={choices} onClose={close} />}
     </View>
   );
 }
 
 // Darkening at the top and bottom of the camera, behind the mark and the words.
 const styles = StyleSheet.create({
+  stats: { color: '#FFFFFF', fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }), fontSize: 13, textAlign: 'center', textShadowColor: 'rgba(0, 0, 0, 0.8)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  close: { position: 'absolute', left: 62, top: 12 },
+  save: { position: 'absolute', right: 62, top: 12 },
+  preview: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', paddingTop: 120 },
   shade: { position: 'absolute', left: 0, right: 0 },
   shadeTop: { top: 0, height: 180, experimental_backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0))' },
   shadeBottom: { bottom: 0, height: 280, experimental_backgroundImage: 'linear-gradient(to top, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0))' },

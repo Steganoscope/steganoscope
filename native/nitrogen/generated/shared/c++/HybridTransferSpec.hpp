@@ -15,14 +15,15 @@
 
 // Forward declaration of `HybridTransferReceiverSpec` to properly resolve imports.
 namespace margelo::nitro::steganoscopenative { class HybridTransferReceiverSpec; }
-// Forward declaration of `HybridTransferEncoderSpec` to properly resolve imports.
-namespace margelo::nitro::steganoscopenative { class HybridTransferEncoderSpec; }
+// Forward declaration of `HybridTransferSenderSpec` to properly resolve imports.
+namespace margelo::nitro::steganoscopenative { class HybridTransferSenderSpec; }
 
 #include <memory>
 #include "HybridTransferReceiverSpec.hpp"
-#include "HybridTransferEncoderSpec.hpp"
-#include <NitroModules/ArrayBuffer.hpp>
+#include "HybridTransferSenderSpec.hpp"
 #include <string>
+#include <NitroModules/ArrayBuffer.hpp>
+#include <vector>
 
 namespace margelo::nitro::steganoscopenative {
 
@@ -55,8 +56,8 @@ namespace margelo::nitro::steganoscopenative {
 
     public:
       // Methods
-      virtual std::shared_ptr<HybridTransferReceiverSpec> createReceiver(double maxStreams) = 0;
-      virtual std::shared_ptr<HybridTransferEncoderSpec> createEncoder(const std::shared_ptr<ArrayBuffer>& content, const std::string& name, const std::string& mime, double block) = 0;
+      virtual std::shared_ptr<HybridTransferReceiverSpec> createReceiver() = 0;
+      virtual std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height, double strip, const std::shared_ptr<ArrayBuffer>& wave, const std::vector<std::shared_ptr<ArrayBuffer>>& segments, double repair) = 0;
 
     protected:
       // Hybrid Setup

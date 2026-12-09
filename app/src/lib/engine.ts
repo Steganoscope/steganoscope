@@ -1,22 +1,34 @@
 // The engine the app runs on: the native one (native/, C++). It is built into every release; without
-// it the app does not start (_layout.tsx). A file goes in on one side and comes out on the other:
-// containers, sealing and the keys stay in C++.
+// it the app does not start (_layout.tsx). Sealing and the keys stay in C++.
 import { loadTransfer } from '@steganoscope/native';
 
+// What was picked, shared, typed or recorded.
 export type Content = { name: string; mime: string; bytes: Uint8Array };
-export type Progress = { id: string; n: number; len: number; rank: number };
-export type Scanned = Progress & { ready?: boolean; error?: string };
 
-// push() is called for every scanned string; finish() reassembles and opens a stream reported ready,
-// off the JavaScript thread; hold() ignores a stream for the next `ms` milliseconds.
-export type StreamReceiver = {
-  push(raw: string): Scanned | null;
-  finish(id: string): Promise<{ file?: Content; error?: string }>;
-  hold(id: string, ms: number): void;
+// The same, ready to broadcast: cut into segments that are each of use on arrival (lib/prepare.ts).
+// For a picture, width, height and the height of the strip each segment holds. For sound, width is its
+// length and height that of each segment, in milliseconds, and wave its loudness. A text has none of them: it is
+// cut into pieces of about a code (lib/segments.ts).
+export type Parcel = {
+  name: string; mime: string; width: number; height: number; strip: number;
+  wave: Uint8Array; segments: Uint8Array[];
+};
+export type Header = {
+  name: string; mime: string; segments: number; width: number; height: number; strip: number;
+  wave: Uint8Array; content: Uint8Array; // content: all of it, when `segments` is 0
+};
+export type Arrival = {
+  status: 'seen' | 'progress' | 'opened' | 'failed';
+  id: string; unit: number; header?: Header; data?: Uint8Array; error?: string;
 };
 
-// code() is the QR code of one symbol, as src/components/QrCode.tsx draws it.
-export type Encoder = { n: number; len: number; code(seed: number): Uint8Array };
+// push() is called for every scanned string, and returns null for what is not of the broadcast being
+// followed. forget() starts afresh.
+export type StreamReceiver = { push(raw: string): Arrival | null; forget(): void };
+
+// code() is the next QR code to show, as src/components/QrCode.tsx draws it, holding about `density`
+// bytes. still() says whether that one code is all there is.
+export type Sender = { still(density: number): boolean; code(density: number): Uint8Array };
 
 const transfer = loadTransfer();
 
@@ -35,25 +47,24 @@ const buffer = (b: Uint8Array) =>
 export const engine = {
   get maxLen() { return need().maxLen; },
   receiver(): StreamReceiver {
-    const rx = need().createReceiver(8);
+    const rx = need().createReceiver();
     return {
       push(raw) {
         const r = rx.push(raw, Date.now());
         if (r.status === 'ignored') return null;
-        const progress = { id: r.id, n: r.n, len: r.len, rank: r.rank };
-        if (r.status === 'ready') return { ...progress, ready: true };
-        if (r.status === 'corrupt') return { ...progress, error: 'corrupt stream' };
-        return progress;
+        const h = r.header;
+        return {
+          status: r.status, id: r.id, unit: r.unit, error: r.error,
+          header: h && { ...h, wave: new Uint8Array(h.wave), content: new Uint8Array(h.content) },
+          data: r.data && new Uint8Array(r.data),
+        };
       },
-      async finish(id) {
-        const { file, error } = await rx.finish(id);
-        return file ? { file: { name: file.name, mime: file.mime, bytes: new Uint8Array(file.bytes) } } : { error: error ?? 'corrupt stream' };
-      },
-      hold: (id, ms) => rx.hold(id, Date.now() + ms),
+      forget: () => rx.forget(),
     };
   },
-  encoder({ name, mime, bytes }: Content, block: number): Encoder {
-    const e = need().createEncoder(buffer(bytes), name, mime, block);
-    return { n: e.n, len: e.len, code: seed => new Uint8Array(e.code(seed)) };
+  // `repair` is the spare sent, in per cent.
+  sender(p: Parcel, repair: number): Sender {
+    const s = need().createSender(p.name, p.mime, p.width, p.height, p.strip, buffer(p.wave), p.segments.map(buffer), repair);
+    return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)) };
   },
 };

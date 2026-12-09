@@ -10,6 +10,7 @@ add_library(${PACKAGE_NAME} SHARED
   ../cpp/AppKeys.cpp
   ../core/steganoscope.cpp
   ../core/containers.cpp
+  ../core/stream.cpp
   ../core/qr.cpp
   ../vendor/monocypher/monocypher.c
   ../vendor/qrcodegen/qrcodegen.cpp

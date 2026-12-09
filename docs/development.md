@@ -5,7 +5,7 @@
 | Path | Content |
 |---|---|
 | `spec/steganoscope.yaml` | Protocol parameters and test vectors; the protocol identifier is derived from them |
-| `native/core/` | The protocol in C++: frames, erasure code, containers, sealing, QR drawing |
+| `native/core/` | The protocol in C++: codes, erasure code, units, sealing, QR drawing |
 | `native/vendor/` | Monocypher (encryption) and Project Nayuki's QR code generator, unchanged copies |
 | `native/` | `@steganoscope/native`: the core bound to the app with Nitro modules |
 | `app/` | The Expo app (Android and iOS) |
@@ -25,7 +25,18 @@ npm run bundle -w @steganoscope/app  # Metro bundles for Android and iOS
 
 The native test compiles `native/core` with the system compiler and runs it against the vectors of
 the spec and of `test/vectors/`. The latter are fixed: they were produced by the JavaScript
-implementation that the core replaced.
+implementation that the core replaced, and check what the transfer is built from (masks, SHA-256,
+XChaCha20-Poly1305). The vectors for units, headers and transfers in the spec came from the C++ core
+itself: they keep the format from changing unnoticed, and are not an independent check.
+
+`native/core/bench.cpp` measures how long a broadcast takes to arrive when the camera misses codes, for
+different settings of the sender: it sends and receives real codes and models only the camera (independent
+misses, or outages of some seconds), starting at a random point of the round. It prints CSV with the mean,
+median, 90th and 99th percentile of the time, and for sound the time spent waiting for pieces, and the
+silence and pieces left out when each late piece is waited for no longer than it lasts. Build it as
+the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,
+`schedule`, `audio`, `pieces` (piece lengths), `preroll` (pieces in hand before sound starts), `burst`,
+`middle` (sound by code size and speed) or `speed` and a number of trials (200 by default).
 
 ## Keys
 
@@ -64,13 +75,18 @@ npm run ios:device -w @steganoscope/app
 It builds the release configuration, which carries the JavaScript inside the app, so the phone does
 not need to reach your computer. It refuses to build without a key, and afterwards checks that the
 app has the keys compiled in and not readable as they are. It regenerates `app/ios` each time. It sets
-`STEGANOSCOPE_IOS_PERSONAL_TEAM=1`, for a free Apple ID: a personal team cannot sign Associated Domains
-or App Groups, so this leaves out the steganoscope.app link and the iOS share extension. With a paid
+`STEGANOSCOPE_IOS_PERSONAL_TEAM=1`, for a free Apple ID: a personal team cannot sign Associated Domains,
+so this leaves out the steganoscope.app link, and the iOS share extension with it unless
+`STEGANOSCOPE_IOS_APP_GROUPS=1` is set too, whose App Group a free Apple ID can sign. With a paid
 account, set `STEGANOSCOPE_IOS_PERSONAL_TEAM=0`. A free profile expires after 7 days; build again to
 renew it.
 
 To measure a transfer, build with `STEGANOSCOPE_STATS=1`. The camera screen then shows codes per second,
-duplicates and rank against n while a stream arrives, and a summary line when it completes.
+duplicates and rank against n while a stream arrives, and a summary line when it completes. Such a
+build also keeps two files in the app's Documents folder, `scanlog.csv` (every code the camera
+read) and `sendlog.csv` (what a broadcast took to prepare, its size and settings, and the codes shown
+each second). The column meanings are at the top of `app/src/lib/scanlog.ts` and
+`app/src/lib/sendlog.ts`.
 
 ## The native module
 
@@ -82,10 +98,9 @@ build without it shows an error instead of starting.
 Expo Go cannot load it, so use a development build. Node cannot load it either, so the app's tests
 use a small stand-in.
 
-Reassembly of a completed stream runs on a background thread, so the camera keeps running. After
-changing the Nitro spec, run the code generator; CI fails if the generated files are out of date.
+After changing the Nitro spec, run the code generator; CI fails if the generated files are out of date.
 
 ## Protocol changes
 
-Change `parameters` in `spec/steganoscope.yaml`, set `PROTOCOL` in `native/core/steganoscope.hpp` to
+Change `parameters` in `spec/steganoscope.yaml`, set `STREAM` in `native/core/stream.hpp` to
 the identifier the tests print, and update the vectors.
