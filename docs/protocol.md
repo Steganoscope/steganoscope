@@ -56,7 +56,7 @@ The cost is O(n²·b/32) word operations per stream, spread over the reception.
 
 The first byte of a container is its tag.
 
-**File (tag 3).** Data with a media type and a name. It is not compressed: photos, video and audio
+**File (tag 3).** Data with a media type and a name. It is not compressed: pictures and audio
 already are. A file MUST NOT be run or rendered as active content, whatever its media type.
 
 **Sealed (tag 6).** A file container encrypted with XChaCha20-Poly1305 under a 32-byte key that

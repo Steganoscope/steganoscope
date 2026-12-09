@@ -74,7 +74,7 @@ void HybridTransferReceiver::hold(const std::string& id, double until) {
 
 std::shared_ptr<ArrayBuffer> HybridTransferEncoder::code(double seed) {
   if (!(seed >= 0 && seed <= 4294967295.0) || std::floor(seed) != seed) throw std::invalid_argument("seed must be a 32-bit unsigned integer");
-  return ArrayBuffer::copy(::steganoscope::qrPixels(enc_.frame(uint32_t(seed))));
+  return ArrayBuffer::copy(::steganoscope::qrPixels(enc_.frame(enc_.useful(uint32_t(seed)))));
 }
 
 }  // namespace margelo::nitro::steganoscopenative

@@ -5,19 +5,21 @@ The app opens on the camera, ready to receive. It makes no network connections.
 ## Receive
 
 Point the camera at a QR stream. Missed codes do not matter, and neither does where in the broadcast
-you start: reception completes once enough codes have been seen. What arrives is shown until you
-close it or something else arrives. Nothing is saved.
+you start: reception completes once enough codes have been seen. Pictures and text are shown, and audio
+is named, until you close it or something else arrives; playing audio is not built yet. Nothing is saved.
 
 ## Broadcast
 
-Tap **Broadcast** and pick a photo or video, take one from Files, type a message, or record sound or
-(on iPhone, up to 20 seconds) video. Or share to Steganoscope from another app. Only photos, videos,
-sound and plain text can be broadcast, because nothing is saved on the other phone. The broadcast
-starts at once. Photos are made smaller first (at most 1600 pixels on the long side), so that they
-arrive sooner; your own copy is not changed. Up to 4 MB can be broadcast. Keep the screen facing
-the other camera, 20 to 40 cm away, and tap **Stop** when done.
+Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
+Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
+from another app. Only pictures, audio and text can be broadcast, up to 4 MB. Photos are saved anew,
+at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken;
+your own copy is not changed. Music services such as Apple Music and Spotify do not hand over their
+songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
+camera, 20 to 40 cm away, and tap **Stop** when done.
 
-Under the code are two sliders, both starting at their highest. If the other phone struggles, slow
+Under the code are the sliders, both starting at their highest. If the other phone struggles, slow
 the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
-then holds less and is easier to read. Changing the density starts the transfer over. Large files
-have no density slider, as they only fit one.
+then holds less and is easier to read. Changing the density starts the transfer over. Short messages
+and very large files only fit one density, and have no lower slider. What fits in a single code is
+shown as one still code, with no sliders at all.

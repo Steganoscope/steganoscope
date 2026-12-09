@@ -18,12 +18,13 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
   throw new Error(`The file could not be read: ${[...new Set(why)].join('; ') || 'nothing to read'}.`);
 }
 
-// Nothing is saved on the receiving phone, so only what it can show there may be broadcast.
-export const SHOWABLE = ['image/*', 'video/*', 'audio/*', 'text/plain'];
+// What the file chooser offers.
+export const FILES = ['image/*', 'audio/*'];
 
-// The still pictures that are made smaller before they are broadcast (lib/photo.ts).
+// The still pictures that are saved anew before they are broadcast (lib/photo.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
 
-export function checkShowable(name: string, mime: string) {
-  if (!/^(image|video|audio)\/|^text\/plain\b/.test(mime)) throw new Error(`${name} cannot be shown on the other phone. Choose a photo, video, sound or text.`);
+// What may be broadcast: pictures, sound, and plain text that was typed or shared.
+export function checkSendable(name: string, mime: string) {
+  if (!/^(image|audio)\/|^text\/plain\b/.test(mime)) throw new Error(`${name} is not a picture, audio or text.`);
 }

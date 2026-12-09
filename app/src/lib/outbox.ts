@@ -5,7 +5,7 @@ import { Alert } from 'react-native';
 import { kb } from '../components/ui.tsx';
 import { engine, type Content } from './engine.ts';
 import { shrink } from './photo.ts';
-import { checkShowable, isPhoto } from './shared.ts';
+import { checkSendable, isPhoto } from './shared.ts';
 
 let next: Content | null = null;
 
@@ -14,7 +14,7 @@ const checkSize = (name: string, size: number) => {
 };
 
 export async function send(content: Content) {
-  checkShowable(content.name, content.mime);
+  checkSendable(content.name, content.mime);
   const ready = await shrink(content);
   checkSize(ready.name, ready.bytes.length);
   next = ready;
@@ -33,8 +33,6 @@ export async function sendFile(uri: string, name: string, mime: string, temporar
   try {
     if (!isPhoto(mime)) checkSize(name, file.size ?? 0); // before reading it; a photo is shrunk first
     await send({ name, mime, bytes: await file.bytes() });
-  } catch (e) {
-    cannot(e);
   } finally {
     if (temporary && file.uri.startsWith(Paths.cache.uri) && file.exists) file.delete();
   }

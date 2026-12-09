@@ -1,5 +1,5 @@
-// What arrived, for as long as it is on screen: a picture or text is shown, anything else is named.
-// It only stands in until content is drawn over the camera itself.
+// What arrived, for as long as it is on screen: a picture or text is shown, audio is only named until it
+// plays. It only stands in until content is drawn over the camera itself.
 import { Canvas, Image, Skia } from '@shopify/react-native-skia';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';

@@ -1,5 +1,6 @@
 // Broadcast: what was picked or shared, as an endless stream of QR codes, until stopped. One slider
-// sets how many codes a second are shown, the other how much each one holds.
+// sets how many codes a second are shown, the other how much each one holds. What fits in one code
+// is shown as that code, held still.
 import * as Brightness from 'expo-brightness';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
@@ -36,20 +37,23 @@ export default function Broadcast() {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
   }, [content, block]);
-  // A large file cannot be cut into small parts, so it offers fewer densities, or only one.
-  const blocks = BLOCKS.filter(b => enc && b * MAX_BLOCKS >= enc.len);
+  // Only densities that make different codes: a large file cannot be cut into small parts, and what
+  // already fits in one code looks the same at any higher density.
+  const blocks = BLOCKS.filter((b, i) => enc && b * MAX_BLOCKS >= enc.len && (i === 0 || BLOCKS[i - 1] < enc.len));
   const fixed = blocks.length < 2;
-  const density = dragged ?? blocks.indexOf(block);
+  const density = dragged ?? Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
   const perSecond = useRef(SPEEDS[speed]);
   perSecond.current = SPEEDS[speed];
   // Symbols are numbered from a random start, so that restarting adds to what a receiver has.
   const [first] = useState(() => (Math.random() * 0x80000000) >>> 0);
   const [tick, setTick] = useState(0);
-  const pixels = useMemo(() => enc?.code((first + tick) >>> 0), [enc, first, tick]);
+  const still = enc?.n === 1, at = still ? first : (first + tick) >>> 0;
+  const pixels = useMemo(() => enc?.code(at), [enc, at]);
 
   // Each code has a time it is due, checked at every screen refresh: a timer would only fire on a
   // refresh too, and its delays would add up. The 8 ms is half a refresh of slack.
   useEffect(() => {
+    if (still) return;
     let due: number | undefined, frame = requestAnimationFrame(function step(now) {
       due ??= now;
       if (now + 8 >= due) {
@@ -59,7 +63,7 @@ export default function Broadcast() {
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [still]);
 
   useEffect(() => { // full brightness while broadcasting, restored afterwards
     let before: number | undefined;
@@ -78,7 +82,9 @@ export default function Broadcast() {
         <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           {pixels && <QrCode pixels={pixels} size={size} />}
         </View>
-        <View style={[row, { width: track }]}>
+        {/* A still code has no speed. Its slider keeps its place, so that nothing jumps. */}
+        <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}
+          accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'}>
           <SymbolView name={icons.slow} size={22} tintColor={grey} />
           <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed} />
           <SymbolView name={icons.fast} size={22} tintColor={grey} />

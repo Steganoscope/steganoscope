@@ -43,6 +43,9 @@ class Encoder {
  public:
   Encoder(const Bytes &container, uint32_t block);
   std::string frame(uint32_t seed) const;
+  // The first symbol number from `seed` on that holds anything. A mask can come out empty, with one
+  // block half the time: a code shown on its own must not be one of those.
+  uint32_t useful(uint32_t seed) const;
   std::string id;
   uint32_t n, b, len;
 

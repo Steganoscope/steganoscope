@@ -291,6 +291,18 @@ int main(int argc, char **argv) {
   adverseContainers();
   adverseQr();
 
+  // One block: whatever number a still code starts from, that single code delivers the content.
+  {
+    const Bytes c(85, 7);
+    const Encoder e(c, 700);
+    bool all = e.n == 1;
+    for (uint32_t s : {0u, 1u, 2u, 3u, 4u, 1000u, 0x7fffffffu, 0xffffffffu}) {
+      Receiver rx;
+      all = all && rx.push(e.frame(e.useful(s)), 0).status == Pushed::Complete;
+    }
+    CHECK(all, "single code: delivers on its own");
+  }
+
   // Deferred reassembly: Ready first, then take() and assemble().
   {
     std::mt19937 g(3);

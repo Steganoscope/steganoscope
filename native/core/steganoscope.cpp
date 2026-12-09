@@ -164,6 +164,12 @@ Encoder::Encoder(const Bytes &container, uint32_t block) : len(uint32_t(containe
   }
 }
 
+uint32_t Encoder::useful(uint32_t seed) const {
+  for (;; seed++)
+    for (const uint64_t word : mask(seed, n))
+      if (word) return seed;
+}
+
 std::string Encoder::frame(uint32_t seed) const {
   const auto m = mask(seed, n);
   std::vector<uint64_t> s(words_, 0);

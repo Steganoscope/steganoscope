@@ -1,6 +1,6 @@
 # Steganoscope
 
-Steganoscope moves a photo, video, sound or text from one phone to another as a stream of QR codes:
+Steganoscope moves pictures, music, recordings and messages from one phone to another as a stream of QR codes:
 one screen shows them, the other phone's camera films them. It needs no network, pairing or radio,
 and works entirely offline once installed.
 
