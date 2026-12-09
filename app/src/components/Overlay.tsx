@@ -2,19 +2,24 @@
 // A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
 // sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
 // plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
-import { Canvas, Group, Image, Paragraph, Path, Rect, RoundedRect, Skia, TextAlign, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, Rect, RoundedRect, Skia, TextAlign, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture } from '../lib/pictures.ts';
 import { MuteButton, PauseButton } from './Controls.tsx';
-import { between, homography, type Quad } from '../lib/quad.ts';
+import { glide } from '../lib/glide.ts';
+import { between, homography, locate, type Quad } from '../lib/quad.ts';
+import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
 import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
-import { join, wrapLines } from '../lib/segments.ts';
+import { markup, shown, type Span } from '../lib/markup.ts';
+import { LAG, TICK, typedStep } from '../lib/typing.ts';
+import { join } from '../lib/segments.ts';
 
 const SIDE = 1000, EDGE = 50; // the code, and the white margin around it that the content covers too
 const FULL = SIDE + 2 * EDGE;
+const BAR = bar(SIDE, EDGE); // the bar of a long text, at its right edge
 const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8';
 
 type Sound = { at: number; waiting: boolean; seek: (piece: number) => void };
@@ -39,24 +44,51 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
   }, [visible, target]);
 
   const fade = useAnimatedStyle(() => ({ opacity: withTiming(visible ? 1 : 0, { duration: 250 }) }), [visible]);
-  const { mime, width, strip } = item.header;
+  const { mime, width } = item.header;
   const scroller = useRef<Scroll | null>(null); // set by a text that scrolls
-  const scrolls = mime.startsWith('text/') && strip > 0;
+  const scrolls = mime.startsWith('text/');
   const here = useRef<Quad | null>(null);
   here.current = quad;
-  // A finger moving up or down over the code scrolls a long text, the length of the code's own side
-  // for the code's side on the screen.
+  // A finger on a long text: moving up or down scrolls it, and it glides on when the finger lifts; on the bar at the
+  // right edge it drags the bar, and at the bar's ends it jumps to the head or the foot of the text; a double tap
+  // sets the text following the typing again.
   const pan = useMemo(() => {
-    let last = 0;
+    let from = { x: 0, y: 0 }, last = 0, began = 0, tapped = 0, on: 'text' | 'bar' = 'text', start: ReturnType<typeof hit> = null;
+    const side = () => { const q = here.current; return q ? Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y) : 0; };
+    const onCode = (x: number, y: number) => { const q = here.current; return q ? locate(q, { x, y }, SIDE) : null; };
+    const drag = (x: number, y: number) => {
+      const p = onCode(x, y), s = scroller.current;
+      if (p && s) s.to(offsetAt(p.y, s.max(), FULL, BAR));
+    };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => { last = 0; },
+      onPanResponderGrant: e => {
+        const { locationX: x, locationY: y } = e.nativeEvent, p = onCode(x, y);
+        from = { x, y }; last = 0; began = Date.now();
+        scroller.current?.stop();
+        start = p && hit(p, BAR);
+        on = start?.kind === 'bar' ? 'bar' : 'text';
+        if (on === 'bar') { scroller.current?.grab(true); drag(x, y); }
+      },
       onPanResponderMove: (_, g) => {
-        const q = here.current, side = q ? Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y) : 0;
-        if (side > 20) scroller.current?.(-(g.dy - last) * (SIDE / side));
+        if (on === 'bar') { drag(from.x + g.dx, from.y + g.dy); return; }
+        const s = side();
+        if (s > 20) scroller.current?.by(-(g.dy - last) * (SIDE / s));
         last = g.dy;
       },
+      onPanResponderRelease: (_, g) => {
+        const scroll = scroller.current, s = side();
+        scroll?.grab(false);
+        if (on === 'bar' || !scroll) return;
+        if (Math.hypot(g.dx, g.dy) < 8 && Date.now() - began < 300) { // a tap
+          if (start?.kind === 'up') scroll.to(0);
+          else if (start?.kind === 'down') scroll.to(scroll.max());
+          else if (Date.now() - tapped < 350) { scroll.follow(); tapped = 0; }
+          else tapped = Date.now();
+        } else if (s > 20) scroll.fling(-g.vy * (SIDE / s));
+      },
+      onPanResponderTerminate: () => scroller.current?.grab(false),
     });
   }, []);
   // A finger moving left or right over the code moves the sound; it lands on the start of a piece that has
@@ -192,55 +224,126 @@ function arrived(item: Item) {
 }
 
 const FONT = Platform.select({ ios: ['Helvetica Neue'], default: ['sans-serif'] });
-const SIZES = [150, 128, 110, 96, 84, 74, 66, 60]; // the largest that fits; a long text scrolls
-const MARGIN = 40;
+const SIZES = [150, 128, 110, 96, 84, 74, 66, 60]; // the largest that fits the code's square
+const SCROLL_SIZE = 66, MARGIN = 40;               // a longer text is set in this and scrolls
+const WIDTH = SIDE - 2 * MARGIN, SCROLL_WIDTH = BAR.strip - MARGIN - 20; // a scrolling text leaves the bar free
+const BODY = '#DCE6EC';
 
-function layout(text: string) {
-  let made;
-  for (const fontSize of SIZES) {
-    made = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Left })
-      .pushStyle({ color: Skia.Color(INK), fontSize, fontFamilies: FONT, heightMultiplier: 1.3 })
-      .addText(text)
-      .build();
-    made.layout(SIDE - 2 * MARGIN);
-    if (made.getHeight() <= SIDE - 2 * MARGIN) break;
+// The text laid out in `size`: bold, italic, headings and the small gap between paragraphs as the spans say.
+function lay(spans: Span[], size: number, width: number) {
+  const builder = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Left });
+  for (const s of spans)
+    builder
+      .pushStyle({
+        color: Skia.Color(s.accent ? MARK : s.bold ? INK : BODY), fontSize: size * s.scale, fontFamilies: FONT, heightMultiplier: 1.35,
+        fontStyle: { weight: s.bold ? FontWeight.Bold : FontWeight.Normal, slant: s.italic ? FontSlant.Italic : FontSlant.Upright },
+      })
+      .addText(s.text)
+      .pop();
+  const paragraph = builder.build();
+  paragraph.layout(width);
+  return paragraph;
+}
+
+// The largest type the text fits the code's square in; one that does not fit even the smallest is set in a size to read
+// and scrolls.
+function fit(spans: Span[]) {
+  for (const size of SIZES) {
+    const paragraph = lay(spans, size, WIDTH);
+    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH };
   }
-  return made!;
+  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH), scrolls: true, width: SCROLL_WIDTH };
 }
 
-type Scroll = (units: number) => void;
+// What the touch handling can ask of a long text: move it, put it at a place, let it glide on, stop it, set it following
+// the typing again, say how far it can go, and say that the bar is being held.
+type Scroll = { by: (units: number) => void; to: (offset: number) => void; fling: (velocity: number) => void; stop: () => void; follow: () => void; max: () => number; grab: (on: boolean) => void };
 
+const chevron = (up: boolean) => {
+  const p = Skia.Path.Make();
+  p.moveTo(-40, up ? 20 : -20); p.lineTo(0, up ? -20 : 20); p.lineTo(40, up ? 20 : -20);
+  return p;
+};
+const CHEVRONS = { up: chevron(true), down: chevron(false) };
+
+// The line of `paragraph` that the `upTo`th character is on.
+function lineOf(paragraph: SkParagraph, upTo: number) {
+  const lines = paragraph.getLineMetrics(), found = lines.findIndex(l => upTo <= l.endIncludingNewline);
+  const last = found < 0 ? lines.length - 1 : found;
+  return { lines, last, line: lines[last] };
+}
+
+// A text, typed out at the cursor in the largest type that fits the code's square. One that is longer is a tall
+// sheet seen through the square and scrolled with a finger: the window follows the typing, until you scroll it yourself
+// (a double tap sets it going again), and when it is all here it rests at the top. What the sender cut into pieces
+// is laid out as it has arrived from the beginning on.
 function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | null> }) {
-  return item.header.strip > 0 ? <Scrolled item={item} scroller={scroller} /> : <Whole item={item} />;
-}
-
-// A text that fits the code: all of it, in the largest type that fits, typed out at the cursor.
-function Whole({ item }: { item: Item }) {
   const text = useMemo(() => arrived(item), [item]);
-  const paragraph = useMemo(() => layout(text), [text]);
-  const [typed, setTyped] = useState(0);
-  const [blink, setBlink] = useState(true);
-  const typing = typed < text.length || !complete(item);
-
-  useEffect(() => { AccessibilityInfo.isReduceMotionEnabled().then(still => { if (still) setTyped(Infinity); }); }, []);
-  useEffect(() => { // however much arrives at once, it takes a second or two to type
-    if (typed >= text.length) return;
-    const timer = setTimeout(() => setTyped(typed + Math.max(1, Math.ceil((text.length - typed) / 50))), 30);
-    return () => clearTimeout(timer);
-  }, [typed, text]);
-  useEffect(() => {
-    if (!typing) return;
-    const timer = setInterval(() => setBlink(b => !b), 500);
-    return () => clearInterval(timer);
-  }, [typing]);
-
-  if (!typed || !text) return null;
-  const upTo = Math.min(typed, text.length), lines = paragraph.getLineMetrics();
-  const found = lines.findIndex(l => upTo <= l.endIncludingNewline), last = found < 0 ? lines.length - 1 : found;
-  const line = lines[last];
-  const end = paragraph.getRectsForRange(line.startIndex, Math.max(line.startIndex, upTo)).reduce((x, r) => Math.max(x, r.x + r.width), 0);
+  const spans = useMemo(() => markup(text), [text]);
+  const plain = useMemo(() => shown(spans), [spans]);
+  const { paragraph, scrolls, width } = useMemo(() => fit(spans), [spans]);
   const height = paragraph.getHeight();
-  const y = height <= SIDE - 2 * MARGIN ? (SIDE - height) / 2 : Math.min(MARGIN, SIDE - MARGIN - (line.baseline + line.descent));
+  const maxOffset = scrolls ? Math.max(0, height + 2 * MARGIN - FULL) : 0;
+  const finished = complete(item);
+  const run = useRef({ typed: 0, offset: 0, manual: false, still: false, velocity: 0, grab: false, blink: true, ticks: 0, known: 0, deadline: 0 }).current;
+  const now = useRef({ plain, paragraph, maxOffset, scrolls, finished });
+  now.current = { plain, paragraph, maxOffset, scrolls, finished };
+  const [, redraw] = useState(0);
+
+  useEffect(() => { AccessibilityInfo.isReduceMotionEnabled().then(still => { run.still = still; }); }, []);
+  useEffect(() => {
+    if (!scrolls) { scroller.current = null; return; }
+    const put = (offset: number) => { run.offset = Math.max(0, Math.min(maxOffset, offset)); run.manual = true; redraw(n => n + 1); };
+    scroller.current = {
+      by: units => { run.velocity = 0; put(run.offset + units); },
+      to: offset => { run.velocity = 0; put(offset); },
+      fling: velocity => { run.velocity = Math.max(-6, Math.min(6, velocity)); run.manual = true; },
+      stop: () => { run.velocity = 0; },
+      follow: () => { run.manual = false; run.velocity = 0; },
+      max: () => maxOffset,
+      grab: on => { run.grab = on; redraw(n => n + 1); },
+    };
+    return () => { scroller.current = null; };
+  }, [scrolls, maxOffset]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const { plain, paragraph, maxOffset, scrolls, finished } = now.current;
+      let changed = false;
+      // However much arrives at once, it is all typed within a second of arriving.
+      if (plain.length > run.known) run.deadline = Date.now() + LAG;
+      run.known = plain.length;
+      if (run.typed < plain.length) {
+        run.typed = run.still ? plain.length : run.typed + typedStep(plain.length - run.typed, run.deadline - Date.now());
+        changed = true;
+      } else if (run.typed > plain.length) { run.typed = plain.length; changed = true; }
+      const typing = run.typed < plain.length || !finished;
+      if (typing && ++run.ticks % 17 === 0) { run.blink = !run.blink; changed = true; }
+      if (scrolls && !run.manual) {
+        let goal = 0;
+        if (typing && run.typed > 0) { // keep the line being typed in the lower part of the window
+          const { line } = lineOf(paragraph, run.typed);
+          goal = Math.max(0, Math.min(maxOffset, MARGIN + line.baseline + line.descent - FULL * 0.7));
+        }
+        const gap = goal - run.offset;
+        if (Math.abs(gap) > 0.5) { run.offset += gap * 0.2; changed = true; } else if (gap) { run.offset = goal; changed = true; }
+      }
+      if (run.velocity) { // a flick going on: slowing down, and stopping at an end
+        const g = glide(run.velocity, 30), was = run.offset;
+        run.offset = Math.max(0, Math.min(maxOffset, run.offset + g.move));
+        run.velocity = run.offset === was || run.offset === 0 || run.offset === maxOffset ? 0 : g.velocity;
+        changed = true;
+      }
+      if (changed) redraw(n => n + 1);
+    }, TICK);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!plain || run.typed <= 0) return null;
+  const typing = run.typed < plain.length || !finished, upTo = Math.min(run.typed, plain.length);
+  const { lines, last, line } = lineOf(paragraph, upTo);
+  const end = paragraph.getRectsForRange(line.startIndex, Math.max(line.startIndex, upTo)).reduce((x, r) => Math.max(x, r.x + r.width), 0);
+  const y = scrolls ? -EDGE + MARGIN - run.offset : (SIDE - height) / 2;
   // Where each line's band begins: the bands meet exactly, so that nothing shows between them.
   const edge = (i: number) => i <= 0 ? -EDGE : i >= lines.length ? y + lines[lines.length - 1].baseline + lines[lines.length - 1].descent + 10
     : (y + lines[i - 1].baseline + lines[i - 1].descent + y + lines[i].baseline - lines[i].ascent) / 2;
@@ -254,167 +357,31 @@ function Whole({ item }: { item: Item }) {
     <>
       {back ? <Path path={back} color={BACK} /> : <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />}
       <Group clip={ink ?? Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
-        <Paragraph paragraph={paragraph} x={MARGIN} y={y} width={SIDE - 2 * MARGIN} />
+        <Paragraph paragraph={paragraph} x={MARGIN} y={y} width={width} />
       </Group>
-      {typing && blink && <Rect x={MARGIN + end + 6} y={y + line.baseline - line.ascent + 8} width={9} height={line.height - 16} color={MARK} />}
+      {typing && run.blink && <Rect x={MARGIN + end + 6} y={y + line.baseline - line.ascent + 8} width={9} height={line.height - 16} color={MARK} />}
+      {maxOffset > 0 && <ScrollBar offset={run.offset} max={maxOffset} held={run.grab} />}
     </>
   );
 }
 
-// A long text: a tall sheet of lines, taller than the code, seen through
-// the code's square and scrolled with a finger. Each line has its place on the sheet; a line that has
-// not arrived leaves the code showing. The window follows the typing, from where you joined to the
-// end and round to the beginning, until you scroll it yourself; when it is all here it rests at the top.
-const LINE_H = FULL / 6.5, TEXT_SIZE = 82, PAD = 58; // six and a half lines to the window: a cut line says it scrolls
-
-type Face = { paragraph: SkParagraph; height: number; scale: number };
-
-// The lines of piece `k`, laid out alone as the sender laid them out; null while it has not arrived.
-function lineAt(item: Item, pieces: Map<Uint8Array, string[]>, i: number): string | null {
-  const part = item.parts[Math.floor(i / item.header.strip)];
-  if (!part) return null;
-  let lines = pieces.get(part);
-  if (!lines) pieces.set(part, lines = wrapLines(new TextDecoder().decode(part)).map(l => l.text));
-  return lines[i % item.header.strip] ?? '';
-}
-
-function face(faces: Map<string, Face>, text: string): Face {
-  let f = faces.get(text);
-  if (!f) {
-    const paragraph = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Left })
-      .pushStyle({ color: Skia.Color(INK), fontSize: TEXT_SIZE, fontFamilies: FONT })
-      .addText(text || ' ')
-      .build();
-    paragraph.layout(100000);
-    f = { paragraph, height: paragraph.getHeight(), scale: Math.min(1, (FULL - 2 * PAD) / Math.max(1, paragraph.getLongestLine())) };
-    faces.set(text, f);
-  }
-  return f;
-}
-
-const chevron = (up: boolean) => {
-  const p = Skia.Path.Make();
-  p.moveTo(-40, up ? 20 : -20); p.lineTo(0, up ? -20 : 20); p.lineTo(40, up ? 20 : -20);
-  return p;
-};
-const CHEVRONS = { up: chevron(true), down: chevron(false) };
-
-function Scrolled({ item, scroller }: { item: Item; scroller: RefObject<Scroll | null> }) {
-  const { strip: per, height: total } = item.header;
-  const latest = useRef(item);
-  latest.current = item;
-  const [, redraw] = useState(0);
-  const pieces = useRef(new Map<Uint8Array, string[]>()).current;
-  const faces = useRef(new Map<string, Face>()).current;
-  const maxOffset = Math.max(0, total * LINE_H - FULL);
-  const near = (line: number) => Math.max(0, Math.min(maxOffset, (line - 2.6) * LINE_H));
-  const run = useRef({
-    typed: new Set<number>(), line: -1, chars: 0, search: item.first * per, offset: near(item.first * per),
-    manual: false, touched: -1e9, still: false, bar: 0,
-  }).current;
-
-  useEffect(() => { AccessibilityInfo.isReduceMotionEnabled().then(still => { run.still = still; }); }, []);
-  useEffect(() => {
-    scroller.current = units => {
-      run.manual = true;
-      run.offset = Math.max(0, Math.min(maxOffset, run.offset + units));
-      run.touched = Date.now();
-      redraw(n => n + 1);
-    };
-    return () => { scroller.current = null; };
-  }, [maxOffset]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = latest.current;
-      let changed = false, arrived = 0;
-      now.parts.forEach((p, k) => { if (p) arrived += Math.min(per, total - k * per); });
-      // Type the next line that is here: from where the broadcast was when you joined, on to the end,
-      // and round to the beginning. However much is waiting, it is typed in a second or two.
-      let budget = run.still ? Infinity : Math.max(1, Math.ceil(((arrived - run.typed.size) * 20) / 50));
-      while (budget > 0) {
-        if (run.line < 0) {
-          for (let k = 0; k < total; k++) {
-            const i = (run.search + k) % total;
-            if (!run.typed.has(i) && lineAt(now, pieces, i) !== null) { run.line = i; run.chars = 0; break; }
-          }
-          if (run.line < 0) break;
-        }
-        const text = lineAt(now, pieces, run.line) ?? '';
-        const take = Math.min(budget, text.length - run.chars);
-        run.chars += take; budget -= take; changed = true;
-        if (run.chars < text.length) break;
-        run.typed.add(run.line); run.search = run.line + 1; run.line = -1; run.chars = 0;
-      }
-      if (!run.manual) {
-        const rest = complete(now) && run.typed.size >= total;
-        const goal = rest ? 0 : near(run.line >= 0 ? run.line : run.search > 0 ? run.search - 1 : 0);
-        const gap = goal - run.offset;
-        if (Math.abs(gap) > 0.5) { run.offset += gap * 0.2; changed = true; } else if (gap) { run.offset = goal; changed = true; }
-      }
-      const age = Date.now() - run.touched, bar = age < 700 ? 1 : Math.max(0, 1 - (age - 700) / 400);
-      if (bar !== run.bar) { run.bar = bar; changed = true; }
-      if (changed) redraw(n => n + 1);
-    }, 30);
-    return () => clearInterval(timer);
-  }, [total, per]);
-
-  const top = (i: number) => -EDGE + i * LINE_H - run.offset;
-  const from = Math.max(0, Math.floor(run.offset / LINE_H)), to = Math.min(total - 1, Math.ceil((run.offset + FULL) / LINE_H));
-  // The sheet behind the lines that are here: neighbouring lines make one band, so no seam shows.
-  const back = Skia.Path.Make();
-  const drawn: { i: number; text: string; f: Face }[] = [];
-  let bandFrom = -1;
-  const close = (end: number) => { if (bandFrom >= 0) back.addRect(Skia.XYWHRect(-EDGE, top(bandFrom), FULL, (end - bandFrom) * LINE_H)); bandFrom = -1; };
-  let caret: { x: number; y: number; height: number } | null = null, cutWidth = 0; // cutWidth: how far along the line being typed
-  for (let i = from; i <= to; i++) {
-    const done = run.typed.has(i), text = lineAt(latest.current, pieces, i);
-    if (done && text !== null) {
-      if (bandFrom < 0) bandFrom = i;
-      drawn.push({ i, text, f: face(faces, text) });
-    } else {
-      close(i);
-      if (i === run.line && text !== null) {
-        const f = face(faces, text);
-        const end = run.chars ? f.paragraph.getRectsForRange(0, run.chars).reduce((m, r) => Math.max(m, r.x + r.width), 0) * f.scale : 0;
-        cutWidth = EDGE + PAD + end;
-        caret = { x: -EDGE + PAD + end + 6, y: top(i) + (LINE_H - f.height * 0.9) / 2, height: f.height * 0.9 };
-        back.addRect(Skia.XYWHRect(-EDGE, top(i), cutWidth + 28, LINE_H));
-        drawn.push({ i, text, f });
-      }
-    }
-  }
-  close(to + 1);
-  const lineY = (i: number, f: Face) => top(i) + (LINE_H - f.height) / 2;
+// The bar of a long text: a track with a thumb that shows where the window is, an arrow at each end that is
+// bright when there is more that way, and wider while it is held.
+function ScrollBar({ offset, max, held }: { offset: number; max: number; held: boolean }) {
+  const t = thumb(offset, max, FULL, BAR), width = held ? 26 : 12;
+  const arrow = (up: boolean) => (
+    <Group transform={[{ translateX: BAR.x }, { translateY: up ? BAR.up : BAR.down }, { scale: 0.6 }]}>
+      <Path path={up ? CHEVRONS.up : CHEVRONS.down} style="stroke" strokeWidth={13} strokeCap="round" strokeJoin="round" color={INK}
+        opacity={(up ? offset > 1 : offset < max - 1) ? 1 : 0.25} />
+    </Group>
+  );
   return (
     <>
-      <Path path={back} color={BACK} />
-      {drawn.map(({ i, f }) => {
-        return (
-          <Group key={i} clip={i === run.line ? Skia.XYWHRect(-EDGE, top(i), cutWidth + 2, LINE_H) : undefined}
-            transform={[{ translateX: -EDGE + PAD }, { translateY: lineY(i, f) }, { scaleX: f.scale }]}>
-            <Paragraph paragraph={f.paragraph} x={0} y={0} width={100000} />
-          </Group>
-        );
-      })}
-      {caret && <Rect x={caret.x} y={caret.y} width={14} height={caret.height} color={MARK} />}
-      {run.bar > 0 && (
-        <Group opacity={run.bar}>
-          {run.offset > 1 && <Chevron up y={-EDGE + 80} />}
-          {run.offset < maxOffset - 1 && <Chevron up={false} y={SIDE + EDGE - 80} />}
-        </Group>
-      )}
+      <RoundedRect x={BAR.x - 6} y={BAR.top} width={12} height={BAR.bottom - BAR.top} r={6} color="#EEF3F61F" />
+      <RoundedRect x={BAR.x - width / 2} y={t.from} width={width} height={t.to - t.from} r={width / 2} color={held ? MARK : '#EEF3F699'} />
+      {arrow(true)}
+      {arrow(false)}
     </>
-  );
-}
-
-// A small arrow on a dark pill that shows which way more is to be had.
-function Chevron({ up, y }: { up: boolean; y: number }) {
-  return (
-    <Group transform={[{ translateX: SIDE / 2 }, { translateY: y }]}>
-      <RoundedRect x={-96} y={-53} width={192} height={106} r={53} color="#12293AEE" />
-      <Path path={up ? CHEVRONS.up : CHEVRONS.down} style="stroke" strokeWidth={13} strokeCap="round" strokeJoin="round" color={INK} />
-    </Group>
   );
 }
 

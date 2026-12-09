@@ -30,3 +30,15 @@ export function homography(side: number, [p0, p1, p2, p3]: Quad): number[] {
 // Part of the way from one quad to another: the camera reports positions in steps.
 export const between = (from: Quad, to: Quad, share: number) =>
   from.map((p, i) => ({ x: p.x + (to[i].x - p.x) * share, y: p.y + (to[i].y - p.y) * share })) as Quad;
+
+// Where a point of the screen is on the code: the other way from `homography`, in the square (0,0)–(side,side).
+// Null when the quad is flat on its edge.
+export function locate(quad: Quad, p: Point, side: number): Point | null {
+  const [a, b, c, d, e, f, g, h, i] = homography(side, quad);
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  if (!det) return null;
+  const x = (e * i - f * h) * p.x + (c * h - b * i) * p.y + (b * f - c * e);
+  const y = (f * g - d * i) * p.x + (a * i - c * g) * p.y + (c * d - a * f);
+  const w = (d * h - e * g) * p.x + (b * g - a * h) * p.y + (a * e - b * d);
+  return w ? { x: x / w, y: y / w } : null;
+}

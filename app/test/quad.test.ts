@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { between, homography, toQuad, type Point, type Quad } from '../src/lib/quad.ts';
+import { between, homography, locate, toQuad, type Point, type Quad } from '../src/lib/quad.ts';
 
 const at = (m: number[], x: number, y: number) => {
   const w = m[6] * x + m[7] * y + m[8];
@@ -29,4 +29,19 @@ test('both platforms give the same quad', () => {
 test('part of the way', () => {
   assert.deepEqual(between(tilted, tilted, 0.3), tilted);
   assert.equal(between(tilted, tilted.map(p => ({ x: p.x + 10, y: p.y })) as Quad, 0.5)[0].x, 45);
+});
+
+test('a touch on the screen is found again on the code: the corners, the middle, and a round trip', () => {
+  const flat: Quad = [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 300 }, { x: 100, y: 300 }];
+  const mid = locate(flat, { x: 200, y: 200 }, 1000)!;
+  assert.ok(Math.abs(mid.x - 500) < 1e-6 && Math.abs(mid.y - 500) < 1e-6);
+  const leaning: Quad = [{ x: 120, y: 100 }, { x: 280, y: 100 }, { x: 320, y: 300 }, { x: 80, y: 300 }];
+  const corner = locate(leaning, { x: 320, y: 300 }, 1000)!;
+  assert.ok(Math.abs(corner.x - 1000) < 1e-6 && Math.abs(corner.y - 1000) < 1e-6);
+  // The middle of the code is where the diagonals cross, which is not the middle of the outline.
+  const centre = locate(leaning, { x: 200, y: 180 }, 1000)!;
+  assert.ok(Math.abs(centre.x - 500) < 1e-6 && Math.abs(centre.y - 500) < 1e-6);
+  const code = { x: 730, y: 220 }, there = at(homography(1000, leaning), code.x, code.y);
+  const back = locate(leaning, there, 1000)!;
+  assert.ok(Math.abs(back.x - code.x) < 1e-6 && Math.abs(back.y - code.y) < 1e-6);
 });
