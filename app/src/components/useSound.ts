@@ -1,5 +1,5 @@
-// Plays received sound: from the piece that came first, while more arrives, and round again once it
-// is all here (lib/playorder.ts). Says where playback is and whether it is waiting for a piece.
+// Plays received sound: from the piece that came first, while more arrives, skipping a piece that is
+// late after a short wait, and round again once it is all here (lib/playorder.ts). Says where playback is and whether it is waiting for a piece.
 // `paused` holds it while the code it comes from is out of view.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -35,7 +35,7 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
       if (held.current) return;
       let playing = audio.status();
       if (playing.ahead < 1) {
-        const next = nextPiece(queued, now);
+        const next = nextPiece(queued, now, waitingSince ? Date.now() - waitingSince : 0);
         if (next !== null) {
           audio.play(now.parts[next]!, next);
           queued = next;
