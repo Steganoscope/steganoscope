@@ -73,9 +73,9 @@ export function textParcel(text: string): { segments: Uint8Array[]; lines: numbe
 }
 
 const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
-const PIECE_SECONDS = 2;
+const PIECE_SECONDS = 1;
 
-// AAC in ADTS cut between frames into pieces of about two seconds, each of which a player can take as
+// AAC in ADTS cut between frames into pieces of about a second, each of which a player can take as
 // it is. `pieceMs` is the length of every piece but the last, `ms` that of the whole.
 export function soundPieces(adts: Uint8Array): { pieces: Uint8Array[]; pieceMs: number; ms: number } {
   const starts: number[] = [];
@@ -94,8 +94,20 @@ export function soundPieces(adts: Uint8Array): { pieces: Uint8Array[]; pieceMs: 
   return { pieces, pieceMs: ms(Math.min(per, starts.length)), ms: ms(starts.length) };
 }
 
-// The height of the strips a picture of this height is sent in: about fifteen of them.
-export const stripHeight = (height: number) => Math.max(32, Math.ceil(height / 15 / 16) * 16);
+// The height of the strips a picture of this height is sent in: about fifteen of them, a multiple of the
+// 16 rows of the codec, and chosen so that the last is not a stub, which would get few codes and arrive
+// last. Eight to twenty-four strips are allowed; among them, the cost is a distance from fifteen and the
+// share by which the last falls short of nine tenths of the others.
+export function stripHeight(height: number): number {
+  let best = 32, cheapest = Infinity;
+  for (let strip = 32; strip <= Math.max(32, Math.ceil(height / 16) * 16); strip += 16) {
+    const count = Math.ceil(height / strip);
+    if (count > 24 || (count < 8 && strip > 32)) continue;
+    const last = (height - (count - 1) * strip) / strip, cost = Math.abs(count - 15) * 0.03 + Math.max(0, 0.9 - last);
+    if (cost <= cheapest) { cheapest = cost; best = strip; } // a tie goes to the taller strip
+  }
+  return best;
+}
 
 // A WebP that moves says so in its extended header.
 export const isMovingWebp = (b: Uint8Array) =>

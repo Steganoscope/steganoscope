@@ -58,20 +58,34 @@ const frame = (length: number) => {
   return f;
 };
 
-test('sound is cut between frames into pieces of about two seconds', () => {
+test('sound is cut between frames into pieces of about a second', () => {
   const all = join(Array.from({ length: 200 }, (_, i) => frame(90 + (i % 20))));
   const { pieces, pieceMs, ms } = soundPieces(all);
-  assert.equal(pieces.length, 3);
+  assert.equal(pieces.length, 5);
   assert.deepEqual(join(pieces), all);
   assert.ok(pieces.every(p => p[0] === 0xff && p[1] === 0xf1));
-  assert.equal(pieceMs, Math.round((86 * 1024 * 1000) / 44100));
+  assert.equal(pieceMs, Math.round((43 * 1024 * 1000) / 44100));
   assert.equal(ms, Math.round((200 * 1024 * 1000) / 44100));
   assert.throws(() => soundPieces(new Uint8Array(100)), /no sound/);
+});
+
+test('strips are of even height: the last is rarely a stub, and there are neither too few nor too many', () => {
+  let stubs = 0, heights = 0;
+  for (let height = 480; height <= 1700; height++) {
+    const strip = stripHeight(height), count = Math.ceil(height / strip), last = height - (count - 1) * strip;
+    assert.equal(strip % 16, 0, `${height}: strips keep to the 16 rows of the codec`);
+    assert.ok(count >= 8 && count <= 24, `${height}: ${count} strips`);
+    assert.ok(last >= 0.15 * strip, `${height}: the last strip is ${last} rows of ${strip}`);
+    if (last < 0.6 * strip) stubs++;
+    heights++;
+  }
+  assert.ok(stubs / heights < 0.1, `${stubs} of ${heights} heights end in a short strip`);
 });
 
 test('strips and moving pictures', () => {
   assert.equal(stripHeight(1200), 80);
   assert.equal(stripHeight(100), 32);
+  assert.equal(stripHeight(1600), 160, 'ten whole strips rather than fifteen with a stub of 32 rows at the end');
   const webp = new Uint8Array(30);
   webp.set(new TextEncoder().encode('RIFF....WEBPVP8X'));
   assert.ok(!isMovingWebp(webp));
