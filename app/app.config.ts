@@ -72,6 +72,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ios: { enabled: !personalTeam, activationRule: shareRule },
       android: { enabled: true, singleShareMimeTypes: ['image/*', 'audio/*', 'text/plain'] },
     }],
+    // On Android, selected text can also be broadcast straight from the menu over the selection.
+    './plugins/selection.js',
   ],
   extra: { sharing: !personalTeam, stats: process.env.STEGANOSCOPE_STATS === '1' },
 });

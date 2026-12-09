@@ -18,6 +18,9 @@ your own copy is not changed. Music services such as Apple Music and Spotify do 
 songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
 camera, 20 to 40 cm away, and tap **Stop** when done.
 
+On Android there is a shorter way for text: select it in any app, and choose **Broadcast** from the
+menu over the selection (often behind its **⋮**). Some apps have menus of their own without it.
+
 Under the code are the sliders, both starting at their highest. If the other phone struggles, slow
 the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
 then holds less and is easier to read. Changing the density starts the transfer over. Short messages
