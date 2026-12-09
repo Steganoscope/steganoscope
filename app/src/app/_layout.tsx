@@ -30,7 +30,7 @@ function IncomingShare() {
         const bytes = await readShared(found?.contentSize ?? null, uris.map(uri => () => new File(uri).bytes()));
         send({ name: found?.originalName ?? 'file', mime: found?.contentMimeType ?? raw.mimeType ?? 'application/octet-stream', bytes });
       } catch (e) {
-        Alert.alert('Cannot send this', (e as Error).message);
+        Alert.alert('Cannot broadcast this', (e as Error).message);
       } finally {
         clearSharedPayloads();
         refreshSharePayloads(); // so that sharing the same thing again is noticed

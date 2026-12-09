@@ -2,11 +2,12 @@
 import * as Brightness from 'expo-brightness';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QrCode } from '../components/QrCode.tsx';
-import { Button, kb } from '../components/ui.tsx';
+import { Caption, RoundButton, kb } from '../components/ui.tsx';
 import { engine, type Encoder } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
 
@@ -19,11 +20,11 @@ export default function Broadcast() {
   const inset = useSafeAreaInsets(), { width, height } = useWindowDimensions();
   const [content] = useState(outgoing);
   const [{ enc, error }] = useState<{ enc?: Encoder; error?: string }>(() => {
-    if (!content) return { error: 'Nothing to send.' };
+    if (!content) return { error: 'Nothing to broadcast.' };
     try {
       return { enc: engine.encoder(content, BLOCK) };
     } catch (e) {
-      return { error: `Cannot send this: ${(e as Error).message}.` };
+      return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
   });
   // Symbols are numbered from a random start, so that restarting adds to what a receiver has.
@@ -50,14 +51,15 @@ export default function Broadcast() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8, gap: 12 }}>
+      <StatusBar style="dark" />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        {pixels && <QrCode pixels={pixels} size={Math.min(width - 16, height - 180)} />}
-        <Text style={{ color: '#333', fontSize: 14 }}>
+        {pixels && <QrCode pixels={pixels} size={Math.min(width - 16, height - 240)} />}
+        <Caption color="#55616B" size={15}>
           {content && enc ? `${content.name} · ${kb(content.bytes.length)}` : error}
-        </Text>
+        </Caption>
       </View>
-      <View style={{ paddingHorizontal: 8 }}>
-        <Button kind="primary" title="Stop" onPress={stop} />
+      <View style={{ alignItems: 'center' }}>
+        <RoundButton icon="stop" title="Stop" color="#14212B" onPress={stop} />
       </View>
     </View>
   );

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readShared } from '../src/lib/shared.ts';
+import { checkShowable, readShared } from '../src/lib/shared.ts';
 
 const bytes = (n: number) => async () => new Uint8Array(n).fill(7);
 const fails = (why: string) => async (): Promise<Uint8Array> => { throw new Error(why); };
@@ -21,4 +21,9 @@ test('a short read is not accepted when the size is known', async () => {
 test('an empty file is an error that keeps the underlying reason', async () => {
   await assert.rejects(readShared(5, [bytes(0), fails('permission denied')]), /came through empty; permission denied/);
   await assert.rejects(readShared(null, []), /nothing to read/);
+});
+
+test('only what the other phone can show may be broadcast', () => {
+  for (const mime of ['image/heic', 'video/mp4', 'audio/mpeg', 'text/plain']) checkShowable('x', mime);
+  for (const mime of ['application/pdf', 'application/octet-stream', 'text/html']) assert.throws(() => checkShowable('report', mime), /report cannot be shown/);
 });

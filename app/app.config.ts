@@ -59,7 +59,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Other apps can share a file or text to Steganoscope, to broadcast it.
     ['expo-sharing', {
       ios: { enabled: !personalTeam, activationRule: { supportsFileWithMaxCount: 1, supportsImageWithMaxCount: 1, supportsMovieWithMaxCount: 1 } },
-      android: { enabled: true, singleShareMimeTypes: ['*/*'] },
+      android: { enabled: true, singleShareMimeTypes: ['image/*', 'video/*', 'audio/*', 'text/plain'] },
     }],
   ],
   extra: { sharing: !personalTeam, stats: process.env.STEGANOSCOPE_STATS === '1' },

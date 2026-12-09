@@ -22,7 +22,7 @@ export function Received({ file, onDismiss }: { file: Content; onDismiss: () => 
         </View>
       )}
       {text !== null && <ScrollView style={{ maxHeight: 160 }}><Label>{text}</Label></ScrollView>}
-      <Button title="Dismiss" onPress={onDismiss} />
+      <Button icon="close" title="Dismiss" onPress={onDismiss} />
     </Card>
   );
 }

@@ -1,6 +1,7 @@
 // Small shared pieces of interface.
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, useColorScheme, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useColorScheme, View, type ViewStyle } from 'react-native';
 
 export function useColors() {
   const dark = useColorScheme() === 'dark';
@@ -21,13 +22,43 @@ export function Label({ children, dim, size = 16, bold }: { children: ReactNode;
   return <Text style={{ color: dim ? c.dim : c.fg, fontSize: size, fontWeight: bold ? '600' : '400' }}>{children}</Text>;
 }
 
-export function Button({ title, onPress, kind = 'plain', disabled }: { title: string; onPress: () => void; kind?: 'plain' | 'primary' | 'danger'; disabled?: boolean }) {
+// The system's own icons: SF Symbols on iOS, Material Symbols on Android.
+const icons = {
+  broadcast: { ios: 'dot.radiowaves.left.and.right', android: 'sensors' },
+  stop: { ios: 'stop.fill', android: 'stop' },
+  camera: { ios: 'camera.fill', android: 'photo_camera' },
+  close: { ios: 'xmark', android: 'close' },
+} satisfies Record<string, SymbolViewProps['name']>;
+export type Icon = keyof typeof icons;
+
+export function Button({ title, onPress, icon, kind = 'plain', disabled }: { title: string; onPress: () => void; icon?: Icon; kind?: 'plain' | 'primary' | 'danger'; disabled?: boolean }) {
   const c = useColors();
   const bg = kind === 'primary' ? c.accent : c.card, fg = kind === 'primary' ? c.onAccent : kind === 'danger' ? c.danger : c.fg;
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button"
       style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
+      {icon && <SymbolView name={icons[icon]} size={20} tintColor={fg} />}
       <Text style={{ color: fg, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+    </Pressable>
+  );
+}
+
+// Plain words in the system's rounded face, for what sits directly on a screen. White ones are meant
+// for the camera, and carry a shadow so that they stay readable over a bright scene.
+export function Caption({ children, color, size = 17 }: { children: ReactNode; color: string; size?: number }) {
+  return <Text style={[styles.caption, { color, fontSize: size }, color === '#FFFFFF' && styles.shadow]}>{children}</Text>;
+}
+
+// The one action of a screen: a large round icon, with a word under it to confirm what it does.
+export function RoundButton({ title, icon, color, onPress }: { title: string; icon: Icon; color: string; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
+      style={({ pressed }) => [styles.roundWrap, { opacity: pressed ? 0.7 : 1 }]}>
+      <View style={[styles.round, { backgroundColor: c.accent }]}>
+        <SymbolView name={icons[icon]} size={30} tintColor={c.onAccent} />
+      </View>
+      <Caption color={color} size={15}>{title}</Caption>
     </Pressable>
   );
 }
@@ -40,6 +71,10 @@ export function Card({ children }: { children: ReactNode }) {
 export const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 const styles = StyleSheet.create({
-  button: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center' },
+  button: { paddingVertical: 14, paddingHorizontal: 24, borderRadius: 999, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  roundWrap: { alignItems: 'center', gap: 8 },
+  round: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
+  caption: { fontFamily: Platform.select({ ios: 'ui-rounded', default: 'sans-serif-medium' }), fontWeight: '600', letterSpacing: 0.2, textAlign: 'center' },
+  shadow: { textShadowColor: 'rgba(0, 0, 0, 0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
   card: { padding: 12, borderRadius: 12, gap: 4 },
 });
