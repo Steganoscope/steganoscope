@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextPiece, MAX_WAIT } from '../src/lib/playorder.ts';
+import { nextPiece, passOver } from '../src/lib/playorder.ts';
 import type { Item } from '../src/lib/receive.ts';
 
 // Ten pieces, of which `here` have arrived; `first` and `latest` as they came.
@@ -23,14 +23,16 @@ test('it plays in order and waits for a piece that is still to come', () => {
   assert.equal(nextPiece(9, item([0, 6, 9])), 0);
 });
 
-test('after a bounded wait it skips a piece that is missing, to one that has arrived', () => {
-  const some = item([0, 1, 2, 6, 7]);
-  assert.equal(nextPiece(2, some, MAX_WAIT - 1), null, 'it still waits a little');
-  assert.equal(nextPiece(2, some, MAX_WAIT), 6, 'then it goes on to the next one that is here');
-  assert.equal(nextPiece(7, some, MAX_WAIT), 0, 'round the end');
-  assert.equal(nextPiece(2, item([0, 1, 2]), MAX_WAIT), 0, 'a piece not yet here is not played; the earliest one is');
-  assert.equal(nextPiece(2, item([2]), MAX_WAIT), null, 'nothing else has arrived: it goes on waiting');
-  assert.equal(nextPiece(2, item([0, 1, 2, 3]), 0), 3, 'a piece that is here is never held back');
+test('a piece that is missing is waited for as long as it lasts, then passed over, so the sound keeps its time', () => {
+  const some = item([0, 1, 2, 6, 7]), ms = 1000;
+  assert.equal(passOver(2, some, ms - 1, ms), null, 'it still waits for the piece');
+  assert.equal(passOver(2, some, ms, ms), 3, 'then that place goes by in silence');
+  assert.equal(passOver(3, some, 0, ms), null, 'and the next one is waited for as long as it lasts');
+  assert.equal(passOver(3, some, ms, ms), 4);
+  assert.equal(passOver(5, some, ms, ms), null, 'the next one is here: nothing to pass');
+  assert.equal(passOver(9, item([5, 9]), ms, ms), 0, 'round the end');
+  assert.equal(nextPiece(3, some), null, 'a piece that was passed over is not played until it has arrived');
+  assert.equal(nextPiece(3, item([0, 1, 2, 4, 6])), 4, 'once it has, the sound goes on from where it is');
 });
 
 test('once all of it is here, it goes round', () => {
