@@ -1,38 +1,33 @@
-// The camera: it feeds every QR code it sees to the engine and shows what arrives. Broadcast picks a
-// file and broadcasts it.
+// The camera: it feeds every QR code it sees to the engine and shows what arrives. Broadcast asks what
+// to broadcast.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { Received } from '../components/Received.tsx';
 import { Button, Caption, Card, Label, RoundButton, kb, useColors } from '../components/ui.tsx';
 import { statsEnabled } from '../lib/config.ts';
 import { engine } from '../lib/engine.ts';
-import { send } from '../lib/outbox.ts';
+import { cannot, sendFile } from '../lib/outbox.ts';
 import { Reception, type Shown } from '../lib/receive.ts';
 import { SHOWABLE } from '../lib/shared.ts';
 import { Stats } from '../lib/stats.ts';
 
-async function sendFile(uri: string, name: string, mime: string) {
-  try {
-    const file = new File(uri);
-    if ((file.size ?? 0) > engine.maxLen) throw new Error(`${name} is ${kb(file.size!)}; up to ${kb(engine.maxLen)} can be broadcast.`);
-    send({ name, mime, bytes: await file.bytes() });
-  } catch (e) {
-    Alert.alert('Cannot broadcast this', (e as Error).message);
-  }
-}
-
 async function pickPhoto() {
-  const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+  // "Compatible" has an iPhone hand over JPEG and H.264, which the other phone can show, not HEIC.
+  const r = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images', 'videos'], quality: 1,
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
   if (r.canceled) return;
   const a = r.assets[0];
-  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg');
+  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', true);
 }
 
 async function pickFile() {
@@ -40,11 +35,20 @@ async function pickFile() {
   if (!r.canceled) await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
 }
 
-const choose = () => Alert.alert('Broadcast', undefined, [
-  { text: 'Photo or video', onPress: pickPhoto },
-  { text: 'File', onPress: pickFile },
-  { text: 'Cancel', style: 'cancel' },
-]);
+// The system's camera records. Medium quality and 20 seconds keep the result broadcastable.
+async function recordVideo() {
+  try {
+    if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
+    const r = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['videos'], videoMaxDuration: 20, videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+    });
+    if (r.canceled) return;
+    const a = r.assets[0];
+    await sendFile(a.uri, a.fileName ?? 'video.mov', a.mimeType ?? 'video/quicktime', true);
+  } catch (e) {
+    cannot(e);
+  }
+}
 
 export default function Camera() {
   const c = useColors(), focused = useIsFocused(), inset = useSafeAreaInsets();
@@ -53,6 +57,17 @@ export default function Camera() {
   const [shown, setShown] = useState<Shown>(reception.shown);
   const stats = useRef(new Stats());
   const [, redraw] = useState(0);
+  const [choosing, setChoosing] = useState(false);
+  const [filming, setFilming] = useState(false); // the system's camera needs ours to let go
+  const close = useCallback(() => setChoosing(false), []);
+  const choices: Choice[] = [
+    { title: 'Photo or video', icon: 'photo', onPress: () => { pickPhoto().catch(cannot); } },
+    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().catch(cannot); } },
+    { title: 'Type a message', icon: 'keyboard', onPress: () => router.push('/message') },
+    { title: 'Record audio', icon: 'mic', onPress: () => router.push('/record') },
+  ];
+  // Not on Android: its camera apps cannot be asked for a size small enough to broadcast.
+  if (Platform.OS === 'ios') choices.push({ title: 'Record video', icon: 'video', onPress: () => { setFilming(true); recordVideo().finally(() => setFilming(false)); } });
   useEffect(() => { reception.changed = setShown; }, [reception]);
 
   const onCode = useCallback(({ data }: { data: string }) => {
@@ -67,7 +82,7 @@ export default function Camera() {
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }}>
       {focused && !asking && <StatusBar style="light" />}
-      {focused && permission?.granted && (
+      {focused && !filming && permission?.granted && (
         <CameraView style={StyleSheet.absoluteFill} facing="back" autofocus="on"
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onCode} />
       )}
@@ -100,8 +115,9 @@ export default function Camera() {
           {shown.kind === 'received' && <Received file={shown.file} onDismiss={() => reception.dismiss()} />}
           {statsEnabled && <Card><Label dim size={13}>{stats.current.live(Date.now()) ?? stats.current.report() ?? 'stats on: waiting for codes'}</Label></Card>}
         </View>
-        <RoundButton icon="broadcast" title="Broadcast" color={asking ? c.fg : '#FFFFFF'} onPress={choose} />
+        <RoundButton icon="broadcast" title="Broadcast" color={asking ? c.fg : '#FFFFFF'} onPress={() => setChoosing(true)} />
       </View>
+      {choosing && <ChooseSheet choices={choices} onClose={close} />}
     </View>
   );
 }

@@ -21,6 +21,9 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
 // Nothing is saved on the receiving phone, so only what it can show there may be broadcast.
 export const SHOWABLE = ['image/*', 'video/*', 'audio/*', 'text/plain'];
 
+// The still pictures that are made smaller before they are broadcast (lib/photo.ts).
+export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
+
 export function checkShowable(name: string, mime: string) {
   if (!/^(image|video|audio)\/|^text\/plain\b/.test(mime)) throw new Error(`${name} cannot be shown on the other phone. Choose a photo, video, sound or text.`);
 }

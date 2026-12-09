@@ -1,17 +1,23 @@
-// Broadcast: what was picked or shared, as an endless stream of QR codes, until stopped.
+// Broadcast: what was picked or shared, as an endless stream of QR codes, until stopped. One slider
+// sets how many codes a second are shown, the other how much each one holds.
 import * as Brightness from 'expo-brightness';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useState } from 'react';
+import { SymbolView } from 'expo-symbols';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QrCode } from '../components/QrCode.tsx';
-import { Caption, RoundButton, kb } from '../components/ui.tsx';
+import { Slider } from '../components/Slider.tsx';
+import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import { engine, type Encoder } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
 
-const BLOCK = 700, PER_SECOND = 15; // bytes per code, codes per second
+// Codes per second, and bytes per code. Both start at their highest.
+const SPEEDS = [4, 6, 8, 10, 12, 15];
+const BLOCKS = [250, 400, 550, 700];
+const MAX_BLOCKS = 4096; // the protocol's limit on how many parts a file is cut into
 
 const stop = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -19,25 +25,37 @@ export default function Broadcast() {
   useKeepAwake();
   const inset = useSafeAreaInsets(), { width, height } = useWindowDimensions();
   const [content] = useState(outgoing);
-  const [{ enc, error }] = useState<{ enc?: Encoder; error?: string }>(() => {
+  const [speed, setSpeed] = useState(SPEEDS.length - 1);
+  const [block, setBlock] = useState(BLOCKS[BLOCKS.length - 1]);
+  const [dragged, setDragged] = useState<number | null>(null); // the density under the finger
+  const { enc, error } = useMemo<{ enc?: Encoder; error?: string }>(() => {
     if (!content) return { error: 'Nothing to broadcast.' };
     try {
-      return { enc: engine.encoder(content, BLOCK) };
+      return { enc: engine.encoder(content, block) };
     } catch (e) {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
-  });
+  }, [content, block]);
+  // A large file cannot be cut into small parts, so it offers fewer densities, or only one.
+  const blocks = BLOCKS.filter(b => enc && b * MAX_BLOCKS >= enc.len);
+  const fixed = blocks.length < 2;
+  const density = dragged ?? blocks.indexOf(block);
+  const perSecond = useRef(SPEEDS[speed]);
+  perSecond.current = SPEEDS[speed];
   // Symbols are numbered from a random start, so that restarting adds to what a receiver has.
   const [first] = useState(() => (Math.random() * 0x80000000) >>> 0);
   const [tick, setTick] = useState(0);
   const pixels = useMemo(() => enc?.code((first + tick) >>> 0), [enc, first, tick]);
 
-  // The next code is chosen by the time elapsed, checked at every screen refresh: a timer would only
-  // fire on a refresh too, and its delays would add up. The 8 ms is half a refresh of slack.
+  // Each code has a time it is due, checked at every screen refresh: a timer would only fire on a
+  // refresh too, and its delays would add up. The 8 ms is half a refresh of slack.
   useEffect(() => {
-    let start: number | undefined, frame = requestAnimationFrame(function step(now) {
-      start ??= now;
-      setTick(Math.floor((now - start + 8) * PER_SECOND / 1000));
+    let due: number | undefined, frame = requestAnimationFrame(function step(now) {
+      due ??= now;
+      if (now + 8 >= due) {
+        setTick(t => t + 1);
+        due = Math.max(due + 1000 / perSecond.current, now);
+      }
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
@@ -49,18 +67,49 @@ export default function Broadcast() {
     return () => { if (before !== undefined) Brightness.setBrightnessAsync(before).catch(() => {}); };
   }, []);
 
+  // As wide as fits, leaving room below for the sliders and Stop. The sliders hug the code and are
+  // about as wide as its squares, which leave a white margin around themselves.
+  const size = Math.min(width - 16, height - inset.top - inset.bottom - 270), track = size * 0.9;
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8, gap: 12 }}>
+    <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8 }}>
       <StatusBar style="dark" />
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        {pixels && <QrCode pixels={pixels} size={Math.min(width - 16, height - 240)} />}
-        <Caption color="#55616B" size={15}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+          {pixels && <QrCode pixels={pixels} size={size} />}
+        </View>
+        <View style={[row, { width: track }]}>
+          <SymbolView name={icons.slow} size={22} tintColor={grey} />
+          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed} />
+          <SymbolView name={icons.fast} size={22} tintColor={grey} />
+        </View>
+        {!fixed && (
+          <View style={[row, { width: track }]}>
+            <Squares across={3} />
+            <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
+              onChange={setDragged} onDone={i => { setDragged(null); setBlock(blocks[i]); }} />
+            <Squares across={5} />
+          </View>
+        )}
+        <Caption color={grey} size={15}>
           {content && enc ? `${content.name} · ${kb(content.bytes.length)}` : error}
         </Caption>
       </View>
-      <View style={{ alignItems: 'center' }}>
-        <RoundButton icon="stop" title="Stop" color="#14212B" onPress={stop} />
-      </View>
+      <RoundButton icon="stop" title="Stop" color="#14212B" onPress={stop} />
+    </View>
+  );
+}
+
+const grey = '#55616B';
+const row = { flexDirection: 'row', alignItems: 'center', gap: 10 } as const;
+
+// The density icons: a checkerboard of few large squares, and one of many small squares.
+function Squares({ across }: { across: number }) {
+  return (
+    <View style={{ width: 22, height: 22, flexDirection: 'row', flexWrap: 'wrap' }}>
+      {Array.from({ length: across * across }, (_, i) => (
+        <View key={i} style={{ width: 22 / across, height: 22 / across, backgroundColor: i % 2 ? 'transparent' : grey }} />
+      ))}
     </View>
   );
 }

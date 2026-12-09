@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkShowable, readShared } from '../src/lib/shared.ts';
+import { checkShowable, isPhoto, readShared } from '../src/lib/shared.ts';
 
 const bytes = (n: number) => async () => new Uint8Array(n).fill(7);
 const fails = (why: string) => async (): Promise<Uint8Array> => { throw new Error(why); };
@@ -26,4 +26,9 @@ test('an empty file is an error that keeps the underlying reason', async () => {
 test('only what the other phone can show may be broadcast', () => {
   for (const mime of ['image/heic', 'video/mp4', 'audio/mpeg', 'text/plain']) checkShowable('x', mime);
   for (const mime of ['application/pdf', 'application/octet-stream', 'text/html']) assert.throws(() => checkShowable('report', mime), /report cannot be shown/);
+});
+
+test('still pictures are shrunk before broadcast, moving ones are not', () => {
+  for (const mime of ['image/jpeg', 'image/png', 'image/heic']) assert.ok(isPhoto(mime), mime);
+  for (const mime of ['image/gif', 'image/webp', 'video/mp4', 'text/plain']) assert.ok(!isPhoto(mime), mime);
 });

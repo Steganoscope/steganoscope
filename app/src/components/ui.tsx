@@ -23,7 +23,14 @@ export function Label({ children, dim, size = 16, bold }: { children: ReactNode;
 }
 
 // The system's own icons: SF Symbols on iOS, Material Symbols on Android.
-const icons = {
+export const icons = {
+  slow: { ios: 'tortoise.fill', android: 'directions_walk' },
+  fast: { ios: 'hare.fill', android: 'directions_run' },
+  photo: { ios: 'photo.fill', android: 'image' },
+  folder: { ios: 'folder.fill', android: 'folder' },
+  keyboard: { ios: 'keyboard.fill', android: 'keyboard' },
+  mic: { ios: 'mic.fill', android: 'mic' },
+  video: { ios: 'video.fill', android: 'videocam' },
   broadcast: { ios: 'dot.radiowaves.left.and.right', android: 'sensors' },
   stop: { ios: 'stop.fill', android: 'stop' },
   camera: { ios: 'camera.fill', android: 'photo_camera' },
@@ -43,6 +50,8 @@ export function Button({ title, onPress, icon, kind = 'plain', disabled }: { tit
   );
 }
 
+export const rounded = Platform.select({ ios: 'ui-rounded', default: 'sans-serif-medium' });
+
 // Plain words in the system's rounded face, for what sits directly on a screen. White ones are meant
 // for the camera, and carry a shadow so that they stay readable over a bright scene.
 export function Caption({ children, color, size = 17 }: { children: ReactNode; color: string; size?: number }) {
@@ -50,11 +59,11 @@ export function Caption({ children, color, size = 17 }: { children: ReactNode; c
 }
 
 // The one action of a screen: a large round icon, with a word under it to confirm what it does.
-export function RoundButton({ title, icon, color, onPress }: { title: string; icon: Icon; color: string; onPress: () => void }) {
+export function RoundButton({ title, icon, color, onPress, disabled }: { title: string; icon: Icon; color: string; onPress: () => void; disabled?: boolean }) {
   const c = useColors();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
-      style={({ pressed }) => [styles.roundWrap, { opacity: pressed ? 0.7 : 1 }]}>
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled }}
+      style={({ pressed }) => [styles.roundWrap, { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
       <View style={[styles.round, { backgroundColor: c.accent }]}>
         <SymbolView name={icons[icon]} size={30} tintColor={c.onAccent} />
       </View>
@@ -74,7 +83,7 @@ const styles = StyleSheet.create({
   button: { paddingVertical: 14, paddingHorizontal: 24, borderRadius: 999, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   roundWrap: { alignItems: 'center', gap: 8 },
   round: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
-  caption: { fontFamily: Platform.select({ ios: 'ui-rounded', default: 'sans-serif-medium' }), fontWeight: '600', letterSpacing: 0.2, textAlign: 'center' },
+  caption: { fontFamily: rounded, fontWeight: '600', letterSpacing: 0.2, textAlign: 'center' },
   shadow: { textShadowColor: 'rgba(0, 0, 0, 0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
   card: { padding: 12, borderRadius: 12, gap: 4 },
 });

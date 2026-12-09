@@ -12,6 +12,10 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const personalTeam = process.env.STEGANOSCOPE_IOS_PERSONAL_TEAM === '1';
 const release = process.env.STEGANOSCOPE_RELEASE === '1' || process.env.EAS_BUILD_PROFILE === 'production';
 
+// What iOS says when it asks. Several plugins set these, so they share one wording.
+const camera = 'Steganoscope reads QR codes on another screen, and films when you record a video to broadcast.';
+const microphone = 'Steganoscope records sound when you record something to broadcast.';
+
 if (release && !process.env.APP_KEYS?.trim()) throw new Error('release builds need APP_KEYS');
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
@@ -31,8 +35,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: 'app.steganoscope',
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#F4F7F9' },
-    // Only the camera is needed. The app sets its own window's brightness, not the system's; the
-    // development server needs the network and overlays, which release builds drop.
+    // Only the camera and microphone are needed. The app sets its own window's brightness, not the
+    // system's; the development server needs the network and overlays, which release builds drop.
     blockedPermissions: [
       'android.permission.WRITE_SETTINGS', 'android.permission.VIBRATE', 'android.permission.WRITE_EXTERNAL_STORAGE',
       ...(release ? ['android.permission.INTERNET', 'android.permission.SYSTEM_ALERT_WINDOW'] : []),
@@ -53,9 +57,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       image: './assets/splash.png', imageWidth: 240, resizeMode: 'contain', backgroundColor: '#F4F7F9',
       dark: { image: './assets/splash-dark.png', backgroundColor: '#0A1E2C' },
     }],
-    ['expo-camera', { cameraPermission: 'Steganoscope films QR codes on another screen to receive files.', microphonePermission: false, recordAudioAndroid: false, barcodeScannerEnabled: true }],
+    ['expo-camera', { cameraPermission: camera, microphonePermission: microphone, barcodeScannerEnabled: true }],
     // No cameraPermission: false here, which would remove the camera permission for the whole app.
-    ['expo-image-picker', { photosPermission: 'Steganoscope sends photos you choose as QR codes.', microphonePermission: false }],
+    ['expo-image-picker', { photosPermission: 'Steganoscope sends photos you choose as QR codes.', microphonePermission: microphone }],
+    // Recording only: nothing plays in the background.
+    ['expo-audio', { microphonePermission: microphone, enableBackgroundPlayback: false }],
     // Other apps can share a file or text to Steganoscope, to broadcast it.
     ['expo-sharing', {
       ios: { enabled: !personalTeam, activationRule: { supportsFileWithMaxCount: 1, supportsImageWithMaxCount: 1, supportsMovieWithMaxCount: 1 } },
