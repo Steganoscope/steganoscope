@@ -1,59 +1,47 @@
 # Using the app
 
-The app has four tabs: Receive, Broadcast, Library and Settings. It needs the camera, to film
-codes, and nothing else. It makes no network connections.
+The app opens on the camera, ready to receive. It makes no network connections.
 
 ## Receive
 
-Point the camera at a broadcast. Each stream in progress shows how many of its blocks are known and
-the rate. Missed codes do not matter, and neither does where in the broadcast you start: reception
-completes once enough codes have been seen. Completed items go to the library.
+Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
+picture prints over it from the top down, a message types itself within a second of arriving, and sound takes the code over from
+left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
+a picture or sound joined halfway is filled in from there, and its beginning comes round
+afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
+then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
+each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
+are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
+blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's
+square is set in the largest type that fits; a longer one is a tall sheet seen through the square: the window
+follows the typing, and a finger moving over the code scrolls it, and a flick keeps it gliding. A bar at the right edge shows where the window is: drag it to
+go anywhere in the text, or tap the arrow at either end to jump to the head or the foot. Once you scroll, the
+window stays where you put it until you double-tap the text, which sets it following the typing again; when
+everything is there it rests at the top.
+When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
 
-A broadcast usually starts with a few seconds of a code with a countdown in the middle. It is the
-link `https://steganoscope.app/SCAN`: scanned with the phone's own camera app, it opens Steganoscope on this
-screen, or a download page if Steganoscope is not installed.
+**Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
+opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
+a soft shadow, on a clear background), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
+arrived.
 
 ## Broadcast
 
-Choose an item from the library, or a file or photo, then start. You can also share a file to
-Steganoscope from another app, with the system's Share button, and broadcast it from there. Items can be
-up to 4 MB after compression. Keep the screen facing the other
-camera, 20 to 40 cm away. Tap the screen to stop. Settings:
+Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
+Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
+from another app. Only pictures, audio and text can be broadcast, up to 4 MB. Photos are saved anew,
+at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
+Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
+loses some quality. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
+songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
+camera, 20 to 40 cm away, and tap **Stop** when done.
 
-| Setting | Default | Notes |
-|---|---|---|
-| Bytes per code | 700 | Larger codes need a larger or closer screen. |
-| Codes per second | 15 | Above the receiver's frame rate, codes are lost. |
-| Codes on screen | 1 | Two need a large screen, such as a tablet or laptop. |
-| Countdown | 3 s | Repeated every few loops, for phones that start late. |
-| Audience | Anyone with Steganoscope | Or a group key, to make the item private. |
+On Android there is a shorter way for text: select it in any app, and choose **Broadcast** from the
+menu over the selection (often behind its **⋮**). Some apps have menus of their own without it.
 
-An item received from another phone is sent exactly as it arrived. Several phones can therefore
-relay one item at once, and a receiver combines their codes.
-
-## Library
-
-Everything received or broadcast. Files can be previewed (images, audio and video), shared or saved to other apps,
-broadcast again, or deleted. Programs can be run. An item marked *Locked* was sealed with a group
-key this phone does not hold: it can still be relayed, and opens as soon as its key is added.
-
-## Programs
-
-A received HTML program runs only if it is signed by Steganoscope or by a publisher that Steganoscope certified,
-and after you approve it the first time. It runs isolated: no network, no access to the library or
-to other apps' data. Older versions of a program than one already run are refused. Running programs
-can be turned off in Settings.
-
-## Group keys
-
-A private broadcast can be opened only by phones that hold its group key. Add keys in Settings
-beforehand, from a passphrase agreed in person or from a key file (made with
-`steganoscope.mjs key`). A key file can also be shared to Steganoscope from another app, such as a messenger
-or a file manager, which offers to add it. A passphrase must be long, several words: a recording of a broadcast lets anyone
-try guesses at leisure.
-
-## Diagnostics
-
-Settings → Diagnostics checks the protocol against the specification's test vectors on the phone
-itself, and times packing and receiving 1 MB and 4 MB. If transfers fail between two phones, run
-it on both.
+Under the code are the sliders, both starting in the middle of their notches. If the other phone struggles,
+slow the codes down with the speed slider (the upper one), or thin them out with the lower one: each code
+then holds less and is easier to read. Either can be changed at any time without losing what the other
+phone already has. The lower slider offers only densities that make different codes, so a short message has
+fewer notches than a picture, always an odd number so that there is a middle one. What fits in a single
+code is shown as one still code, with no sliders at all.

@@ -1,13 +1,13 @@
 # Steganoscope
 
-Steganoscope moves files and signed programs between phones as a stream of QR codes: one screen shows them,
-another phone's camera films them. It needs no network, pairing or radio. A rateless erasure code
-lets the receiver miss any codes and start at any point; it needs about n + 2 codes for n blocks.
+Steganoscope moves pictures, music, recordings and messages from one phone to another as a stream of QR codes:
+one screen shows them, the other phone's camera films them. It needs no network, pairing or radio. The
+content goes out in pieces that can each be used as soon as they are complete, so a picture is drawn
+and a song played while they arrive. A rateless erasure code lets the receiver miss any codes and start
+at any point.
 
-- App for Android and iOS (Expo), working offline: receive, broadcast, library, signed programs.
-- Command line for broadcasting from a computer (looping GIFs) and for signing.
-- Protocol specified in `spec/steganoscope.yaml`, with a reference implementation in JavaScript and the
-  transfer layer in C++.
+- App for Android and iOS (Expo), working offline.
+- Protocol specified in `spec/steganoscope.yaml` and implemented in C++.
 
 Documentation: [docs.steganoscope.org](https://docs.steganoscope.org) (sources in [docs/](docs/index.md)).
 
@@ -24,9 +24,10 @@ cd app && npx expo run:android      # or run:ios, on macOS
 
 ## Status
 
-The protocol, command line and C++ core are tested in CI. The app runs its transfers on the C++ core;
-an Android release build passes its self-test on an emulator. It has not yet been tried on real
-phones or built for iOS, and files shared into the app from other apps arrive empty.
+The C++ core is tested in CI. The app does one thing: content that plays while you scan it. It has
+been run on an iPhone and in the iOS Simulator; the Android build has not been run on a device. How
+fast a transfer goes depends on the phones, the light and the distance; the sender has two sliders
+for it (see [docs/app.md](docs/app.md)).
 
 ## Licence
 

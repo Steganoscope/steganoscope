@@ -6,5 +6,5 @@
   "autolinking": {
     "Transfer": { "all": { "language": "c++", "implementationClassName": "HybridTransfer" } }
   },
-  "ignorePaths": ["**/node_modules", "core"]
+  "ignorePaths": ["**/node_modules", "core", "vendor"]
 }

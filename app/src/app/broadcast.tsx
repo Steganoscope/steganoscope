@@ -1,117 +1,99 @@
-// Broadcast: shows an item as an endless stream of QR codes, after an optional countdown of the app
-// link. The item comes from the library (?id=...), or is picked here and added to the library.
+// Broadcast: what was picked or shared, as an endless stream of QR codes, until stopped. One slider
+// sets how many codes a second are shown, the other how much each one holds. What fits in one code
+// is shown as that code, held still.
 import * as Brightness from 'expo-brightness';
-import { getRandomValues } from 'expo-crypto';
-import { File } from 'expo-file-system';
-import * as ImagePicker from 'expo-image-picker';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { blockFor, type Encoder } from '@steganoscope/protocol/fountain.js';
-import { engine } from '../lib/engine.ts';
-import { QrCode } from '../components/QrCode.tsx';
-import { Button, Card, Label, kb, useColors } from '../components/ui.tsx';
-import { useBusy } from '../lib/busy.tsx';
-import { LINK, appKeys } from '../lib/config.ts';
-import { outgoing } from '../lib/outgoing.ts';
-import { useApp } from '../lib/state.tsx';
-import { loadContainer, type TxPrefs } from '../lib/store.ts';
+import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { View, useWindowDimensions } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { SkImage } from '@shopify/react-native-skia';
+import { QrCode, codeImage } from '../components/QrCode.tsx';
+import { Slider } from '../components/Slider.tsx';
+import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
+import { engine, type Sender } from '../lib/engine.ts';
+import { outgoing } from '../lib/outbox.ts';
+import { SPEEDS, START_SPEED, offered, startBlock } from '../lib/notches.ts';
+import { Pacing } from '../lib/pacing.ts';
+import { SendLog } from '../lib/sendlog.ts';
 
-const DENSITY = [300, 700, 1200, 2000], FPS = [5, 10, 15, 20, 30], INTRO = [0, 3, 5];
+// Spare sent, in per cent: about a fifth of the codes are missed by a real camera at the faster speeds. A quarter
+// of it goes in a unit's own turn and the rest among the codes of the group after (native/core/stream.hpp).
+// Sound gets more, since a piece that comes late stalls it.
+const REPAIR = 40, REPAIR_SOUND = 80;
+
+const stop = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export default function Broadcast() {
-  const app = useApp(), c = useColors();
-  const params = useLocalSearchParams<{ id?: string }>();
-  const [id, setId] = useState<string | undefined>(params.id);
-  const [group, setGroup] = useState<number>(-1); // index in the keyring, or -1 for public
-  const [live, setLive] = useState<Encoder | null>(null);
-  const busy = useBusy();
-  useEffect(() => { if (params.id) { setId(params.id); setLive(null); } }, [params.id]);
-
-  const meta = app.items.find(m => m.id === id);
-
-  async function add(name: string, mime: string, read: () => Promise<Uint8Array>) {
-    try {
-      const bytes = await read();
-      setId(await busy(`Preparing ${name} (${kb(bytes.length)})…`, () => app.addFile(name, mime, bytes)));
-    } catch (e) {
-      Alert.alert('Cannot send this file', (e as Error).message);
-    }
-  }
-
-  async function start() {
-    if (!meta) return;
-    const enc = await busy(`Preparing ${kb(meta.size)}…`, () => {
-      const container = outgoing(loadContainer(meta.id), appKeys, app.keyring[group]?.key);
-      return engine.encoder(container, blockFor(container.length, app.tx.density));
-    });
-    setLive(enc);
-  }
-
-  async function pickFile() {
-    const r = await File.pickFileAsync();
-    if (r.canceled) return;
-    const f = r.result;
-    await add(f.name, f.type || 'application/octet-stream', () => f.bytes());
-  }
-
-  async function pickPhoto() {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
-    if (r.canceled) return;
-    const a = r.assets[0];
-    await add(a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', () => new File(a.uri).bytes());
-  }
-
-  if (live) return <Live enc={live} prefs={app.tx} onStop={() => setLive(null)} />;
-
-  const set = (p: Partial<TxPrefs>) => app.setTx({ ...app.tx, ...p });
-  return (
-    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, gap: 12 }}>
-      <Card>
-        <Label dim size={14}>Item</Label>
-        <Label bold>{meta ? `${meta.name} · ${kb(meta.size)}` : 'Nothing chosen'}</Label>
-      </Card>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}><Button title="Choose a file" onPress={pickFile} /></View>
-        <View style={{ flex: 1 }}><Button title="Choose a photo" onPress={pickPhoto} /></View>
-      </View>
-      <Choice label="Audience" value={group} options={[-1, ...app.keyring.map((_, i) => i)]}
-        show={i => (i < 0 ? 'Anyone with Steganoscope' : `Private: ${app.keyring[i].label}`)} onChange={setGroup} />
-      <Choice label="Bytes per code" value={app.tx.density} options={DENSITY} show={String} onChange={density => set({ density })} />
-      <Choice label="Codes per second" value={app.tx.fps} options={FPS} show={String} onChange={fps => set({ fps })} />
-      <Choice label="Codes on screen" value={app.tx.codes} options={[1, 2] as const} show={String} onChange={codes => set({ codes })} />
-      <Choice label="Countdown" value={app.tx.intro} options={INTRO} show={s => (s ? `${s} s` : 'None')} onChange={intro => set({ intro })} />
-      <Label dim size={14}>
-        700 bytes at 15 codes per second suits one phone filming another. Larger codes, or two at once, need a bigger or closer screen.
-      </Label>
-      <Button kind="primary" title="Start broadcasting" disabled={!meta || meta.kind === 'locked' && group >= 0} onPress={start} />
-    </ScrollView>
-  );
-}
-
-function Choice<T extends number>({ label, value, options, show, onChange }: { label: string; value: T; options: readonly T[]; show: (v: T) => string; onChange: (v: T) => void }) {
-  const c = useColors();
-  return (
-    <View style={{ gap: 6 }}>
-      <Label dim size={14}>{label}</Label>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {options.map(o => (
-          <Pressable key={o} onPress={() => onChange(o)} accessibilityRole="radio" accessibilityState={{ selected: o === value }}
-            style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: o === value ? c.accent : c.card }}>
-            <Text style={{ color: o === value ? c.onAccent : c.fg, fontSize: 15 }}>{show(o)}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function Live({ enc, prefs, onStop }: { enc: Encoder; prefs: TxPrefs; onStop: () => void }) {
   useKeepAwake();
-  const { width, height } = useWindowDimensions();
-  const [tick, setTick] = useState(0);
-  const [start] = useState(() => getRandomValues(new Uint32Array(1))[0] >>> 1);
+  const inset = useSafeAreaInsets(), { width, height } = useWindowDimensions();
+  const [content] = useState(outgoing);
+  const [speed, setSpeed] = useState(SPEEDS.indexOf(START_SPEED));
+  const total = useMemo(() => content?.segments.reduce((n, s) => n + s.length, 0) ?? 0, [content]);
+  const [block, setBlock] = useState(() => startBlock(total));
+  const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
+    if (!content) return { error: 'Nothing to broadcast.' };
+    try {
+      return { sender: engine.sender(content, content.mime.startsWith('audio/') ? REPAIR_SOUND : REPAIR) };
+    } catch (e) {
+      return { error: `Cannot broadcast this: ${(e as Error).message}.` };
+    }
+  }, [content]);
+  const blocks = sender ? offered(total) : [];
+  const fixed = blocks.length < 2;
+  const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
+  const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
+  perSecond.current = SPEEDS[speed];
+  perCode.current = block;
+  const still = !!sender && sender.still(block);
+  // The code on the screen: swapped in without the screen being rebuilt, `side` modules across.
+  const current = useSharedValue<SkImage | null>(null);
+  const [side, setSide] = useState(0), sideNow = useRef(0);
+  const show = (pixels: Uint8Array) => {
+    const n = Math.sqrt(pixels.length);
+    if (n !== sideNow.current) { sideNow.current = n; setSide(n); }
+    current.value = codeImage(pixels, n);
+  };
+
+  // For the send log: what opened, the settings in use, and when it stopped.
+  useEffect(() => { if (content) SendLog.note('start', total, content.segments.length, content.mime); return () => SendLog.note('stop'); }, []);
+  useEffect(() => { SendLog.note('settings', SPEEDS[speed], block); }, [speed, block]);
+
+  // A code at a time, each drawn once. One that is all there is stays as it is. The next code is made right after
+  // one is shown, so that when its turn comes it only has to be swapped in.
+  useEffect(() => {
+    if (!sender) return;
+    const make = () => {
+      const from = Date.now();
+      return { pixels: sender.code(perCode.current), ms: Date.now() - from };
+    };
+    show(make().pixels);
+    if (still) return;
+    let drawn = 0, next = make();
+    const pacing = new Pacing();
+    const count = setInterval(() => { // what the last second was like
+      SendLog.note('sent', drawn);
+      drawn = 0;
+      const pace = pacing.flush(1000 / perSecond.current);
+      SendLog.note('pace', pace.longest, pace.late, pace.slowest);
+      SendLog.note('draws', pace.first, pace.count, pace.offsets);
+    }, 1000);
+    let due: number | undefined, frame = requestAnimationFrame(function step(now) {
+      due ??= now;
+      if (now + 8 >= due) {
+        show(next.pixels);
+        pacing.step(Date.now(), next.ms);
+        drawn++;
+        due = Math.max(due + 1000 / perSecond.current, now);
+        next = make();
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => { cancelAnimationFrame(frame); clearInterval(count); };
+  }, [sender, still]);
 
   useEffect(() => { // full brightness while broadcasting, restored afterwards
     let before: number | undefined;
@@ -119,34 +101,56 @@ function Live({ enc, prefs, onStop }: { enc: Encoder; prefs: TxPrefs; onStop: ()
     return () => { if (before !== undefined) Brightness.setBrightnessAsync(before).catch(() => {}); };
   }, []);
 
-  const introTicks = prefs.intro * prefs.fps;
-  useEffect(() => {
-    const t = setInterval(() => setTick(n => n + 1), 1000 / prefs.fps);
-    return () => clearInterval(t);
-  }, [prefs.fps]);
-
-  const cycle = introTicks + Math.max(prefs.fps * 6, Math.ceil((enc.n * 1.5) / prefs.codes)); // countdown again every so often
-  const phase = tick % cycle, counting = phase < introTicks;
-  const side = Math.min(width - 16, (height - 140) / prefs.codes);
-  const shown = Math.floor(tick / cycle) * (cycle - introTicks) + (phase - introTicks); // data ticks so far
-  const seed = (i: number) => (start + shown * prefs.codes + i) >>> 0;
+  // As wide as fits, leaving room below for the sliders and Stop. The sliders hug the code and are
+  // about as wide as its squares, which leave a white margin around themselves.
+  const size = Math.min(width - 16, height - inset.top - inset.bottom - 270), track = size * 0.9;
 
   return (
-    <Pressable onPress={onStop} style={{ flex: 1, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-      {counting ? (
-        <View>
-          <QrCode text={LINK} size={side} ecc="H" />
-          <View style={{ position: 'absolute', alignSelf: 'center', top: side / 2 - side * 0.09, width: side * 0.18, height: side * 0.18,
-            borderRadius: side, backgroundColor: '#fff', borderWidth: 3, borderColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: side * 0.1, fontWeight: '700', color: '#000' }}>{prefs.intro - Math.floor(phase / prefs.fps)}</Text>
-          </View>
+    <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8 }}>
+      <StatusBar style="dark" />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+          {side > 0 && <QrCode image={current} side={side} size={size} />}
         </View>
-      ) : (
-        Array.from({ length: prefs.codes }, (_, i) => <QrCode key={i} text={enc.frame(seed(i))} size={side} />)
-      )}
-      <Text style={{ color: '#333', fontSize: 14 }}>
-        {counting ? 'Scan with the camera app to open Steganoscope' : `${prefs.fps * prefs.codes} codes/s · ${kb(prefs.fps * prefs.codes * enc.b)}/s · ${enc.n} blocks`} · tap to stop
-      </Text>
-    </Pressable>
+        {/* A still code has no speed. Its slider keeps its place, so that nothing jumps. */}
+        <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}
+          accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'}>
+          <SymbolView name={icons.slow} size={22} tintColor={grey} />
+          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed} />
+          <SymbolView name={icons.fast} size={22} tintColor={grey} />
+        </View>
+        {!fixed && (
+          <View style={[row, { width: track }]}>
+            <Squares across={3} />
+            <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
+              onChange={i => setBlock(blocks[i])} />
+            <Squares across={5} />
+          </View>
+        )}
+        {content && sender ? (
+          <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}`}>
+            <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : 'text']} size={22} tintColor={grey} />
+            <Caption color={grey} size={15}>{kb(total)}</Caption>
+          </View>
+        ) : (
+          <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>
+        )}
+      </View>
+      <RoundButton icon="stop" title="Stop" onPress={stop} />
+    </View>
+  );
+}
+
+const grey = '#55616B';
+const row = { flexDirection: 'row', alignItems: 'center', gap: 10 } as const;
+
+// The density icons: a checkerboard of few large squares, and one of many small squares.
+function Squares({ across }: { across: number }) {
+  return (
+    <View style={{ width: 22, height: 22, flexDirection: 'row', flexWrap: 'wrap' }}>
+      {Array.from({ length: across * across }, (_, i) => (
+        <View key={i} style={{ width: 22 / across, height: 22 / across, backgroundColor: i % 2 ? 'transparent' : grey }} />
+      ))}
+    </View>
   );
 }

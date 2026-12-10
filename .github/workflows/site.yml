@@ -2,7 +2,7 @@ name: Site
 
 # Publishes the two sites built from site/:
 # - steganoscope.org, the project's page, on this repository's GitHub Pages.
-# - steganoscope.app, the countdown link only: the page a phone without Steganoscope opens, and the
+# - steganoscope.app, the app link only: the page a phone without Steganoscope opens, and the
 #   files that let the link open the app when it is installed. It is pushed to the repository named
 #   in the LINKS_REPO variable (e.g. Steganoscope/steganoscope.github.io), whose Pages serve the
 #   steganoscope.app domain from its main branch, with a deploy key that can write to it as the
@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node site/build.mjs "$RUNNER_TEMP/website" "$RUNNER_TEMP/links"

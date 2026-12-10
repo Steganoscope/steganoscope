@@ -1,44 +1,61 @@
-import '../lib/polyfills.ts';
-import { router } from 'expo-router';
-import Tabs from 'expo-router/js-tabs';
+import { File } from 'expo-file-system';
+import { Stack } from 'expo-router';
 import { useIncomingShare } from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { BusyProvider } from '../lib/busy.tsx';
-import { AppProvider } from '../lib/state.tsx';
+import { useEffect, useRef } from 'react';
+import { Label, Screen } from '../components/ui.tsx';
+import { sharingEnabled } from '../lib/config.ts';
 import { engineError } from '../lib/engine.ts';
-import { Label, Screen, useColors } from '../components/ui.tsx';
+import { cannot, send, sendText } from '../lib/outbox.ts';
+import { readShared } from '../lib/shared.ts';
+import { keepSendLog } from '../lib/sendlogfile.ts';
 
-// Opens the share screen when another app shares a file to Steganoscope.
+keepSendLog();
+
+// Broadcasts what another app shares to Steganoscope.
 function IncomingShare() {
-  const { sharedPayloads } = useIncomingShare();
-  useEffect(() => { if (sharedPayloads.length) router.push('/share'); }, [sharedPayloads]);
+  const { sharedPayloads, resolvedSharedPayloads, error, clearSharedPayloads, refreshSharePayloads } = useIncomingShare();
+  const reading = useRef(false);
+
+  useEffect(() => {
+    const raw = sharedPayloads[0], found = resolvedSharedPayloads[0];
+    if (!raw || (!found && !error) || reading.current) return;
+    reading.current = true;
+    (async () => {
+      try {
+        if (raw.shareType === 'text' || raw.shareType === 'url') {
+          await sendText(raw.value);
+          return;
+        }
+        // The resolved copy first, then the address the other app gave.
+        const uris = [found?.contentUri, raw.value].filter((u): u is string => !!u && /^(file|content):/.test(u));
+        const bytes = await readShared(found?.contentSize ?? null, uris.map(uri => () => new File(uri).bytes()));
+        await send({ name: found?.originalName ?? 'file', mime: found?.contentMimeType ?? raw.mimeType ?? 'application/octet-stream', bytes });
+      } catch (e) {
+        cannot(e);
+      } finally {
+        clearSharedPayloads();
+        refreshSharePayloads(); // so that sharing the same thing again is noticed
+        reading.current = false;
+      }
+    })();
+  }, [sharedPayloads, resolvedSharedPayloads, error, clearSharedPayloads, refreshSharePayloads]);
   return null;
 }
 
 export default function Layout() {
-  const c = useColors();
   if (engineError) return <Screen style={{ justifyContent: 'center' }}><Label>{engineError}</Label></Screen>;
   return (
-    <AppProvider>
-      <BusyProvider>
-      <IncomingShare />
+    <>
       <StatusBar style="auto" />
-      <Tabs screenOptions={{
-        headerStyle: { backgroundColor: c.card }, headerTintColor: c.fg,
-        tabBarStyle: { backgroundColor: c.card }, tabBarActiveTintColor: c.accent, tabBarInactiveTintColor: c.dim,
-        tabBarIconStyle: { display: 'none' }, tabBarLabelStyle: { fontSize: 15, fontWeight: '600' },
-      }}>
-        <Tabs.Screen name="index" options={{ title: 'Receive' }} />
-        <Tabs.Screen name="broadcast" options={{ title: 'Broadcast' }} />
-        <Tabs.Screen name="library" options={{ title: 'Library' }} />
-        <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
-        <Tabs.Screen name="item/[id]" options={{ href: null, title: 'Item' }} />
-        <Tabs.Screen name="run/[id]" options={{ href: null, title: 'Program', tabBarStyle: { display: 'none' } }} />
-        <Tabs.Screen name="share" options={{ href: null, title: 'Shared file' }} />
-        <Tabs.Screen name="diagnostics" options={{ href: null, title: 'Diagnostics' }} />
-      </Tabs>
-      </BusyProvider>
-    </AppProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="message" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="record" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="choose" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="broadcast" options={{ presentation: 'fullScreenModal' }} />
+      </Stack>
+      {sharingEnabled && <IncomingShare />}
+    </>
   );
 }

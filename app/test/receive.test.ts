@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Arrival, Header, StreamReceiver } from '../src/lib/engine.ts';
+import { complete, Reception } from '../src/lib/receive.ts';
+
+// A stand-in for the native engine, which Node cannot load. A "code" is "<id> <unit>": unit 0 brings
+// the header of a broadcast of three segments, or the whole of one called "short".
+function standIn() {
+  let forgotten = 0;
+  const rx: StreamReceiver = {
+    push(raw) {
+      const [id, n] = raw.split(' '), unit = Number(n);
+      if (!n) return null;
+      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : 3, width: 0, height: 0, strip: 0,
+        wave: new Uint8Array(0), content: new Uint8Array(id === 'short' ? [9] : []) };
+      const base = { id, unit };
+      if (id === 'bad') return { ...base, status: 'failed', error: 'a key this build does not have' } satisfies Arrival;
+      return unit === 0 ? { ...base, status: 'opened', header } : { ...base, status: 'opened', data: new Uint8Array([unit]) };
+    },
+    forget: () => { forgotten++; },
+  };
+  return { rx, forgotten: () => forgotten };
+}
+
+const item = (r: Reception) => (assert.ok(r.shown.kind === 'content'), r.shown.item);
+
+test('segments are collected as they come, also before the header', () => {
+  const reception = new Reception(standIn().rx);
+  assert.equal(reception.scan('HTTPS://EXAMPLE.ORG'), null);
+  reception.scan('a 2');
+  assert.equal(reception.shown.kind, 'waiting', 'nothing to show until the header says what it is');
+  reception.scan('a 0');
+  assert.deepEqual([item(reception).got, item(reception).first, item(reception).latest], [1, 1, 1]);
+  reception.scan('a 3');
+  reception.scan('a 3');
+  assert.deepEqual([item(reception).got, item(reception).latest, complete(item(reception))], [2, 2, false]);
+  const before = item(reception);
+  reception.scan('a 1');
+  assert.notEqual(item(reception), before, 'a new object, so that the screen redraws');
+  assert.ok(complete(item(reception)));
+  assert.deepEqual(item(reception).parts.map(p => p![0]), [1, 2, 3]);
+});
+
+test('short content is there with the header; another broadcast replaces it', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('short 0');
+  assert.ok(complete(item(reception)) && item(reception).parts[0]![0] === 9);
+  reception.scan('a 0');
+  assert.equal(item(reception).id, 'a');
+  assert.equal(item(reception).got, 0);
+});
+
+test('what cannot be opened says why', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('bad 0');
+  assert.ok(reception.shown.kind === 'error' && /does not have/.test(reception.shown.message));
+});
+
+test('dismissed, a broadcast still in view is received again from the start', () => {
+  const { rx, forgotten } = standIn(), reception = new Reception(rx);
+  reception.scan('short 0', 0);
+  reception.dismiss();
+  assert.equal(forgotten(), 1);
+  assert.equal(reception.shown.kind, 'waiting');
+  reception.scan('short 0', 100);
+  assert.equal(item(reception).id, 'short');
+});

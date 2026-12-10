@@ -7,95 +7,123 @@ This page explains them. The key words MUST, MUST NOT, SHOULD and MAY are used a
 
 The protocol identifier is `STG` followed by the first six hexadecimal digits, in upper case, of
 SHA-256 over the canonical JSON (RFC 8785) of `parameters`. Any change to the parameters gives a new
-identifier, and a receiver ignores frames that carry another one instead of misreading them. The
-current identifier is `STG0D97A4`.
+identifier, and a receiver ignores codes that carry another one instead of misreading them. The
+current identifier is `STGB7424C`.
 
 ## Overview
 
-A sender holds a *container*, a byte string of at most 4 MiB. It splits the container into n
-blocks of equal length b (the last one zero-padded) and emits an unbounded sequence of *symbols*.
-Each symbol is the exclusive-or of a pseudo-random subset of the blocks, chosen by a 32-bit seed.
-Each symbol is written as one *frame* in the QR alphanumeric character set and shown as one QR code.
-A receiver that collects any n linearly independent symbols, in any order, reconstructs the
-container by Gaussian elimination over GF(2). With uniformly drawn subsets this takes n + 2
-symbols on average, whichever frames were lost.
+A broadcast is a *transfer*: content cut into *units* that are each usable as soon as they are
+complete, so that a picture can be drawn and a song played while the rest is still coming. Unit 0 is
+the *header*, which says what the content is. Units 1 and up are *segments*: a strip of a picture, a
+second of sound, a part of a text of about a code. Content short enough to fit in the header has no
+segments.
+
+Every unit is sealed or checksummed (below), cut into blocks, and sent as *symbols*. Each symbol is the
+exclusive-or of a subset of the unit's blocks, chosen by a 32-bit seed. A *code* carries the symbols
+seed, seed + 1, … of one unit, written in Base45 and shown as one QR code. A receiver that collects
+any k linearly independent symbols of a unit, in any order, reconstructs it by Gaussian elimination
+over GF(2). With uniformly drawn subsets this takes k + 2 symbols on average, whichever codes were
+lost.
 
 ```
- container ──► n blocks ──► symbol(seed) = XOR of blocks selected by mask(seed)
-                                 │
-                                 ▼
- frame = protocol / stream-id / n / len / seed / base45(symbol) ──► QR code ──► display
+ content ──► header + segments ──► unit = seal(bytes) ──► k blocks ──► symbols(seed, seed+1, …)
+                                                                             │
+ code = protocol / transfer / unit / len / seed / base45(symbols) ◄──────────┘ ──► QR code
 ```
 
-The channel has no return path. Throughput is the product of the bytes per code, the codes per
-displayed image and the images per second, less the codes the receiver fails to decode. QR error
-correction duplicates the erasure code, so senders SHOULD use level L for data frames.
+The channel has no return path. Throughput is the product of the bytes per code, the codes per second,
+less the codes the receiver fails to decode. QR error correction duplicates the erasure code, so
+senders SHOULD use level L.
 
-## Frames
+## Codes
 
-A receiver MUST reject a frame that does not match the grammar, whose protocol field differs from
-its own identifier, whose numeric fields break the constraints, or whose symbol does not decode to
-exactly b bytes. These checks MUST precede any allocation proportional to n or len.
+A receiver MUST ignore a code that does not match the grammar, whose protocol field differs from its
+own identifier, whose numbers break the limits, or whose symbols do not decode to a whole number of
+symbols of b bytes. These checks MUST precede any allocation that depends on the code.
 
-Frames of one stream are interchangeable. A sender SHOULD begin at a random seed, so that two
-senders showing the same container at once contribute distinct symbols. A receiver MUST ignore a
-frame whose n or len disagrees with earlier frames of the same stream.
+The *transfer* is 8 random bytes the sender chooses for each broadcast. Codes of one transfer are
+interchangeable. A receiver MUST ignore a code whose unit length differs from earlier codes of that
+unit.
 
-## Decoding
+## Symbols
 
-The receiver keeps, per stream, a matrix in row-echelon form in which row j, when present, has its
-lowest set coefficient at column j. An arriving symbol is reduced against the existing rows. If a
-non-zero coefficient remains at a column without a row, the reduced symbol becomes that row;
-otherwise it is linearly dependent and discarded. When all n rows are present, back-substitution
-gives the blocks. The receiver MUST then check that the first eight bytes of SHA-256 over the
-container equal the stream identifier.
+A unit of len bytes is cut into k = ceil(len / 100) blocks of b = ceil(len / k) bytes, the last one
+zero-padded. Symbol *s* is the exclusive-or of the blocks its mask selects:
 
-The cost is O(n²·b/32) word operations per stream, spread over the reception.
+- For s < k, the block s alone. A receiver that sees each of these has the unit without any elimination.
+- For s ≥ k, the mask comes from the generator named in the spec, seeded with s. A mask that selects
+  nothing selects block s mod k instead.
 
-## Containers
+A sender shows as many symbols in a code as its density allows, up to 2830 bytes of them: what the largest QR code
+holds after the start of the code, and the most a receiver accepts. Because
+every symbol stands alone, the density can change at any time without losing what has arrived.
 
-The first byte of a container is its tag.
+The receiver keeps, per unit, a matrix in row-echelon form in which row j, when present, has its lowest
+set coefficient at column j. An arriving symbol is reduced against the existing rows. If a non-zero
+coefficient remains at a column without a row, the reduced symbol becomes that row; otherwise it is
+linearly dependent and discarded. When all k rows are present, back-substitution gives the blocks.
 
-**Code (tag 1).** A program (`html`) or data (`json`), compressed and signed with Ed25519. The
-signature covers the domain prefix `steganoscope code\0` and everything after the signature. It is made
-either by a *root key*, which the receiver holds, or by a *publisher key*, in which case the
-container embeds the publisher's certificate. The signature MUST verify before the body is
-decompressed. A receiver MUST NOT run a container whose version is lower than the highest it has
-accepted for the same id, and SHOULD ask the user before running an id or signer it has not seen
-before. HTML programs MUST run in a sandbox without network access or access to the receiver's
-storage. Since the certificate travels inside the container, any receiver can relay a program to
-others, who can verify it in the same way.
+## Units
 
-**Certificate (tag 4).** A root key certifies a publisher's key under a name, for ids that begin
-with a namespace (such as `org.relief.`), between two times. A receiver MUST refuse code under a
-certificate whose validity does not include the receiver's clock, whose serial is revoked, or whose
-namespace does not prefix the id. Receivers may have wrong clocks, so validity periods should be
-long, with revocation as the means of withdrawal.
+The first byte of a unit is its tag. Both kinds are tied to their transfer and position by
+*tie* = tag, transfer, position (four bytes, big-endian), so a unit cannot be passed off as another, or
+moved to another transfer.
 
-**Revocation list (tag 5).** A root key lists the serials of revoked certificates under an
-increasing number. A receiver keeps the list with the highest number it has received. Lists travel
-like any other container, and releases of the app include the latest one.
+**Plain (tag 0).** The bytes, with a checksum: the first 8 bytes of SHA-256 over tie and the bytes. It
+catches damage, not forgery.
 
-**File (tags 2 and 3).** Arbitrary data with a media type and a name, compressed when that makes it
-smaller. Files carry no signature and MUST NOT be run or rendered as active content, whatever their
-media type. A receiver MAY preview image, audio and video types.
+**Sealed (tag 1).** The bytes encrypted with XChaCha20-Poly1305 under a 32-byte key that sender and
+receiver hold in advance, with tie as associated data. Nothing on the wire says which key: a receiver
+tries each it has, the current one first, so that a key that leaked can be retired in an update. The
+nonce is derived from the bytes and tie, so sealing the same bytes in the same place always gives the
+same unit.
 
-**Sealed (tag 6).** Any container encrypted with XChaCha20-Poly1305 under a 32-byte key that sender
-and receiver hold in advance. The container names the key only by an 8-byte key id. The nonce is
-derived from the content, so sealing the same container under the same key always gives the same
-bytes, and therefore the same stream: two senders relaying one sealed item still add up, and a
-receiver can combine frames from both. The cost is that an observer can tell whether two sealed
-containers are equal. A receiver that holds no matching key keeps the container *locked*: it can
-still relay it, and opens it once it obtains the key. At most two layers are allowed.
+The app seals everything it sends with an *app key* built into it, so that the codes mean nothing to
+other QR readers. This is not confidentiality: the key can be extracted from the app. The header is
+sealed too, so the type and name of the content stay inside the seal. Sealing does not hide the size
+or the timing of a transfer.
 
-The app uses two layers. Everything it sends is sealed with an *app key* built into the app, so
-that frames mean nothing to other QR readers. This is not confidentiality: anyone can extract the
-app key from the app. For confidentiality, the sender first seals the container with a *group key*
-that the receivers already hold, made at random or derived from a passphrase with scrypt. The
-passphrase must be strong, since a recording of the stream allows offline guessing. Sealing hides
-content and names but not the size or the timing of a transfer, and there is no forward secrecy.
+## Header
 
-## Countdown
+The header is one line of text and then, for short content, the content. It gives the media type, a
+name, the number of segments and four numbers whose meaning depends on the type:
 
-A sender MAY precede the data frames with a countdown of QR codes of a link that opens the
-receiving app (`HTTPS://STEGANOSCOPE.APP/SCAN`). The link is not a frame, and receivers ignore it.
+| Content | width | height | strip | wave |
+|---|---|---|---|---|
+| Picture | its width | its height | height of the strip in each segment | – |
+| Sound | length in milliseconds | length of each segment in milliseconds | – | loudness from start to end |
+
+A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
+seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
+is not compressed, because pictures and sound already are.
+
+## Sending
+
+These are what the app does; none of it is needed for a receiver to work.
+
+- A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
+  code, that code is the whole transfer and is held still.
+- Segments go out in groups of about a hundred codes' worth, one code of each in turn, group after group,
+  and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
+  pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
+  spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
+  each unit are evenly spaced over the whole round. Every unit gets enough of them to come round within about
+  three quarters of a group however long the round is, which a short unit would not otherwise do. A receiver
+  that misses a code of a unit then waits seconds for the next, not a round. A spare code carries no more
+  symbols than open its unit with a little to spare (8 beyond k), so that a unit shorter than a code is not
+  sent in codes much fuller than it needs.
+- Sound is sent in groups of about eight codes, so that its pieces finish one after the other and playing
+  can start early, with a spare of 80 in 100, since a piece that comes late stalls playback. Its round is
+  short, so the spare goes to the group after, a quarter in the unit's own turn.
+- The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
+  it is getting.
+- Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.
+
+## Receiving
+
+- A receiver follows one transfer at a time, and another only once the current one has not been seen for
+  about a second and a half.
+- It hands each segment on once, as it opens, and keeps none: what to do with it, whether to draw, play
+  or save it, is up to the app. Units still being received are held up to a fixed amount; past it, new
+  ones wait for a later pass.
+- Joining late, it gets the segment being sent first and the beginning on the next pass.
