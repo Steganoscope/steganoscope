@@ -42,6 +42,7 @@ export const icons = {
   scan: { ios: 'qrcode.viewfinder', android: 'qr_code_scanner' },
   chevron: { ios: 'chevron.right', android: 'chevron_right' },
   warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+  clock: { ios: 'clock', android: 'schedule' },
   waveform: { ios: 'waveform', android: 'graphic_eq' },
   text: { ios: 'text.alignleft', android: 'notes' },
   bolt: { ios: 'bolt.fill', android: 'bolt' },

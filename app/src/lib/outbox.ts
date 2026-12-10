@@ -8,7 +8,7 @@ import { offer } from './levels.ts';
 import { ScanLog } from './scanlog.ts';
 import { SendLog } from './sendlog.ts';
 import { isStill, prepare, preparePhoto } from './prepare.ts';
-import { checkSendable, isPhoto } from './shared.ts';
+import { checkSendable } from './shared.ts';
 
 let next: Parcel | null = null;
 // A photo seen in several sizes, waiting for one to be chosen (app/choose.tsx), with a picture of it and a
@@ -35,11 +35,11 @@ const made = (p: Parcel) => SendLog.note('ready', sizeOf(p), p.segments.length, 
 // stopped half way, is dropped when it finishes, without a word.
 let latest = 0;
 
-// A source file larger than this is not read at all.
+// A source file larger than this is not read at all: it has to fit in memory, with the copies made of it on the way.
 const SOURCE = 100 * 1024 * 1024;
 
-const checkSize = (name: string, size: number, most = engine.maxLen) => {
-  if (size > most) throw new Error(`${name} is ${kb(size)}; up to ${kb(most)} can be broadcast.`);
+const checkSize = (name: string, size: number) => {
+  if (size > SOURCE) throw new Error(`${name} is ${kb(size)}; up to ${kb(SOURCE)} can be read.`);
 };
 
 const sizeOf = (p: Parcel) => p.segments.reduce((n, s) => n + s.length, 0);
@@ -56,8 +56,7 @@ export async function send(content: Content) {
       kind = 'look';
       const look = await preparePhoto(content);
       if (mine !== latest) return;
-      const { keep, start } = offer(look.sizes, engine.maxLen);
-      if (keep.length === 0) checkSize(content.name, look.sizes[0]);
+      const { keep, start } = offer(look.sizes);
       if (keep.length < 2) {
         const ready = await look.make(keep[0] ?? 0);
         if (mine !== latest) return;
@@ -128,8 +127,8 @@ export const cannot = (e: unknown) => Alert.alert('Cannot broadcast this', (e as
 export async function sendFile(uri: string, name: string, mime: string, temporary = false) {
   const file = new File(uri);
   try {
-    // Before reading it. Photos and sound are made smaller first.
-    checkSize(name, file.size ?? 0, isPhoto(mime) || mime.startsWith('audio/') ? SOURCE : engine.maxLen);
+    // Before reading it.
+    checkSize(name, file.size ?? 0);
     await send({ name, mime, bytes: await file.bytes() });
   } finally {
     if (temporary && file.uri.startsWith(Paths.cache.uri) && file.exists) file.delete();

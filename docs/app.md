@@ -29,7 +29,9 @@ arrived.
 
 Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
 Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
-from another app. Only pictures, audio and text can be broadcast, up to 4 MB. Photos are saved anew,
+from another app. Only pictures, audio and text can be broadcast. A broadcast that would take over two minutes at the
+current sliders is marked with a warning and about how long it takes; nothing stops it, and faster or
+denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
 Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
 loses some quality. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their

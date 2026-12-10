@@ -117,7 +117,7 @@ These are what the app does; none of it is needed for a receiver to work.
   short, so the spare goes to the group after, a quarter in the unit's own turn.
 - The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
   it is getting.
-- Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.
+- Segments are at most 64 KiB, and a transfer at most 65,535 of them. Nothing else bounds the whole: how long it takes is up to the sender.
 
 ## Receiving
 

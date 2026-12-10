@@ -45,8 +45,6 @@ export interface TransferSender extends HybridObject<Native> {
 }
 
 export interface Transfer extends HybridObject<Native> {
-  // The largest broadcast, in bytes of content.
-  readonly maxLen: number
   createReceiver(): TransferReceiver
   // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
   createSender(name: string, mime: string, width: number, height: number, strip: number, wave: ArrayBuffer, segments: ArrayBuffer[], repair: number): TransferSender

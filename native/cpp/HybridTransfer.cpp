@@ -23,9 +23,7 @@ std::shared_ptr<HybridTransferSenderSpec> HybridTransfer::createSender(const std
                                                                        double height, double strip, const std::shared_ptr<ArrayBuffer>& wave,
                                                                        const std::vector<std::shared_ptr<ArrayBuffer>>& segments,
                                                                        double repair) {
-  size_t total = 0;
-  for (const auto& s : segments) total += s->size();
-  if (segments.empty() || total > ::steganoscope::MAX_LEN) throw std::invalid_argument("too large to send");
+  if (segments.empty()) throw std::invalid_argument("nothing to send");
   std::vector<::steganoscope::Bytes> parts;
   for (const auto& s : segments) parts.push_back(copy(s));
 

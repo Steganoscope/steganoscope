@@ -1,5 +1,5 @@
 // Checks the C++ core against the vector files (test/vectors/, and the vectors of spec/steganoscope.yaml
-// as test/native.test.mjs writes them) and against what it must refuse, and times a 4 MiB transfer.
+// as test/native.test.mjs writes them) and against what it must refuse, and times a transfer of several MiB.
 // primitives.txt and sealing.txt are fixed: they were produced by the JavaScript implementation this
 // core replaced, and hold what the transfer is built from: the masks, SHA-256 and XChaCha20-Poly1305
 // under HMAC-derived keys. The vectors of the units and the transfer come from this core itself: they
@@ -371,6 +371,25 @@ static void smallPieces() {
 }
 
 // The streaming transfer (stream.hpp).
+// What a sender refuses: a segment larger than a unit may be, and more segments than a transfer may have. The size of the
+// whole is not bounded, only these.
+static void senderBounds() {
+  auto refused = [](std::vector<Bytes> parts) {
+    try {
+      Sender tx(TransferId{9}, Header{"x", "application/octet-stream"}, parts, nullptr);
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+    return false;
+  };
+  // The limit is on the sealed unit, which is a little larger than the segment it holds.
+  CHECK(!refused({Bytes(MAX_UNIT - 64)}), "a segment that fits a unit is accepted");
+  CHECK(refused({Bytes(MAX_UNIT)}), "a segment that no longer fits a unit once sealed is refused");
+  CHECK(refused({Bytes(MAX_UNIT + 1)}), "a segment larger than a unit is refused");
+  CHECK(!refused(std::vector<Bytes>(MAX_SEGMENTS, Bytes(1))), "the most segments are accepted");
+  CHECK(refused(std::vector<Bytes>(MAX_SEGMENTS + 1, Bytes(1))), "more segments than allowed are refused");
+}
+
 static void streaming() {
   const Key key = keyOf(Bytes(32, 0x42)), other = keyOf(Bytes(32, 0x24));
   const TransferId id{1, 2, 3, 4, 5, 6, 7, 8};
@@ -552,14 +571,17 @@ int main(int argc, char **argv) {
   adverseUnits();
   adverseQr();
   densest();
+  senderBounds();
   streaming();
   smallPieces();
   sameGrid();
 
-  // 4 MiB of noise in segments as large as a unit may be, at the densest a code may be: send and receive.
+  // 6 MiB of noise, more than any app has been willing to send, in segments as large as a unit may be, at the densest a
+  // code may be: send and receive. Only a segment's size and the number of segments are bounded, not the whole.
+  constexpr size_t BIG = 6u << 20, PART = 65000;
   std::mt19937 gen(7);
   std::vector<Bytes> parts;
-  for (size_t i = 0; i < MAX_LEN / 65000 + 1; i++) parts.push_back(Bytes(i < MAX_LEN / 65000 ? 65000 : MAX_LEN % 65000));
+  for (size_t i = 0; i < BIG / PART + 1; i++) parts.push_back(Bytes(i < BIG / PART ? PART : BIG % PART));
   for (auto &p : parts)
     for (auto &x : p) x = uint8_t(gen());
   const auto t0 = std::chrono::steady_clock::now();
@@ -572,8 +594,8 @@ int main(int argc, char **argv) {
     if (a.status == Arrived::Opened && !a.header) same = same && a.data == parts[a.unit - 1], opened++;
   }
   const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  CHECK(same && rx.complete() && opened == parts.size(), "4 MiB round trip");
-  std::printf("%d vectors and transfers; 4 MiB in %zu segments: %u codes, send and receive %.2f s\n", checked, parts.size(), codes, secs);
+  CHECK(same && rx.complete() && opened == parts.size(), "6 MiB round trip");
+  std::printf("%d vectors and transfers; %zu MiB in %zu segments: %u codes, send and receive %.2f s\n", checked, size_t(BIG >> 20), parts.size(), codes, secs);
   if (failures) std::fprintf(stderr, "%d failures\n", failures);
   return failures ? 1 : 0;
 }
