@@ -29,6 +29,8 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
     if (!id) return;
     let queued: number | null = null, at = 0, waitingSince = 0, played = 0, missingSince = 0; // `played`: pieces queued since the start
     const arrivals = new Arrivals();
+    // A piece the player cannot play is left out and noted, never thrown: an error here would close the app.
+    const put = (piece: Uint8Array, at: number) => { try { audio.play(piece, at); } catch { ScanLog.note('unplayable', at); } };
     const tick = () => {
       const raw = latest.current;
       if (raw?.id !== id) return;
@@ -36,7 +38,7 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
       if (seeking.current !== null) {
         const to = seeking.current;
         seeking.current = null;
-        if (now.parts[to]) { audio.stop(); audio.play(now.parts[to]!, to); queued = to; played = 1; at = to * now.header.height; setState({ id, at, waiting: false }); }
+        if (now.parts[to]) { audio.stop(); put(now.parts[to]!, to); queued = to; played = 1; at = to * now.header.height; setState({ id, at, waiting: false }); }
       }
       if (held.current) return;
       arrivals.note(now.parts, Date.now());
@@ -52,7 +54,7 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
         // Going on from a piece that is playing is always fine; starting, or starting again after running dry, waits for a lead.
         const dry = playing.tag < 0;
         if (next !== null && (!dry || enough(now.parts, next, Math.max(0, now.parts.length - played), arrivals.rate(Date.now()), now.header.height))) {
-          audio.play(now.parts[next]!, next);
+          put(now.parts[next]!, next);
           queued = next;
           played++;
           playing = audio.status();
