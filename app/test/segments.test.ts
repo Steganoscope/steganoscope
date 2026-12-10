@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chunks, isMovingWebp, join, soundPieces, stripHeight, textPieces, TEXT_PIECE, TEXT_WHOLE } from '../src/lib/segments.ts';
+import { chunks, firstLines, isMovingWebp, join, soundPieces, stripHeight, textPieces, TEXT_PIECE, TEXT_WHOLE } from '../src/lib/segments.ts';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
@@ -92,4 +92,15 @@ test('strips and moving pictures', () => {
   assert.ok(!isMovingWebp(webp));
   webp[20] = 2;
   assert.ok(isMovingWebp(webp));
+});
+
+test('the first lines of a text, for the header: whole lines up to a size, or a word or a character if a line is longer', () => {
+  const size = (t: string) => new TextEncoder().encode(t).length;
+  assert.equal(firstLines('Title\nfirst line\nsecond line\n', 20), 'Title\nfirst line\n');
+  assert.equal(firstLines('short', 100), 'short');
+  assert.equal(firstLines('one two three four', 9), 'one two');
+  assert.equal(firstLines('abcdefghij', 4), 'abcd');
+  const long = 'é'.repeat(500);
+  assert.ok(size(firstLines(long, 101)) <= 101 && size(firstLines(long, 101)) >= 100, 'cut between characters');
+  assert.equal(firstLines('', 10), '');
 });

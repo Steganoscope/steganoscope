@@ -11,7 +11,7 @@ import audio from '../../modules/steganoscope-audio';
 import { busiest } from './detail.ts';
 import type { Content, Parcel } from './engine.ts';
 import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
-import { chunks, isMovingWebp, soundPieces, textPieces } from './segments.ts';
+import { chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
 
 const LONG_SIDE = 1600, QUALITY = 0.7, SMALL = 6000, BARS = 48, SMALL_RUNG_QUALITY = 0.6, PREVIEW_QUALITY = 0.4;
@@ -139,9 +139,18 @@ const sound = (content: Content) => scratch(async file => {
   return { name: renamed(content.name, '.aac'), mime: 'audio/aac', width: ms, height: pieceMs, levels: '', wave: Uint8Array.from(wave), preview: none, segments: pieces, order: [] };
 });
 
+// A text that fits the header goes whole in it. A longer one goes in pieces, and the header says how long it is all in
+// all (`text:` and the bytes, for the gaps of a receiver that has not all of it) and carries its first lines.
+const PREVIEW_TEXT = 800;
+function text(c: Content): Parcel {
+  const whole = new TextDecoder().decode(c.bytes), pieces = textPieces(whole);
+  if (pieces.length < 2 || c.bytes.length <= TEXT_WHOLE) return plain(c, pieces);
+  return { ...plain(c, pieces), levels: `text:${c.bytes.length}`, preview: new TextEncoder().encode(firstLines(whole, PREVIEW_TEXT)) };
+}
+
 export async function prepare(content: Content): Promise<Parcel> {
   const { mime, bytes } = content;
-  if (mime.startsWith('text/')) return plain(content, textPieces(new TextDecoder().decode(bytes)));
+  if (mime.startsWith('text/')) return text(content);
   if (mime.startsWith('audio/')) return sound(content);
   if (isStill(mime, bytes)) return (await preparePhoto(content, [1], false)).make(0);
   return plain(content, chunks(bytes));

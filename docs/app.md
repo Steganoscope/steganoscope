@@ -10,7 +10,9 @@ left to right as it plays. Missed codes do not matter, and you can start at any 
 a picture joined at any point is blurry at first and sharpens from there, and sound joined halfway is filled in from there and its beginning comes round
 afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
 then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
-each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
+each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
+begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
+and give way to the text when it does. A few marks
 are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
 blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's
 square is set in the largest type that fits; a longer one is a tall sheet seen through the square: the window

@@ -46,6 +46,22 @@ export function textPieces(text: string): Uint8Array[] {
   return pieces;
 }
 
+// The first lines of a text, for the header: as many whole lines as come to at most `bytes`; if the first line is longer,
+// as many words, or else as many characters.
+export function firstLines(text: string, bytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= bytes) return text;
+  let used = 0, at = 0, line = 0, space = 0;
+  while (at < text.length) {
+    const cp = text.codePointAt(at)!, size = bytesOf(cp);
+    if (used + size > bytes) break;
+    used += size; at += cp > 0xffff ? 2 : 1;
+    if (cp === 10) line = at; else if (cp === 32 || cp === 9) space = at;
+  }
+  const end = line || space || at;
+  return text.slice(0, end).replace(/[ \t]+$/, '');
+}
+
 const RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 const PIECE_SECONDS = 1;
 

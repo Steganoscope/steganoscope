@@ -108,6 +108,12 @@ receiver MUST refuse levels that do not add up to the number of segments, that d
 have more than 8 rungs, 4096 tiles in a rung or a side beyond 16384. The largest rung is `width` by `height`. The
 preview in the header is a small picture of the whole, which is all there is to see until tiles arrive.
 
+**Text in pieces.** A text too long for the header is cut into pieces of about a code each, at the end of a line where it
+can be, and `levels` is `text:` and the number of bytes of the whole. The header's content is its first lines, up to
+about 800 bytes, so that a receiver that joins at any point can show how the text begins; a piece that has not
+arrived stands as a gap of about the size its share of those bytes would be. The pieces themselves are the segments, in
+order, and the whole text is their bytes put together.
+
 A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
 seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
 is not compressed, because pictures and sound already are.
@@ -118,8 +124,8 @@ These are what the app does; none of it is needed for a receiver to work.
 
 - A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
   code, that code is the whole transfer and is held still. A header with levels is never the whole transfer.
-- Segments go out in groups of about a hundred codes' worth (about twenty-four for a picture with rungs, whose tiles
-  are drawn as they land and so should land one after another), one code of each in turn, group after group,
+- Segments go out in groups of about a hundred codes' worth (about twenty-four for content with levels, whose tiles or
+  pieces are drawn as they land and so should land one after another), one code of each in turn, group after group,
   and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
   pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
   spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
