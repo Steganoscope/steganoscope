@@ -39,7 +39,7 @@ reports when sound starts, how long and how often it waits after that, and when 
 Build it as
 the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,
 `schedule`, `audio`, `pieces` (piece lengths), `preroll` (pieces in hand before sound starts), `burst`,
-`middle` (sound by code size and speed), `continuity` (sound played by the receiver's rule) or `speed` and a number of trials (200 by default).
+`middle` (sound by code size and speed), `continuity` (sound played by the receiver's rule), `tune` (which spare gives sound the least waiting at each speed and size of code) or `speed` and a number of trials (200 by default).
 
 ## Keys
 

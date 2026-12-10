@@ -57,6 +57,8 @@ class Sender {
   std::string next(uint32_t density);
   // Whether the spare codes are spread evenly over the whole loop, or slipped into the next group (what sound does).
   void spread(bool on) { spread_ = on; planned_ = 0; }
+  // Changes the spare, in per cent, from the next code on; it may change while a transfer is being sent.
+  void setRepair(uint32_t repair) { repair_ = repair; planned_ = 0; }
 
  private:
   struct Unit {

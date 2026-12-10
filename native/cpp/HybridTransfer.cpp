@@ -79,4 +79,6 @@ std::shared_ptr<ArrayBuffer> HybridTransferSender::code(double density) {
   return ArrayBuffer::copy(::steganoscope::qrPixels(tx_.next(bytes), version));
 }
 
+void HybridTransferSender::setRepair(double repair) { tx_.setRepair(whole(repair, 0, 1000, "repair")); }
+
 }  // namespace margelo::nitro::steganoscopenative

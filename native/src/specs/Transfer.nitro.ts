@@ -42,6 +42,8 @@ export interface TransferSender extends HybridObject<Native> {
   // The next QR code to show: one byte per module including the quiet zone, 0 for dark and 255 for
   // light, row by row; the code is a square.
   code(density: number): ArrayBuffer
+  // Changes the spare sent, in per cent of each unit, from the next code on.
+  setRepair(repair: number): void
 }
 
 export interface Transfer extends HybridObject<Native> {

@@ -28,7 +28,8 @@ export type StreamReceiver = { push(raw: string): Arrival | null; forget(): void
 
 // code() is the next QR code to show, as src/components/QrCode.tsx draws it, holding about `density`
 // bytes. still() says whether that one code is all there is.
-export type Sender = { still(density: number): boolean; code(density: number): Uint8Array };
+// setRepair() changes the spare sent, in per cent, from the next code on.
+export type Sender = { still(density: number): boolean; code(density: number): Uint8Array; setRepair(repair: number): void };
 
 const transfer = loadTransfer();
 
@@ -65,6 +66,6 @@ export const engine = {
   // `repair` is the spare sent, in per cent.
   sender(p: Parcel, repair: number): Sender {
     const s = need().createSender(p.name, p.mime, p.width, p.height, p.strip, buffer(p.wave), p.segments.map(buffer), repair);
-    return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)) };
+    return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)), setRepair: r => s.setRepair(r) };
   },
 };

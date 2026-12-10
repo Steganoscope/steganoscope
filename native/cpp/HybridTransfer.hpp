@@ -33,6 +33,7 @@ class HybridTransferSender : public HybridTransferSenderSpec {
   explicit HybridTransferSender(::steganoscope::Sender tx) : HybridObject(TAG), tx_(std::move(tx)) {}
   bool still(double density) override;
   std::shared_ptr<ArrayBuffer> code(double density) override;
+  void setRepair(double repair) override;
 
  private:
   ::steganoscope::Sender tx_;

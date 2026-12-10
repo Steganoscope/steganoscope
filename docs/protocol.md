@@ -113,7 +113,9 @@ These are what the app does; none of it is needed for a receiver to work.
   symbols than open its unit with a little to spare (8 beyond k), so that a unit shorter than a code is not
   sent in codes much fuller than it needs.
 - Sound is sent in groups of about eight codes, so that its pieces finish one after the other and playing
-  can start early, with a spare of 80 in 100, since a piece that comes late stalls playback. Its round is
+  can start early, with a larger spare than other content (up to 80 in 100, since a piece that comes late stalls
+  playback), but no larger than the channel has room for beyond the sound itself: the spare is changed while sending, as
+  the speed and the size of a code are, down to 25 in 100 when the channel barely carries the sound. Its round is
   short, so the spare goes to the group after, a quarter in the unit's own turn.
 - The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
   it is getting.

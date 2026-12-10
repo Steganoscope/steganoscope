@@ -371,6 +371,38 @@ static void smallPieces() {
 }
 
 // The streaming transfer (stream.hpp).
+// The spare can be changed while a transfer is sent, as the sliders that set the speed and the size of a code move.
+static void retune() {
+  std::mt19937 gen(5);
+  std::vector<Bytes> parts;
+  for (int i = 0; i < 12; i++) {
+    Bytes b(4300);
+    for (auto &x : b) x = uint8_t(gen());
+    parts.push_back(b);
+  }
+  const Header header{"voice.aac", "audio/aac"};
+  Sender a(TransferId{3}, header, parts, nullptr, 25), b(TransferId{3}, header, parts, nullptr, 80);
+  b.setRepair(25);
+  bool same = true;
+  for (int i = 0; i < 300; i++) same = same && a.next(840) == b.next(840);
+  CHECK(same, "a spare set after the start is the same as one set at the start");
+  // On a clean channel a smaller spare has the whole sound in sooner, and a change on the way still gives a stream that completes.
+  const auto codesToComplete = [&](uint32_t from, uint32_t to, int when) {
+    Sender tx(TransferId{4}, header, parts, nullptr, from);
+    StreamReceiver rx({});
+    int n = 0;
+    while (!rx.complete() && n < 5000) {
+      if (n == when) tx.setRepair(to);
+      rx.push(tx.next(840), n * 125.0);
+      n++;
+    }
+    return rx.complete() ? n : -1;
+  };
+  const int high = codesToComplete(80, 80, -1), low = codesToComplete(25, 25, -1);
+  CHECK(high > 0 && low > 0 && low < high, "less spare completes sooner on a clean channel");
+  CHECK(codesToComplete(80, 25, 40) > 0 && codesToComplete(25, 80, 40) > 0, "a change on the way still completes");
+}
+
 static void streaming() {
   const Key key = keyOf(Bytes(32, 0x42)), other = keyOf(Bytes(32, 0x24));
   const TransferId id{1, 2, 3, 4, 5, 6, 7, 8};
@@ -552,6 +584,7 @@ int main(int argc, char **argv) {
   adverseUnits();
   adverseQr();
   densest();
+  retune();
   streaming();
   smallPieces();
   sameGrid();

@@ -2,7 +2,7 @@
 // of the sender. It sends and receives real codes (Sender, StreamReceiver); only the camera is modelled.
 // Output is CSV: one row per setting and loss, with the completion time of many trials in seconds
 // (mean, median, 90th and 99th percentile) and the mean wait for the last unit to arrive.
-// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|continuity|speed> [trials]
+// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|continuity|tune|speed> [trials]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -285,7 +285,7 @@ void continuity(const Content &c, const Setting &s, const std::string &model, do
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "spare";
   const uint32_t trials = argc > 2 ? uint32_t(std::atoi(argv[2])) : 200;
-  if (mode == "continuity") std::printf("content,setting,model,loss,start_mean_s,start_p90_s,wait_mean_s,wait_p90_s,waits_mean,first_round_s\n");
+  if (mode == "continuity" || mode == "tune") std::printf("content,setting,model,loss,start_mean_s,start_p90_s,wait_mean_s,wait_p90_s,waits_mean,first_round_s\n");
   else std::printf("content,setting,model,loss,mean_s,median_s,p90_s,p99_s,last_unit_wait_s,stall_mean_s,stall_p90_s,silence_mean_s,skipped_mean,silence_p90_s\n");
   const Content photo = picture("photo250k_tail", 15, 17500, 800), even = picture("photo250k_even", 15, 16800, 16800);
   if (mode == "spare") {
@@ -390,6 +390,16 @@ int main(int argc, char **argv) {
         for (double p : {0.0, 0.15, 0.3}) continuity(low, setting, "independent", p, independent(p), trials);
         continuity(low, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
       }
+  } else if (mode == "tune") {
+    // For each speed and code size, which spare gives sound the least start plus waiting, when the camera takes in about
+    // 12 distinct codes a second (so a faster speed loses a share of its codes). Sound of twenty-two seconds at 4.3 KB a second.
+    const Content voice = sound("voice22s", 22, 1, 4300);
+    for (uint32_t density : {560u, 840u, 1260u, 1890u, 2830u})
+      for (double rate : {4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0})
+        for (uint32_t repair : {0u, 10u, 25u, 40u, 60u, 80u, 100u}) {
+          const double p = std::max(0.02, 1 - 12 / rate);
+          continuity(voice, {"d" + std::to_string(density) + "r" + std::to_string(int(rate)) + "s" + std::to_string(repair), repair, density, rate}, "capture12", p, independent(p), trials);
+        }
   } else if (mode == "speed") {
     // What the camera takes in: about 12 distinct codes a second, so faster than that only repeats codes.
     for (double rate : {4.0, 6.0, 8.0, 10.0, 12.0, 15.0}) {

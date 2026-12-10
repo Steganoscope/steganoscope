@@ -17,13 +17,15 @@ import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
 import { SPEEDS, START_SPEED, offered, startBlock } from '../lib/notches.ts';
+import { soundSpare } from '../lib/spare.ts';
 import { Pacing } from '../lib/pacing.ts';
 import { SendLog } from '../lib/sendlog.ts';
 
 // Spare sent, in per cent: about a fifth of the codes are missed by a real camera at the faster speeds. A quarter
 // of it goes in a unit's own turn and the rest among the codes of the group after (native/core/stream.hpp).
-// Sound gets more, since a piece that comes late stalls it.
-const REPAIR = 40, REPAIR_SOUND = 80;
+// Sound gets more, since a piece that comes late stalls it, but no more than the channel has room for beyond the sound
+// itself: it follows the sliders (lib/spare.ts).
+const REPAIR = 40;
 
 const stop = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -34,10 +36,12 @@ export default function Broadcast() {
   const [speed, setSpeed] = useState(SPEEDS.indexOf(START_SPEED));
   const total = useMemo(() => content?.segments.reduce((n, s) => n + s.length, 0) ?? 0, [content]);
   const [block, setBlock] = useState(() => startBlock(total));
+  // Sound is heard as it arrives: `width` is its length in milliseconds.
+  const sound = !!content?.mime.startsWith('audio/'), bytesPerSecond = content && content.width > 0 ? total / (content.width / 1000) : 0;
   const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
     if (!content) return { error: 'Nothing to broadcast.' };
     try {
-      return { sender: engine.sender(content, content.mime.startsWith('audio/') ? REPAIR_SOUND : REPAIR) };
+      return { sender: engine.sender(content, sound ? soundSpare(SPEEDS[speed], block, bytesPerSecond) : REPAIR) };
     } catch (e) {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
@@ -61,6 +65,7 @@ export default function Broadcast() {
   // For the send log: what opened, the settings in use, and when it stopped.
   useEffect(() => { if (content) SendLog.note('start', total, content.segments.length, content.mime); return () => SendLog.note('stop'); }, []);
   useEffect(() => { SendLog.note('settings', SPEEDS[speed], block); }, [speed, block]);
+  useEffect(() => { if (sound) sender?.setRepair(soundSpare(SPEEDS[speed], block, bytesPerSecond)); }, [speed, block, sender]);
 
   // A code at a time, each drawn once. One that is all there is stays as it is. The next code is made right after
   // one is shown, so that when its turn comes it only has to be swapped in.
