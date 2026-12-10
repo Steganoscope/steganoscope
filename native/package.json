@@ -12,7 +12,7 @@
   },
   "peerDependencies": {
     "react-native": "*",
-    "react-native-nitro-modules": "*"
+    "react-native-nitro-modules": "^0.37.2"
   },
   "devDependencies": {
     "nitrogen": "^0.37.2"
