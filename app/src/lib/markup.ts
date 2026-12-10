@@ -3,7 +3,8 @@
 // The text is cut into spans, each with the look it is drawn in. No React Native imports, so it is tested in Node
 // (test/markup.test.ts).
 
-export type Span = { text: string; bold: boolean; italic: boolean; accent: boolean; scale: number };
+// `gap`, when there is one, says the span stands for that many bytes of text that has not arrived.
+export type Span = { text: string; bold: boolean; italic: boolean; accent: boolean; scale: number; gap?: number };
 
 export const GAP = 0.4;      // the height of the blank line between paragraphs, against a line of text
 export const HEADING = 1.25; // the size of a heading, against the text

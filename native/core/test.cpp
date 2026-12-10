@@ -151,16 +151,17 @@ static void runFile(const char *path) {
       const auto derived = hmacSha256(key.data(), 32, reinterpret_cast<const uint8_t *>("steganoscope enc"), 16);
       CHECK(Bytes(derived.begin(), derived.end()) == enc, "aead: the key derived");
       aead(enc, nonce, ad, plain, sealed, "aead");
-    } else if (kind == "header") {  // packed, name, mime, segments, width, height, strip, wave, content
+    } else if (kind == "header") {  // packed, name, mime, segments, width, height, levels ("-" for none), wave, content
       checked++;
       Header h;
       const Bytes packed = field(ls);
       h.name = text(ls), h.mime = text(ls);
-      ls >> h.segments >> h.width >> h.height >> h.strip;
+      ls >> h.segments >> h.width >> h.height >> h.levels;
+      if (h.levels == "-") h.levels.clear();
       h.wave = field(ls), h.content = field(ls);
       CHECK(packHeader(h) == packed, "header " + h.name + ": packing");
       const Header o = openHeader(packed);
-      CHECK(o.name == h.name && o.mime == h.mime && o.segments == h.segments && o.width == h.width && o.height == h.height && o.strip == h.strip &&
+      CHECK(o.name == h.name && o.mime == h.mime && o.segments == h.segments && o.width == h.width && o.height == h.height && o.levels == h.levels &&
                 o.wave == h.wave && o.content == h.content,
             "header " + h.name + ": opening");
     } else if (kind == "unit") {  // key or -, transfer, position, plain, sealed
@@ -185,7 +186,8 @@ static void runFile(const char *path) {
       std::copy_n(t.begin(), 8, current.id.begin());
       ls >> current.density >> current.sent;
       current.header.name = text(ls), current.header.mime = text(ls);
-      ls >> current.header.width >> current.header.height >> current.header.strip;
+      ls >> current.header.width >> current.header.height >> current.header.levels;
+      if (current.header.levels == "-") current.header.levels.clear();
       current.header.wave = field(ls);
     } else if (kind == "segment") {
       current.segments.push_back(unhex(rest));
@@ -208,7 +210,7 @@ static void adverseUnits() {
   const Key key = keyOf(noise(32, 11)), other = keyOf(noise(32, 12));
   const TransferId id{1, 2, 3, 4, 5, 6, 7, 8};
   const std::string name = "plan.txt", words = "meet at the stadium at 6";
-  const Bytes header = packHeader(Header{name, "text/plain", 0, 0, 0, 0, Bytes(words.begin(), words.end())});
+  const Bytes header = packHeader(Header{name, "text/plain", 0, 0, 0, Bytes(words.begin(), words.end())});
   const Bytes sealed = sealUnit(&key, id, 0, header);
   CHECK(std::search(sealed.begin(), sealed.end(), name.begin(), name.end()) == sealed.end(), "sealed: the name does not show");
   CHECK(std::search(sealed.begin(), sealed.end(), words.begin(), words.end()) == sealed.end(), "sealed: the content does not show");
@@ -236,6 +238,23 @@ static void adverseUnits() {
   for (const std::string &rest : std::vector<std::string>{" 0 0 0 0 -", "x 0 0 0 0 -", "1 0 0 -", "12345678 0 0 0 0 -", "0 0 0 0 A", "0 0 0 0 0G", "0 0 0 0 " + std::string(130, 'A'), "0 0 0 0 -x"}) {
     const std::string line = "text/plain n " + rest + "\n";
     CHECK(!error([&] { openHeader(Bytes(line.begin(), line.end())); }).empty(), "header: accepted " + rest);
+  }
+  // What `levels` may hold: letters, digits, colons, commas and dots, at most 200 of them; "-" says there are none.
+  for (const std::string &levels : std::vector<std::string>{"a/b", "a#b", std::string(201, '1'), "a\"b", "1;2"}) {
+    const std::string line = "image/webp n 3 0 0 " + levels + " -\n";
+    CHECK(error([&] { openHeader(Bytes(line.begin(), line.end())); }) == "malformed container", "header: accepted the levels " + levels.substr(0, 20));
+    Header h{"n", "image/webp", 3};
+    h.levels = levels;
+    CHECK(!error([&] { packHeader(h); }).empty(), "header: packed the levels " + levels.substr(0, 20));
+  }
+  {
+    Header h{"p.webp", "image/webp", 3, 640, 480, Bytes{1, 2, 3}};
+    h.levels = "320x240x160,640x480x240.5:a";
+    const Header o = openHeader(packHeader(h));
+    CHECK(o.levels == h.levels && o.segments == 3 && o.content == h.content, "header: levels come through");
+    h.levels = std::string(200, '1');
+    CHECK(openHeader(packHeader(h)).levels == h.levels, "header: 200 characters of levels are allowed");
+    CHECK(openHeader(packHeader(Header{"p.webp", "image/webp", 3})).levels.empty(), "header: no levels is none");
   }
   const std::string odd = "xx  0 0 0 0 -\n";
   const Header o = openHeader(Bytes(odd.begin(), odd.end()));
@@ -316,7 +335,8 @@ static void sameGrid() {
   for (uint32_t i = 0; i < 6; i++) segments.push_back(noise(i == 5 ? 3100 : 52000 - 1700 * i, 40 + i));
   for (uint32_t density : {250u, 400u, 550u, 700u, 1500u, 2500u, MAX_B}) {
     // A header with a long name and a waveform: the longest one the app makes.
-    Header h{std::string(60, 'n') + ".webp", "image/webp", 0, 1600, 1200, 400};
+    Header h{std::string(60, 'n') + ".webp", "image/webp", 0, 1600, 1200};
+    h.levels = std::string(100, '7');
     h.wave = Bytes(64, 0x55);
     Sender tx(id, h, segments, &key);
     StreamReceiver rx({key});
@@ -451,9 +471,9 @@ static void streaming() {
 
   std::vector<Bytes> segments;
   for (uint32_t i = 0; i < 12; i++) segments.push_back(noise(i == 11 ? 1000 : 8192, 10 + i));
-  const Header picture{"photo.webp", "image/webp", 0, 1600, 1200, 100};
+  const Header picture{"photo.webp", "image/webp", 0, 1600, 1200};
   const auto intact = [&](const Got &got) {
-    bool ok = got.header.segments == 12 && got.header.width == 1600 && got.header.height == 1200 && got.header.strip == 100 && got.segments.size() == 12;
+    bool ok = got.header.segments == 12 && got.header.width == 1600 && got.header.height == 1200 && got.header.levels.empty() && got.segments.size() == 12;
     for (uint32_t i = 0; ok && i < 12; i++) ok = got.segments.at(i + 1) == segments[i];
     return ok;
   };
@@ -494,7 +514,7 @@ static void streaming() {
   {  // Sound arrives piece by piece, in order, so that it can be played while it comes.
     std::vector<Bytes> pieces;
     for (uint32_t i = 0; i < 12; i++) pieces.push_back(noise(8000, 40 + i));
-    Sender tx(id, Header{"a.aac", "audio/aac", 0, 24000, 2000, 0, {}, {0, 128, 255}}, pieces, &key, 80);
+    Sender tx(id, Header{"a.aac", "audio/aac", 0, 24000, 2000, {}, {0, 128, 255}}, pieces, &key, 80);
     StreamReceiver rx({key});
     std::map<uint32_t, int> opened;
     int codes = 0;
@@ -549,11 +569,131 @@ static void streaming() {
     CHECK(rx.push(two.next(700), 100 + SWITCH_AFTER_MS).status != Arrived::Ignored, "stream: another once it is gone");
     rx.forget();
     CHECK(rx.push(one.next(700), 2000).status != Arrived::Ignored, "stream: after forgetting, any transfer is followed at once");
-    Sender still(id, Header{"a.aac", "audio/aac", 0, 900, 900, 0, {}, {0, 128, 255}}, {noise(20, 6)}, &key);
+    Sender still(id, Header{"a.aac", "audio/aac", 0, 900, 900, {}, {0, 128, 255}}, {noise(20, 6)}, &key);
     StreamReceiver heard({key});
     const Arrived first = heard.push(still.next(700), 0), again = heard.push(still.next(700), 66);
     CHECK(first.header && first.header->wave == (Bytes{0, 128, 255}) && first.header->width == 900, "header: carries the loudness");
     CHECK(again.status == Arrived::Seen && again.id == "0102030405060708", "stream: a code seen again says so");
+  }
+  {  // A ladder: the header carries a small picture, and the segments come in the order the sender is given.
+    std::vector<Bytes> tiles;
+    for (uint32_t i = 0; i < 12; i++) tiles.push_back(noise(8192, 70 + i));
+    Header ladder{"photo.webp", "image/webp", 0, 1600, 1200};
+    ladder.levels = "320x240x160,1600x1200x272";
+    ladder.content = noise(600, 99);  // the preview
+    {  // Even a lone small segment is a segment, not the content: the content is the preview.
+      Sender one(id, ladder, {noise(300, 98)}, &key);
+      StreamReceiver rx({key});
+      const Got got = run(one, rx, 700, none);
+      CHECK(got.header.segments == 1 && got.header.content == ladder.content && got.header.levels == ladder.levels && got.segments.count(1),
+            "ladder: the preview comes in the header, and a lone segment stays one");
+    }
+    {  // The header is kept to what one code holds.
+      Header big = ladder;
+      big.content = noise(3000, 97);
+      CHECK(!error([&] { Sender s(id, big, tiles, &key); }).empty(), "ladder: a preview too large for one code is refused");
+      big.content = noise(2000, 96);
+      CHECK(error([&] { Sender s(id, big, tiles, &key); }).empty(), "ladder: a preview of 2000 bytes is not");
+    }
+    {  // An order that leaves a segment out, names one that is not there, or is absurdly long, is refused.
+      std::vector<uint32_t> all(12), longer;
+      for (uint32_t i = 0; i < 12; i++) all[i] = i;
+      longer = all;
+      longer.resize(12 * 8 + 1, 0);
+      std::vector<uint32_t> missing(all.begin(), all.end() - 1), outside = all;
+      outside.push_back(12);
+      for (const auto *bad : {&missing, &outside, &longer})
+        CHECK(!error([&] { Sender s(id, picture, tiles, &key, REPAIR, *bad); }).empty(), "order: refused, " + std::to_string(bad->size()) + " entries");
+      longer.resize(12 * 8);
+      CHECK(error([&] { Sender s(id, picture, tiles, &key, REPAIR, longer); }).empty(), "order: eight times the segments is allowed");
+    }
+    {  // A header with a preview is longer than a thin code: it takes a few codes, none bigger than the others, and still comes round
+       // as often, so that a receiver that joins anywhere has it soon.
+      Header big = ladder;
+      big.content = noise(1000, 95);
+      for (uint32_t density : {250u, 840u, 2830u}) {
+        Sender tx(id, big, tiles, &key);
+        const uint32_t per = std::max(1u, density / 100), burst = std::max(1u, (12 + 2 + per - 1) / per);
+        const int version = qrVersionFor(density);
+        std::vector<std::string> codes;
+        size_t side = 0, headers = 0;
+        bool same = true;
+        for (int n = 0; n < 1800; n++) {
+          codes.push_back(tx.next(density));
+          const size_t got = qrPixels(codes.back(), version).size();
+          side = side ? side : got, same = same && got == side;
+          headers += codes.back().compare(9 + 1 + 16 + 1, 2, "0/") == 0;
+        }
+        CHECK(same, "ladder: the codes of the header are in the grid of the others at density " + std::to_string(density));
+        CHECK(headers * 25 >= codes.size() && headers * 12 <= codes.size(), "ladder: about one code in twenty is the header at density " + std::to_string(density) + ", not " + std::to_string(headers) + " in " + std::to_string(codes.size()));
+        int worst = 0;
+        for (size_t from = 0; from < 400; from += 3) {
+          StreamReceiver rx({key});
+          size_t n = from;
+          while (n < codes.size() && !rx.header()) { rx.push(codes[n], double(n) * 66.0); n++; }
+          worst = std::max(worst, int(n - from));
+          if (!rx.header()) { worst = 1 << 20; break; }
+        }
+        CHECK(worst <= int(2 * (HEADER_EVERY + 1) * burst), "ladder: joining anywhere opens the header within " + std::to_string(2 * (HEADER_EVERY + 1) * burst) + " codes at density " + std::to_string(density) + ", worst " + std::to_string(worst));
+      }
+    }
+    {  // The tiles of a ladder land one after another, not all together at the end of a group: in each ten seconds (eighty
+       // codes) of the first minute, several tiles open.
+      std::vector<Bytes> segs;
+      for (int i = 0; i < 4; i++) segs.push_back(noise(2500, 400 + i));
+      for (int i = 0; i < 20; i++) segs.push_back(noise(2000, 410 + i));
+      for (int i = 0; i < 30; i++) segs.push_back(noise(5000, 440 + i));
+      Header h{"p.webp", "image/webp", 0, 1600, 1200};
+      h.levels = "320x240x160,800x600x160,1600x1200x272";
+      h.content = noise(900, 5);
+      Sender tx(id, h, segs, nullptr);
+      StreamReceiver rx({});
+      std::map<uint32_t, int> at;
+      for (int n = 0; n < 2000 && !rx.complete(); n++) {
+        const Arrived a = rx.push(tx.next(840), n * 125.0);
+        if (a.status == Arrived::Opened && !a.header && !at.count(a.unit)) at[a.unit] = n;
+      }
+      std::vector<int> per(6, 0);
+      for (const auto &kv : at)
+        if (kv.second / 80 < 6) per[size_t(kv.second / 80)]++;
+      for (size_t w = 0; w < per.size(); w++)
+        CHECK(per[w] >= 3, "ladder: tiles keep landing, " + std::to_string(per[w]) + " in seconds " + std::to_string(10 * w) + " to " + std::to_string(10 * w + 9));
+    }
+    const auto unitOf = [](const std::string &code) {
+      const size_t from = code.find('/', code.find('/') + 1) + 1;
+      return uint32_t(std::stoul(code.substr(from, code.find('/', from) - from)));
+    };
+    {  // The order is followed: what is sent first is what the order starts with.
+      std::vector<uint32_t> reverse(12);
+      for (uint32_t i = 0; i < 12; i++) reverse[i] = 11 - i;
+      Sender tx(id, picture, tiles, &key, REPAIR, reverse);
+      StreamReceiver rx({key});
+      uint32_t first = 0;
+      for (int i = 0; i < 300 && !first; i++) {
+        const Arrived a = rx.push(tx.next(700), i * 66.0);
+        if (a.status == Arrived::Opened && !a.header) first = a.unit;
+      }
+      CHECK(first >= 5, "order: the segments named first come first (first to open: " + std::to_string(first) + ")");
+      std::map<uint32_t, Bytes> got;
+      for (int i = 0; i < 3000 && !rx.complete(); i++) {
+        const Arrived a = rx.push(tx.next(700), (300 + i) * 66.0);
+        if (a.status == Arrived::Opened && !a.header) got[a.unit] = a.data;
+      }
+      CHECK(rx.complete(), "order: and all of them arrive in the end");
+    }
+    {  // A segment named twice is sent twice in a loop: it comes round sooner, and the spare of a transfer is not shared out again.
+      std::vector<uint32_t> order;
+      for (uint32_t i = 0; i < 12; i++) order.push_back(i);
+      for (uint32_t i = 0; i < 3; i++) order.push_back(i);
+      Sender tx(id, picture, tiles, &key, REPAIR, order);
+      std::map<uint32_t, int> codes;
+      for (int n = 0; n < 3000; n++) codes[unitOf(tx.next(700))]++;
+      const double twice = (codes[1] + codes[2] + codes[3]) / 3.0, once = (codes[4] + codes[5] + codes[6] + codes[7] + codes[8] + codes[9] + codes[10] + codes[11] + codes[12]) / 9.0;
+      CHECK(twice >= 1.5 * once && twice <= 2.2 * once, "order: a segment named twice gets about twice the codes (" + std::to_string(twice) + " against " + std::to_string(once) + ")");
+      StreamReceiver rx({key});
+      Sender again(id, picture, tiles, &key, REPAIR, order);
+      CHECK(run(again, rx, 700, [](int n) { return n % 5 == 2; }).segments.size() == 12, "order: a transfer with repeats arrives despite loss");
+    }
   }
   {  // However it is cut, every unit comes round often: a receiver that misses a code of a unit waits for its next
      // one, which must not be a whole loop away. No unit goes without a code for longer than a group takes.

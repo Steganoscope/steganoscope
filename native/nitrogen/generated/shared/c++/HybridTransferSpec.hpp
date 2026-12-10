@@ -57,7 +57,7 @@ namespace margelo::nitro::steganoscopenative {
     public:
       // Methods
       virtual std::shared_ptr<HybridTransferReceiverSpec> createReceiver() = 0;
-      virtual std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height, double strip, const std::shared_ptr<ArrayBuffer>& wave, const std::vector<std::shared_ptr<ArrayBuffer>>& segments, double repair) = 0;
+      virtual std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height, const std::string& levels, const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview, const std::vector<std::shared_ptr<ArrayBuffer>>& segments, const std::vector<double>& order, double repair) = 0;
 
     protected:
       // Hybrid Setup

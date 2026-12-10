@@ -5,14 +5,16 @@ The app opens on the camera, ready to receive. It makes no network connections.
 ## Receive
 
 Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
-picture prints over it from the top down, a message types itself within a second of arriving, and sound takes the code over from
+picture appears at once as a blurry whole over it and sharpens as pieces arrive, a message types itself within a second of arriving, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
-a picture or sound joined halfway is filled in from there, and its beginning comes round
+a picture joined at any point is blurry at first and sharpens from there, and sound joined halfway is filled in from there and its beginning comes round
 afterwards. Sound plays in order and never skips: when the next piece has not arrived it waits, and goes on once
 enough has built up to keep ahead of the pieces still to come at the rate they have been arriving, so
 it does not run dry again at once. One that joins in the middle plays on to the end, and the beginning
 arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
-each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
+each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
+begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
+and give way to the text when it does. A few marks
 are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
 blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's
 square is set in the largest type that fits; a longer one is a tall sheet seen through the square: the window
@@ -22,7 +24,8 @@ window stays where you put it until you double-tap the text, which sets it follo
 everything is there it rests at the top.
 When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
 
-**Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
+**Save**, beside Broadcast, is greyed out while the ring around it fills. A picture can be saved as soon as it
+shows, as sharp as it is by then, and the ring goes on filling until it is whole; sound and text wait until everything is there. It
 opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
 a soft shadow, on a clear background), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
 arrived.

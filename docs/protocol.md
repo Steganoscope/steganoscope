@@ -8,13 +8,13 @@ This page explains them. The key words MUST, MUST NOT, SHOULD and MAY are used a
 The protocol identifier is `STG` followed by the first six hexadecimal digits, in upper case, of
 SHA-256 over the canonical JSON (RFC 8785) of `parameters`. Any change to the parameters gives a new
 identifier, and a receiver ignores codes that carry another one instead of misreading them. The
-current identifier is `STGB7424C`.
+current identifier is `STG800C8F`.
 
 ## Overview
 
 A broadcast is a *transfer*: content cut into *units* that are each usable as soon as they are
 complete, so that a picture can be drawn and a song played while the rest is still coming. Unit 0 is
-the *header*, which says what the content is. Units 1 and up are *segments*: a strip of a picture, a
+the *header*, which says what the content is. Units 1 and up are *segments*: a tile of a picture, a
 second of sound, a part of a text of about a code. Content short enough to fit in the header has no
 segments.
 
@@ -85,13 +85,34 @@ or the timing of a transfer.
 
 ## Header
 
-The header is one line of text and then, for short content, the content. It gives the media type, a
-name, the number of segments and four numbers whose meaning depends on the type:
+The header is one line of text and then the content, if it is short, or a preview. It gives the media type, a
+name, the number of segments, two sizes, the *levels* and the loudness:
 
-| Content | width | height | strip | wave |
+| Content | width | height | levels | wave |
 |---|---|---|---|---|
-| Picture | its width | its height | height of the strip in each segment | – |
+| Picture | its width | its height | the rungs, below | – |
 | Sound | length in milliseconds | length of each segment in milliseconds | – | loudness from start to end |
+
+`levels` is `-` for content that has none. Otherwise it is at most 200 characters of letters, digits, colons,
+commas and dots, and what is in it depends on the type; the core checks the characters and nothing more. With
+levels, the header must stay within 2400 bytes, so that it is a small number of codes, and its content is a
+preview, not the content.
+
+**Pictures.** A picture is sent as *rungs*: the same picture at several sizes, each complete and standing alone,
+so that a receiver that has any of them can draw the picture, and one that has a larger rung draws that over the
+smaller. `levels` lists the rungs from the smallest to the largest, as `WxHxT` separated by commas: the size of the
+rung and the side of its tiles, a multiple of 16. A rung is cut into tiles of that side, fewer at the right and
+bottom edges, and each tile is an image of its own. The segments are the tiles of the first rung, going along a row
+and then down, then those of the next rung and so on, so a rung's first segment is the number of tiles before it; a
+receiver MUST refuse levels that do not add up to the number of segments, that do not grow from rung to rung, or that
+have more than 8 rungs, 4096 tiles in a rung or a side beyond 16384. The largest rung is `width` by `height`. The
+preview in the header is a small picture of the whole, which is all there is to see until tiles arrive.
+
+**Text in pieces.** A text too long for the header is cut into pieces of about a code each, at the end of a line where it
+can be, and `levels` is `text:` and the number of bytes of the whole. The header's content is its first lines, up to
+about 800 bytes, so that a receiver that joins at any point can show how the text begins; a piece that has not
+arrived stands as a gap of about the size its share of those bytes would be. The pieces themselves are the segments, in
+order, and the whole text is their bytes put together.
 
 A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
 seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
@@ -102,8 +123,9 @@ is not compressed, because pictures and sound already are.
 These are what the app does; none of it is needed for a receiver to work.
 
 - A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
-  code, that code is the whole transfer and is held still.
-- Segments go out in groups of about a hundred codes' worth, one code of each in turn, group after group,
+  code, that code is the whole transfer and is held still. A header with levels is never the whole transfer.
+- Segments go out in groups of about a hundred codes' worth (about twenty-four for content with levels, whose tiles or
+  pieces are drawn as they land and so should land one after another), one code of each in turn, group after group,
   and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
   pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
   spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
@@ -118,7 +140,14 @@ These are what the app does; none of it is needed for a receiver to work.
   the speed and the size of a code are, down to 25 in 100 when the channel barely carries the sound. Its round is
   short, so the spare goes to the group after, a quarter in the unit's own turn.
 - The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
-  it is getting.
+  it is getting. A header too long for one code of the density, which one with a preview is, goes out a few codes in
+  a row, each with the symbols the density allows and different from the last, and a few times as seldom, so that
+  it takes the same share of the codes and none of them is bigger than the others.
+- The sender may name the order of a loop: which segment comes when, a segment named more than once being sent
+  that often. For a picture it names the tiles of each rung in a spread order, so that any stretch of the loop
+  covers the picture evenly and a receiver that joins at any point sharpens it at once, and it names the tiles of
+  the smaller rungs several times, as long as that adds no more than a quarter to the loop. Every segment is named at
+  least once and at most eight times for each segment there is.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.
 
 ## Receiving

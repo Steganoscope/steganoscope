@@ -14,8 +14,10 @@ class HybridTransfer : public HybridTransferSpec {
   double getMaxLen() override { return ::steganoscope::MAX_LEN; }
   std::shared_ptr<HybridTransferReceiverSpec> createReceiver() override;
   std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height,
-                                                         double strip, const std::shared_ptr<ArrayBuffer>& wave,
-                                                         const std::vector<std::shared_ptr<ArrayBuffer>>& segments, double repair) override;
+                                                         const std::string& levels,
+                                                         const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview,
+                                                         const std::vector<std::shared_ptr<ArrayBuffer>>& segments, const std::vector<double>& order,
+                                                         double repair) override;
 };
 
 class HybridTransferReceiver : public HybridTransferReceiverSpec {

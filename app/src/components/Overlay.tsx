@@ -2,18 +2,19 @@
 // A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
 // sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
 // plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
-import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, Rect, RoundedRect, Skia, TextAlign, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { picture } from '../lib/pictures.ts';
+import { picture, type Part } from '../lib/pictures.ts';
 import { MuteButton, PauseButton } from './Controls.tsx';
 import { glide } from '../lib/glide.ts';
 import { between, homography, locate, type Quad } from '../lib/quad.ts';
 import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
 import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
-import { markup, shown, type Span } from '../lib/markup.ts';
+import { shown, type Span } from '../lib/markup.ts';
+import { sheetSpans, spoken } from '../lib/sheet.ts';
 import { LAG, TICK, typedStep } from '../lib/typing.ts';
 import { join } from '../lib/segments.ts';
 
@@ -138,7 +139,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       </Canvas>
       {/* What a screen reader says of it. */}
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
-        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : `Message: ${arrived(item)}`} style={{ width: 1, height: 1 }} />
+        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
       {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
       {mime.startsWith('audio/') && under && (
@@ -164,36 +165,49 @@ const styles = StyleSheet.create({
 
 // ---- Pictures ---------------------------------------------------------------------------------
 
+const FADE = 330; // a tile that lands fades in over this many milliseconds
+
+// Redraws, a few dozen times a second, while the newest piece of a picture is still fading in.
+function useFading(parts: Part[]) {
+  const [, tick] = useState(0);
+  const last = parts.reduce((m, p) => Math.max(m, p.born ?? 0), 0);
+  useEffect(() => {
+    const left = last + FADE - Date.now();
+    if (left <= 0) return;
+    const timer = setInterval(() => tick(x => x + 1), 33), stop = setTimeout(() => clearInterval(timer), left + 40);
+    return () => { clearInterval(timer); clearTimeout(stop); };
+  }, [last]);
+}
+
 function Pictured({ item }: { item: Item }) {
   const { width, height, parts } = picture(item), moving = useMoving(item);
+  useFading(parts);
   if (!parts.length) return null;
   const scale = Math.min(SIDE / width, SIDE / height), w = width * scale;
-  const left = (SIDE - w) / 2, top = (SIDE - height * scale) / 2;
-  const { strip } = item.header;
-  if (strip === 0)
+  const left = (SIDE - w) / 2, top = (SIDE - height * scale) / 2, now = Date.now();
+  if (!item.header.levels)
     return (
       <>
         <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
         <Image image={moving ?? parts[0].image} x={left} y={top} width={w} height={height * scale} fit="fill" />
       </>
     );
-  const rows = parts.map(p => ({ ...p, from: top + p.y * scale, to: top + (p.y + p.height) * scale }));
+  // The preview first, which covers the picture from the start, then the tiles of each rung over it, each fading in
+  // as it lands. A tile reaches half a pixel past its own so that no seam shows between two.
   return (
     <>
-      {/* The code gives way a row at a time, with the bands above and below a wide picture. */}
-      {rows.map(p => {
-        const from = p.y === 0 ? -EDGE : p.from, to = p.y + p.height >= height ? SIDE + EDGE : p.to;
-        return <Rect key={p.y} x={-EDGE} y={from} width={FULL} height={to - from + 1} color={BACK} />;
-      })}
-      {rows.map(p => <Image key={p.y} image={p.image} x={left} y={p.from} width={w} height={p.to - p.from + 1} fit="fill" />)}
-      {!complete(item) && <Rect x={-EDGE} y={top + Math.min(height, (item.latest + 1) * strip) * scale - 4} width={FULL} height={8} color={MARK} />}
+      <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+      {parts.map((p, i) => (
+        <Image key={`${p.layer}-${i}`} image={p.image} x={left + p.x * scale} y={top + p.y * scale} width={p.width * scale + 0.5} height={p.height * scale + 0.5} fit="fill"
+          opacity={p.layer === 'preview' || p.born === undefined ? 1 : Math.min(1, (now - p.born) / FADE)} />
+      ))}
     </>
   );
 }
 
 // The current frame of a picture that moves (a GIF or a WebP), once it is all here; otherwise null.
 function useMoving(item: Item): SkImage | null {
-  const done = complete(item) && item.header.strip === 0;
+  const done = complete(item) && !item.header.levels;
   const animation = useMemo(() => {
     if (!done) return null;
     const bytes = item.parts.length === 1 ? item.parts[0]! : join(item.parts as Uint8Array[]);
@@ -217,22 +231,26 @@ function useMoving(item: Item): SkImage | null {
 
 // ---- Text -------------------------------------------------------------------------------------
 
-// What has arrived from the beginning on, without gaps.
-function arrived(item: Item) {
-  const gap = item.parts.findIndex(p => !p);
-  return new TextDecoder().decode(join((gap < 0 ? item.parts : item.parts.slice(0, gap)) as Uint8Array[]));
-}
-
 const FONT = Platform.select({ ios: ['Helvetica Neue'], default: ['sans-serif'] });
 const SIZES = [150, 128, 110, 96, 84, 74, 66, 60]; // the largest that fits the code's square
 const SCROLL_SIZE = 66, MARGIN = 40;               // a longer text is set in this and scrolls
 const WIDTH = SIDE - 2 * MARGIN, SCROLL_WIDTH = BAR.strip - MARGIN - 20; // a scrolling text leaves the bar free
 const BODY = '#DCE6EC';
 
+const LINE = 1.35; // the height of a line, against the type
+// The height of the gap that stands for `bytes` of text, in `size` and `width`: as tall as the text would be, near enough.
+const gapHeight = (bytes: number, size: number, width: number) => Math.min(60, Math.max(1, Math.ceil(bytes / Math.max(8, width / (size * 0.5))))) * size * LINE;
+// The bars drawn in a gap, a quiet one for each line, of a few widths.
+const BAR_WIDTHS = [0.86, 0.7, 0.78, 0.6, 0.82];
+
 // The text laid out in `size`: bold, italic, headings and the small gap between paragraphs as the spans say.
 function lay(spans: Span[], size: number, width: number) {
   const builder = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Left });
-  for (const s of spans)
+  for (const s of spans) {
+    if (s.gap !== undefined) { // a piece that has not come: room for the bars that stand in its place
+      builder.addPlaceholder(width, gapHeight(s.gap, size, width), PlaceholderAlignment.Baseline, TextBaseline.Alphabetic, 0);
+      continue;
+    }
     builder
       .pushStyle({
         color: Skia.Color(s.accent ? MARK : s.bold ? INK : BODY), fontSize: size * s.scale, fontFamilies: FONT, heightMultiplier: 1.35,
@@ -240,6 +258,7 @@ function lay(spans: Span[], size: number, width: number) {
       })
       .addText(s.text)
       .pop();
+  }
   const paragraph = builder.build();
   paragraph.layout(width);
   return paragraph;
@@ -250,9 +269,9 @@ function lay(spans: Span[], size: number, width: number) {
 function fit(spans: Span[]) {
   for (const size of SIZES) {
     const paragraph = lay(spans, size, WIDTH);
-    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH };
+    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH, size };
   }
-  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH), scrolls: true, width: SCROLL_WIDTH };
+  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH), scrolls: true, width: SCROLL_WIDTH, size: SCROLL_SIZE };
 }
 
 // What the touch handling can ask of a long text: move it, put it at a place, let it glide on, stop it, set it following
@@ -278,10 +297,9 @@ function lineOf(paragraph: SkParagraph, upTo: number) {
 // (a double tap sets it going again), and when it is all here it rests at the top. What the sender cut into pieces
 // is laid out as it has arrived from the beginning on.
 function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | null> }) {
-  const text = useMemo(() => arrived(item), [item]);
-  const spans = useMemo(() => markup(text), [text]);
+  const spans = useMemo(() => sheetSpans(item), [item]);
   const plain = useMemo(() => shown(spans), [spans]);
-  const { paragraph, scrolls, width } = useMemo(() => fit(spans), [spans]);
+  const { paragraph, scrolls, width, size } = useMemo(() => fit(spans), [spans]);
   const height = paragraph.getHeight();
   const maxOffset = scrolls ? Math.max(0, height + 2 * MARGIN - FULL) : 0;
   const finished = complete(item);
@@ -358,6 +376,11 @@ function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | nu
       {back ? <Path path={back} color={BACK} /> : <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />}
       <Group clip={ink ?? Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
         <Paragraph paragraph={paragraph} x={MARGIN} y={y} width={width} />
+        {paragraph.getRectsForPlaceholders().flatMap(({ rect }, k) =>
+          Array.from({ length: Math.max(1, Math.round(rect.height / (size * LINE))) }, (_, row) => (
+            <RoundedRect key={`${k}-${row}`} x={MARGIN + rect.x} y={y + rect.y + row * size * LINE + size * 0.35} width={rect.width * BAR_WIDTHS[row % BAR_WIDTHS.length]}
+              height={size * 0.4} r={size * 0.2} color={INK} opacity={0.14} />
+          )))}
       </Group>
       {typing && run.blink && <Rect x={MARGIN + end + 6} y={y + line.baseline - line.ascent + 8} width={9} height={line.height - 16} color={MARK} />}
       {maxOffset > 0 && <ScrollBar offset={run.offset} max={maxOffset} held={run.grab} />}

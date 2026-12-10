@@ -60,16 +60,28 @@ TransferId transferOf(const std::string &hex) {
 
 // ---- Sender -----------------------------------------------------------------------------------
 
-Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair)
+Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair,
+               const std::vector<uint32_t> &order)
     : id_(hex(transfer.data(), transfer.size())), repair_(repair) {
   // Sound plays as it arrives, so its pieces come in short groups, which already bring each round soon; all else
   // spreads its spare over the whole loop, so that no unit is long without a code.
   if (header.mime.rfind("audio/", 0) == 0) group_ = SOUND_GROUP_CODES;
   else spread_ = true;
-  const bool within = segments.size() == 1 && segments[0].size() <= INLINE;
+  if (!header.levels.empty()) group_ = LADDER_GROUP_CODES;
+  const bool ladder = !header.levels.empty();
+  const bool within = !ladder && segments.size() == 1 && segments[0].size() <= INLINE;
   if (segments.size() > MAX_SEGMENTS) throw std::invalid_argument("too many segments");
+  if (!order.empty() && !within) {
+    std::vector<bool> named(segments.size(), false);
+    if (order.size() > size_t(MAX_REPEATS) * segments.size()) throw std::invalid_argument("order too long");
+    for (const uint32_t s : order) {
+      if (s >= segments.size()) throw std::invalid_argument("order names a segment that is not there");
+      named[s] = true;
+    }
+    if (std::find(named.begin(), named.end(), false) != named.end()) throw std::invalid_argument("order leaves a segment out");
+  }
   header.segments = within ? 0 : uint32_t(segments.size());
-  header.content = within ? segments[0] : Bytes();
+  if (!ladder) header.content = within ? segments[0] : Bytes();
   const auto add = [&](const Bytes &plain) {
     Bytes data = sealUnit(key, transfer, uint32_t(units_.size()), plain);
     if (data.size() > MAX_UNIT) throw std::invalid_argument("segment too large");
@@ -77,11 +89,22 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
     data.resize(size_t(k) * b, 0);
     units_.push_back({len, k, b, std::move(data)});
   };
-  add(packHeader(header));
+  const Bytes packed = packHeader(header);
+  if (ladder && packed.size() > MAX_PREVIEW_HEADER) throw std::invalid_argument("preview too large for the header");
+  add(packed);
   if (!within)
     for (const Bytes &s : segments) add(s);
-  first_ = cursor_ = units_.size() > 1 ? 1 : 0;
-  done_.assign(units_.size(), 0);
+  if (units_.size() == 1) {
+    slots_ = {0};
+  } else if (order.empty()) {
+    for (uint32_t u = 1; u < units_.size(); u++) slots_.push_back(u);
+  } else {
+    for (const uint32_t s : order) slots_.push_back(s + 1);
+  }
+  std::vector<bool> seen(units_.size(), false);
+  for (const uint32_t u : slots_) first_occ_.push_back(!seen[u]), seen[u] = true;
+  first_ = cursor_ = 0;
+  done_.assign(slots_.size(), 0);
 }
 
 bool Sender::still(uint32_t density) const { return units_.size() == 1 && uint64_t(units_[0].k) * units_[0].b <= std::max(density, units_[0].b); }
@@ -107,9 +130,9 @@ void Sender::plan(uint32_t density) {
   rev_.assign(n, 0);
   credit_.assign(n, 0);
   uint32_t ordinary = 0;
+  for (const uint32_t slot : slots_) ordinary += (units_[slot].k + std::max(1u, density / units_[slot].b) - 1) / std::max(1u, density / units_[slot].b);
   for (size_t i = 1; i < n; i++) {
-    const uint32_t most = std::max(1u, density / units_[i].b), extra = spare(units_[i], density);
-    ordinary += (units_[i].k + most - 1) / most;
+    const uint32_t extra = spare(units_[i], density);
     rev_[i] = (units_[i].k * repair_ + 100 * extra - 1) / (100 * extra);
   }
   const uint32_t every = std::max(1u, GROUP_CODES * 3 / 4);
@@ -141,12 +164,19 @@ std::string Sender::revisit(uint32_t density) {
 std::string Sender::next(uint32_t density) {
   density = std::min(density, MAX_B);
   if (still(density)) return code(0, 0, units_[0].k);
-  if (units_.size() > 1 && sinceHeader_ >= HEADER_EVERY) {  // the whole header, in one code
-    sinceHeader_ = 0;
-    // It is short, so the code is filled up with more symbols of the header, which a receiver has no use for:
-    // the point is that it is as dense as the codes around it, not a sparse one that stands out.
-    const Unit &h = units_[0];
-    return code(0, 0, std::max(h.k, std::min(density, MAX_B) / h.b));
+  const Unit &head = units_[0];
+  const uint32_t per = std::max(1u, density / head.b), burst = head.k <= per ? 1 : (head.k + 2 + per - 1) / per;
+  if (units_.size() > 1 && (headerLeft_ > 0 || sinceHeader_ >= HEADER_EVERY * burst)) {  // the header
+    if (headerLeft_ == 0) headerLeft_ = burst;
+    if (--headerLeft_ == 0) sinceHeader_ = 0;
+    // A short header is one code, filled up with more symbols of the header, which a receiver has no use for: the point is
+    // that it is as dense as the codes around it, not a sparse one that stands out. A longer one, with a preview in it, is
+    // sent a few codes in a row of the symbols the density allows, each different from the last, and as seldom as a short one
+    // in all, so that its codes are no bigger than the others and a receiver that joins anywhere has it within a round.
+    if (burst == 1) return code(0, 0, std::max(head.k, per));
+    const std::string out = code(0, headerSeed_, per);
+    headerSeed_ += per;
+    return out;
   }
   sinceHeader_++;
   const size_t n = units_.size();
@@ -180,8 +210,8 @@ std::string Sender::next(uint32_t density) {
   for (;;) {
     if (end_ <= first_) {  // a new group: units until they come to about GROUP_CODES codes
       uint32_t codes = 0;
-      for (end_ = first_; end_ < n && (codes < group_ || end_ == first_); end_++) {
-        const Unit &u = units_[end_];
+      for (end_ = first_; end_ < slots_.size() && (codes < group_ || end_ == first_); end_++) {
+        const Unit &u = units_[slots_[end_]];
         const uint32_t total = quota(u), most = std::max(1u, density / u.b);
         codes += (total + most - 1) / most;
       }
@@ -192,28 +222,28 @@ std::string Sender::next(uint32_t density) {
     }
     const uint32_t size = end_ - first_;
     for (uint32_t i = 0; i < size; i++) {
-      const uint32_t unit = first_ + (cursor_ - first_ + i) % size;
+      const uint32_t slot = first_ + (cursor_ - first_ + i) % size, unit = slots_[slot];
       const Unit &u = units_[unit];
       const uint32_t total = quota(u);
-      if (done_[unit] >= total) continue;
-      cursor_ = first_ + (unit - first_ + 1) % size;
+      if (done_[slot] >= total) continue;
+      cursor_ = first_ + (slot - first_ + 1) % size;
       const uint32_t most = std::max(1u, density / u.b);
       // Spread evenly, so that the codes of a unit are all of one size and none fuller than it needs to be.
       const uint32_t codes = (total + most - 1) / most, symbols = (total + codes - 1) / codes;
       // First the blocks themselves, then, on this pass and all later ones, symbols never sent before.
-      const bool plain = pass_ == 0 && done_[unit] < u.k;
-      const std::string out = code(unit, plain ? done_[unit] : fresh_, symbols);
+      const bool plain = pass_ == 0 && first_occ_[slot] && done_[slot] < u.k;
+      const std::string out = code(unit, plain ? done_[slot] : fresh_, symbols);
       if (!plain) fresh_ += symbols;
-      done_[unit] += symbols;
+      done_[slot] += symbols;
       return out;
     }
     // Every unit of the group has had its turn: the next group. What is still owed to this one comes with it.
     if (n > 1 && repair_ > own && !spread_)
-      for (uint32_t unit = first_; unit < end_; unit++) late_.push_back({unit, (units_[unit].k * (repair_ - own) + 99) / 100});
+      for (uint32_t slot = first_; slot < end_; slot++) late_.push_back({slots_[slot], (units_[slots_[slot]].k * (repair_ - own) + 99) / 100});
     first_ = end_;
     end_ = 0;
-    if (first_ >= n) {
-      first_ = n > 1 ? 1 : 0;
+    if (first_ >= slots_.size()) {
+      first_ = 0;
       pass_++;
     }
     cursor_ = first_;

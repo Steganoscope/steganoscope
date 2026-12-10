@@ -45,13 +45,13 @@ namespace margelo::nitro::steganoscopenative {
     double segments     SWIFT_PRIVATE;
     double width     SWIFT_PRIVATE;
     double height     SWIFT_PRIVATE;
-    double strip     SWIFT_PRIVATE;
+    std::string levels     SWIFT_PRIVATE;
     std::shared_ptr<ArrayBuffer> wave     SWIFT_PRIVATE;
     std::shared_ptr<ArrayBuffer> content     SWIFT_PRIVATE;
 
   public:
     ContentHeader() = default;
-    explicit ContentHeader(std::string name, std::string mime, double segments, double width, double height, double strip, std::shared_ptr<ArrayBuffer> wave, std::shared_ptr<ArrayBuffer> content): name(name), mime(mime), segments(segments), width(width), height(height), strip(strip), wave(wave), content(content) {}
+    explicit ContentHeader(std::string name, std::string mime, double segments, double width, double height, std::string levels, std::shared_ptr<ArrayBuffer> wave, std::shared_ptr<ArrayBuffer> content): name(name), mime(mime), segments(segments), width(width), height(height), levels(levels), wave(wave), content(content) {}
 
   public:
     friend bool operator==(const ContentHeader& lhs, const ContentHeader& rhs) = default;
@@ -72,7 +72,7 @@ namespace margelo::nitro {
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "segments"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height"))),
-        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strip"))),
+        JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "levels"))),
         JSIConverter<std::shared_ptr<ArrayBuffer>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "wave"))),
         JSIConverter<std::shared_ptr<ArrayBuffer>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "content")))
       );
@@ -84,7 +84,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "segments"), JSIConverter<double>::toJSI(runtime, arg.segments));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "width"), JSIConverter<double>::toJSI(runtime, arg.width));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "height"), JSIConverter<double>::toJSI(runtime, arg.height));
-      obj.setProperty(runtime, PropNameIDCache::get(runtime, "strip"), JSIConverter<double>::toJSI(runtime, arg.strip));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "levels"), JSIConverter<std::string>::toJSI(runtime, arg.levels));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "wave"), JSIConverter<std::shared_ptr<ArrayBuffer>>::toJSI(runtime, arg.wave));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "content"), JSIConverter<std::shared_ptr<ArrayBuffer>>::toJSI(runtime, arg.content));
       return obj;
@@ -102,7 +102,7 @@ namespace margelo::nitro {
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "segments")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height")))) return false;
-      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strip")))) return false;
+      if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "levels")))) return false;
       if (!JSIConverter<std::shared_ptr<ArrayBuffer>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "wave")))) return false;
       if (!JSIConverter<std::shared_ptr<ArrayBuffer>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "content")))) return false;
       return true;

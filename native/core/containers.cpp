@@ -108,6 +108,13 @@ uint32_t headerNumber(const std::string &s, size_t &p) {
   return v;
 }
 
+// What `levels` may hold, and then only up to MAX_LEVELS.
+bool isLevels(std::string_view s) {
+  return !s.empty() && s.size() <= MAX_LEVELS && std::all_of(s.begin(), s.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ':' || c == ',' || c == '.';
+  });
+}
+
 }  // namespace
 
 Bytes packHeader(const Header &h) {
@@ -117,10 +124,11 @@ Bytes packHeader(const Header &h) {
     while (end && (uint8_t(name[end]) >> 6) == 2) end--;  // not in the middle of a character
     name.resize(end);
   }
+  if (!h.levels.empty() && !isLevels(h.levels)) throw std::invalid_argument("levels out of range");
   const std::string wave = h.wave.empty() ? "-" : hex(h.wave.data(), std::min(h.wave.size(), MAX_WAVE));
   const std::string line = std::string(isType(h.mime) && h.mime.size() <= 80 ? h.mime : "application/octet-stream") + ' ' + percentEncode(name) + ' ' +
                            std::to_string(h.segments) + ' ' + std::to_string(h.width) + ' ' + std::to_string(h.height) + ' ' +
-                           std::to_string(h.strip) + ' ' + wave + '\n';
+                           (h.levels.empty() ? "-" : h.levels) + ' ' + wave + '\n';
   Bytes out(line.begin(), line.end());
   out.insert(out.end(), h.content.begin(), h.content.end());
   return out;
@@ -141,7 +149,14 @@ Header openHeader(const Bytes &unit) {
   h.segments = headerNumber(line, p);
   h.width = headerNumber(line, p);
   h.height = headerNumber(line, p);
-  h.strip = headerNumber(line, p);
+  const size_t end = line.find(' ', p);
+  if (end == std::string::npos) throw malformed();
+  const std::string levels = line.substr(p, end - p);
+  if (levels != "-") {
+    if (!isLevels(levels)) throw malformed();
+    h.levels = levels;
+  }
+  p = end + 1;
   const std::string wave = line.substr(p);
   if (wave != "-") {
     if (wave.empty() || wave.size() % 2 || wave.size() > 2 * MAX_WAVE || wave.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw malformed();

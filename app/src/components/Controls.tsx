@@ -1,5 +1,6 @@
 // The round buttons beside Broadcast while something is received: Save, greyed out while a ring
-// around it fills, and once it is all there, close. Sound has pause and mute too, drawn under it.
+// around it fills, lit as soon as there is something to save and, for a picture that sharpens, with the ring still
+// filling until it is whole, and close. Sound has pause and mute too, drawn under it.
 import { Canvas, Path } from '@shopify/react-native-skia';
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet } from 'react-native';
@@ -8,16 +9,16 @@ import { icons, useColors } from './ui.tsx';
 // A circle drawn clockwise from the top.
 const RING = 'M27 2 A25 25 0 1 1 26.99 2';
 
-export function SaveButton({ progress, onPress }: { progress: number; onPress: () => void }) {
-  const c = useColors(), ready = progress >= 1;
+export function SaveButton({ progress, early = false, onPress }: { progress: number; early?: boolean; onPress: () => void }) {
+  const c = useColors(), whole = progress >= 1, ready = whole || early;
   return (
     <Pressable onPress={onPress} disabled={!ready} accessibilityRole="button" accessibilityLabel="Save"
-      accessibilityState={{ disabled: !ready }} accessibilityValue={{ text: ready ? 'ready' : `${Math.floor(100 * progress)} per cent arrived` }}
+      accessibilityState={{ disabled: !ready }} accessibilityValue={{ text: whole ? 'ready' : `${Math.floor(100 * progress)} per cent arrived${early ? ', can be saved as it is' : ''}` }}
       style={({ pressed }) => [styles.round, { backgroundColor: ready ? c.accent : 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
-      {!ready && (
+      {!whole && (
         <Canvas style={styles.ring} pointerEvents="none">
           <Path path={RING} color="rgba(255, 255, 255, 0.2)" style="stroke" strokeWidth={3} />
-          <Path path={RING} color={c.accent} style="stroke" strokeWidth={3} end={progress} />
+          <Path path={RING} color={early ? '#FFFFFF' : c.accent} style="stroke" strokeWidth={3} end={progress} />
         </Canvas>
       )}
       <SymbolView name={icons.save} size={22} tintColor={ready ? c.onAccent : 'rgba(255, 255, 255, 0.35)'} />

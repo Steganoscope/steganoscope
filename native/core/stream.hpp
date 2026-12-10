@@ -16,7 +16,7 @@
 namespace steganoscope {
 
 // Derived from `parameters` in the spec: the tests say what to put here when they change.
-inline constexpr std::string_view STREAM = "STGB7424C";
+inline constexpr std::string_view STREAM = "STG800C8F";
 inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 65535;
 // The most bytes of symbols in one code: what the largest QR code (version 40, level L: 4296 alphanumeric
 // characters) holds after the longest start of a code, 50 characters, in base 45.
@@ -25,6 +25,10 @@ inline constexpr uint32_t MAX_B = 2830;
 inline constexpr uint32_t MAX_LEN = 1u << 22;
 // A single segment up to this size travels inside the header.
 inline constexpr uint32_t INLINE = 4096;
+// The most a header may hold when it carries a preview with `levels`: it is a single code, so it has to fit one.
+inline constexpr uint32_t MAX_PREVIEW_HEADER = 2400;
+// How many times a segment may be named in a sender's order, at most, for each segment there is.
+inline constexpr uint32_t MAX_REPEATS = 8;
 // One code in this many is the header, so that a receiver that joins late soon knows what it is getting.
 // A receiver needs it once, so it is kept to a small share of the codes.
 inline constexpr uint32_t HEADER_EVERY = 20;
@@ -41,6 +45,9 @@ inline constexpr uint32_t GROUP_CODES = 100;
 // Sound is heard in order, so its pieces are sent a few at a time, each finishing before the next: in a
 // large group they would all come in together at its end. A group is at least one piece.
 inline constexpr uint32_t SOUND_GROUP_CODES = 8;
+// A picture with rungs is drawn tile by tile, so its tiles are sent in groups of about this many codes, each tile
+// finishing before the next group's: in a large group they would all land together at its end.
+inline constexpr uint32_t LADDER_GROUP_CODES = 24;
 // Another transfer is followed only once the current one has not been seen for this long.
 inline constexpr double SWITCH_AFTER_MS = 1500;
 // Unfinished units kept at once, counted by their length. When it is reached, further units wait for a
@@ -49,8 +56,12 @@ inline constexpr size_t PARTIAL_BYTES = 8u << 20;
 
 class Sender {
  public:
-  // `header.segments` and `header.content` are filled in from `segments`.
-  Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair = REPAIR);
+  // `header.segments` is filled in from `segments`. So is `header.content`, when everything fits in the header, unless
+  // `header.levels` is set: the content is then a preview and is kept, and the header must fit MAX_PREVIEW_HEADER.
+  // `order` names the segments (from 0) in the order of a loop: one named more than once is sent that often, and so
+  // comes round sooner; every segment is named at least once. Empty: each once, in turn.
+  Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair = REPAIR,
+         const std::vector<uint32_t> &order = {});
   // Whether everything fits in one code, which is then all there is to show.
   bool still(uint32_t density) const;
   // The next code to show, holding about `density` bytes at most.
@@ -74,8 +85,10 @@ class Sender {
   };
   std::string id_;
   std::vector<Unit> units_;
-  uint32_t repair_, group_ = GROUP_CODES, first_ = 0, end_ = 0, cursor_ = 0, pass_ = 0, sinceHeader_ = HEADER_EVERY, fresh_ = 1u << 20;
-  std::vector<uint32_t> done_;  // symbols of each unit sent in the current group's turn
+  std::vector<uint32_t> slots_;  // the unit of each turn in a loop, a unit with more than one turn having more than one slot
+  std::vector<bool> first_occ_;  // whether the slot is the first of its unit: the others bring symbols not sent before
+  uint32_t repair_, group_ = GROUP_CODES, first_ = 0, end_ = 0, cursor_ = 0, pass_ = 0, sinceHeader_ = HEADER_EVERY, headerLeft_ = 0, headerSeed_ = 0, fresh_ = 1u << 20;
+  std::vector<uint32_t> done_;  // symbols of each slot sent in the current group's turn
   std::vector<Late> late_;      // spare symbols owed to units of the groups before, one code at a time
   uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0;
   // The spread schedule: how many spare codes each unit gets in a loop, and when they come.
