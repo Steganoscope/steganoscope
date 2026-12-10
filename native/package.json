@@ -15,6 +15,6 @@
     "react-native-nitro-modules": "*"
   },
   "devDependencies": {
-    "nitrogen": "^0.37.1"
+    "nitrogen": "^0.37.2"
   }
 }
