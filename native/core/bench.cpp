@@ -2,7 +2,7 @@
 // of the sender. It sends and receives real codes (Sender, StreamReceiver); only the camera is modelled.
 // Output is CSV: one row per setting and loss, with the completion time of many trials in seconds
 // (mean, median, 90th and 99th percentile) and the mean wait for the last unit to arrive.
-// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|continuity|tune|speed> [trials]
+// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|continuity|rungs|tune|speed> [trials]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +26,8 @@ struct Content {
   Header header;
   std::vector<Bytes> segments;
   double seconds = 2;  // sound: how long a piece plays
+  uint32_t rungs = 1;  // sound: renditions of the whole clip, one after another in `segments`, the lowest first
+  std::vector<uint32_t> order;  // the order the sender follows (empty: each segment once, in turn)
 };
 
 Bytes noise(size_t n, uint32_t seed) {
@@ -46,6 +48,26 @@ Content picture(const std::string &name, uint32_t pieces, uint32_t piece, uint32
 Content sound(const std::string &name, uint32_t pieces, double seconds, double bytes = 4000) {
   Content c{name, Header{"voice.aac", "audio/aac"}, {}, seconds};
   for (uint32_t i = 0; i < pieces; i++) c.segments.push_back(noise(uint32_t(bytes * seconds), 200 + i));
+  return c;
+}
+
+// Sound of `pieces` pieces of 1.024 seconds in rungs of the given kbit/s (the frame headers add a tenth), the lowest first,
+// sent in time order with rung i going round `times[i]` times in a loop, each round spread evenly over it (the schedule
+// of app/src/lib/soundrungs.ts).
+Content ladderSound(const std::string &name, uint32_t pieces, const std::vector<int> &kbps, const std::vector<uint32_t> &times) {
+  Content c{name, Header{"voice.aac", "audio/aac"}, {}, 1.024};
+  c.header.levels = "kbps:";
+  c.rungs = uint32_t(kbps.size());
+  struct Entry { double at; uint32_t rung, segment; };
+  std::vector<Entry> entries;
+  for (uint32_t r = 0; r < kbps.size(); r++) {
+    c.header.levels += (r ? "," : "") + std::to_string(kbps[r]);
+    for (uint32_t i = 0; i < pieces; i++) c.segments.push_back(noise(uint32_t(kbps[r] * 125 * 1.024 * 1.1), 300 + r * 1000 + i));
+    const uint32_t count = pieces * times[r];
+    for (uint32_t e = 0; e < count; e++) entries.push_back({(e + 0.5) / count, r, r * pieces + e % pieces});
+  }
+  std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) { return a.at < b.at || (a.at == b.at && a.rung < b.rung); });
+  for (const Entry &e : entries) c.order.push_back(e.segment);
   return c;
 }
 
@@ -107,7 +129,7 @@ Received receive(const Content &c, const Setting &s, const Camera &camera, uint3
   TransferId id{};
   id[0] = uint8_t(index);
   id[1] = uint8_t(index >> 8);
-  Sender tx(id, c.header, c.segments, nullptr, s.repair);
+  Sender tx(id, c.header, c.segments, nullptr, s.repair, c.order);
   if (s.spread >= 0) tx.spread(s.spread != 0);
   StreamReceiver rx({});
   const auto lost = camera(index);
@@ -206,14 +228,30 @@ void row(const Content &c, const Setting &s, const std::string &model, double lo
 struct Played {
   double start = 0, stall = 0, total = 0;
   int stalls = 0;
+  std::vector<double> share;  // of the pieces played, the share played from each rung
 };
 
 // Sound played by the rule of the receiver (app/src/lib/buffering.ts and playorder.ts): from the first piece to arrive,
 // in order, never skipping; it starts, and starts again after running dry, only once enough is in hand to keep ahead of
 // the pieces still to come at the rate they have been arriving over the last eight seconds.
-Played play(const Content &c, const Received &r) {
-  const uint32_t n = uint32_t(c.segments.size());
+Played play(const Content &c, const Received &all) {
+  const uint32_t n = uint32_t(c.segments.size()) / c.rungs;
   const double ps = c.seconds;
+  // A piece is in hand from the first moment any rung has it.
+  Received r = all;
+  r.opened.clear();
+  for (const auto &[segment, when] : all.opened) {
+    auto it = r.opened.find(segment % n);
+    if (it == r.opened.end() || when < it->second) r.opened[segment % n] = when;
+  }
+  const auto best = [&](uint32_t piece, double t) {
+    for (uint32_t rung = c.rungs; rung-- > 0;) {
+      const auto it = all.opened.find(rung * n + piece);
+      if (it != all.opened.end() && it->second <= t) return rung;
+    }
+    return 0u;
+  };
+  std::vector<double> count(c.rungs, 0);
   std::vector<double> times;
   uint32_t firstPiece = 0;
   double since = 1e9;
@@ -253,6 +291,7 @@ Played play(const Content &c, const Received &r) {
         until = std::max(t, until) + ps;
         queued = int(next);
         played++;
+        count[best(next, t)]++;
       }
     }
     if (started && t >= until) {
@@ -260,23 +299,28 @@ Played play(const Content &c, const Received &r) {
       if (!dryBefore) out.stalls++;
     }
     dryBefore = started && t >= until;
-    if (played >= n && t >= until) { out.total = t - since; return out; }
+    if (played >= n && t >= until) { out.total = t - since; break; }
   }
-  out.total = horizon - since;
+  if (out.total == 0) out.total = horizon - since;
+  for (double x : count) out.share.push_back(played ? x / played : 0);
   return out;
 }
 
 void continuity(const Content &c, const Setting &s, const std::string &model, double loss, const Camera &camera, uint32_t trials) {
   std::vector<std::future<Played>> jobs;
   for (uint32_t i = 0; i < trials; i++) jobs.push_back(std::async(std::launch::async, [&, i] { return play(c, receive(c, s, camera, i)); }));
-  std::vector<double> start, stall, total, stalls;
+  std::vector<double> start, stall, total, stalls, share(c.rungs, 0);
   for (auto &j : jobs) {
     const Played p = j.get();
     start.push_back(p.start), stall.push_back(p.stall), total.push_back(p.total), stalls.push_back(p.stalls);
+    for (size_t i = 0; i < p.share.size() && i < share.size(); i++) share[i] += p.share[i] / trials;
   }
   const auto mean = [](const std::vector<double> &v) { double m = 0; for (double x : v) m += x / v.size(); return m; };
-  std::printf("%s,%s,%s,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", c.name.c_str(), s.name.c_str(), model.c_str(), loss, mean(start), quantile(start, 0.9), mean(stall),
+  std::printf("%s,%s,%s,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f", c.name.c_str(), s.name.c_str(), model.c_str(), loss, mean(start), quantile(start, 0.9), mean(stall),
               quantile(stall, 0.9), mean(stalls), mean(total));
+  if (c.rungs > 1)
+    for (double x : share) std::printf(",%.2f", x);
+  std::printf("\n");
   std::fflush(stdout);
 }
 
@@ -285,7 +329,7 @@ void continuity(const Content &c, const Setting &s, const std::string &model, do
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "spare";
   const uint32_t trials = argc > 2 ? uint32_t(std::atoi(argv[2])) : 200;
-  if (mode == "continuity" || mode == "tune") std::printf("content,setting,model,loss,start_mean_s,start_p90_s,wait_mean_s,wait_p90_s,waits_mean,first_round_s\n");
+  if (mode == "continuity" || mode == "tune" || mode == "rungs") std::printf("content,setting,model,loss,start_mean_s,start_p90_s,wait_mean_s,wait_p90_s,waits_mean,first_round_s\n");
   else std::printf("content,setting,model,loss,mean_s,median_s,p90_s,p99_s,last_unit_wait_s,stall_mean_s,stall_p90_s,silence_mean_s,skipped_mean,silence_p90_s\n");
   const Content photo = picture("photo250k_tail", 15, 17500, 800), even = picture("photo250k_even", 15, 16800, 16800);
   if (mode == "spare") {
@@ -390,6 +434,22 @@ int main(int argc, char **argv) {
         for (double p : {0.0, 0.15, 0.3}) continuity(low, setting, "independent", p, independent(p), trials);
         continuity(low, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
       }
+  } else if (mode == "rungs") {
+    // Thirty seconds of sound in rungs of 8, 16 and 32 kbit/s against the one rung of 32, as the camera saw it, at the
+    // start settings and around them, with none missed, 15% and 30% missed, and an outage on top: for how often the
+    // lowest rung goes round in a loop.
+    for (const auto &[density, rate] : {std::pair<uint32_t, double>{840, 8}, {1260, 8}, {840, 12}}) {
+      const uint32_t repair = 40;
+      const Setting setting{"d" + std::to_string(density) + "r" + std::to_string(int(rate)) + "s" + std::to_string(repair), repair, density, rate};
+      for (const auto &[times, tag] : {std::pair<std::vector<uint32_t>, const char *>{{3, 1, 1}, "x3"}, {{4, 1, 1}, "x4"}, {{5, 1, 1}, "x5"}, {{6, 1, 1}, "x6"}, {{6, 2, 1}, "x6x2"}}) {
+        const Content voice = ladderSound(std::string("ladder30s_") + tag, 30, {8, 16, 32}, times);
+        for (double p : {0.0, 0.15, 0.3}) continuity(voice, setting, "independent", p, independent(p), trials);
+        continuity(voice, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
+      }
+      const Content one = sound("single30s_32k", 30, 1.024, 4510);
+      for (double p : {0.0, 0.15, 0.3}) continuity(one, setting, "independent", p, independent(p), trials);
+      continuity(one, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
+    }
   } else if (mode == "tune") {
     // For each speed and code size, which spare gives sound the least start plus waiting, when the camera takes in about
     // 12 distinct codes a second (so a faster speed loses a share of its codes). Sound of twenty-two seconds at 4.3 KB a second.

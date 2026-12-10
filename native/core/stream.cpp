@@ -67,7 +67,7 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
   // spreads its spare over the whole loop, so that no unit is long without a code.
   if (header.mime.rfind("audio/", 0) == 0) group_ = SOUND_GROUP_CODES;
   else spread_ = true;
-  if (!header.levels.empty()) group_ = LADDER_GROUP_CODES;
+  if (!header.levels.empty() && header.mime.rfind("audio/", 0) != 0) group_ = LADDER_GROUP_CODES;
   const bool ladder = !header.levels.empty();
   const bool within = !ladder && segments.size() == 1 && segments[0].size() <= INLINE;
   if (segments.size() > MAX_SEGMENTS) throw std::invalid_argument("too many segments");

@@ -91,7 +91,7 @@ name, the number of segments, two sizes, the *levels* and the loudness:
 | Content | width | height | levels | wave |
 |---|---|---|---|---|
 | Picture | its width | its height | the rungs, below | – |
-| Sound | length in milliseconds | length of each segment in milliseconds | – | loudness from start to end |
+| Sound | length in milliseconds | length of each segment in milliseconds | – or the rungs, below | loudness from start to end |
 
 `levels` is `-` for content that has none. Otherwise it is at most 200 characters of letters, digits, colons,
 commas and dots, and what is in it depends on the type; the core checks the characters and nothing more. With
@@ -107,6 +107,15 @@ and then down, then those of the next rung and so on, so a rung's first segment 
 receiver MUST refuse levels that do not add up to the number of segments, that do not grow from rung to rung, or that
 have more than 8 rungs, 4096 tiles in a rung or a side beyond 16384. The largest rung is `width` by `height`. The
 preview in the header is a small picture of the whole, which is all there is to see until tiles arrive.
+
+**Sound in rungs.** A sound of more than a few pieces may be sent as rungs too: the same clip encoded again at lower
+rates, each rung whole and standing alone, so that a listener can start at once from the lowest and hear the better
+ones as they arrive. `levels` is `kbps:` and the rates in kbit/s, lowest first, separated by commas (for instance
+`kbps:8,16,32`). Every rung has the same number of pieces of 1.024 seconds (the last may be a little longer), and the
+segments are the pieces of the lowest rung in order, then those of the next and so on, so piece *t* of rung *r* is
+segment *r* times the pieces in a rung plus *t*. A receiver plays, for each piece, the best rung that has arrived for it,
+and MUST refuse levels that are not in that form, that do not rise from rung to rung, that name more than 4 rungs or a
+rate above 320, or whose segments do not divide among the rungs. A sound without levels is one rung.
 
 **Text in pieces.** A text too long for the header is cut into pieces of about a code each, at the end of a line where it
 can be, and `levels` is `text:` and the number of bytes of the whole. The header's content is its first lines, up to
@@ -125,7 +134,7 @@ These are what the app does; none of it is needed for a receiver to work.
 - A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
   code, that code is the whole transfer and is held still. A header with levels is never the whole transfer.
 - Segments go out in groups of about a hundred codes' worth (about twenty-four for content with levels, whose tiles or
-  pieces are drawn as they land and so should land one after another), one code of each in turn, group after group,
+  pieces are drawn as they land and so should land one after another, but about eight for sound, in rungs or not), one code of each in turn, group after group,
   and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
   pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
   spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
@@ -146,7 +155,10 @@ These are what the app does; none of it is needed for a receiver to work.
 - The sender may name the order of a loop: which segment comes when, a segment named more than once being sent
   that often. For a picture it names the tiles of each rung in a spread order, so that any stretch of the loop
   covers the picture evenly and a receiver that joins at any point sharpens it at once, and it names the tiles of
-  the smaller rungs several times, as long as that adds no more than a quarter to the loop. Every segment is named at
+  the smaller rungs several times, as long as that adds no more than a quarter to the loop. For sound in rungs it
+  names each rung in time order, spread evenly over the loop, with the lowest rung going round six times and the others
+  once, so that the lowest rung comes ahead of the listener faster than it plays and a loop is about two fifths longer
+  than the sound alone would make it. Every segment is named at
   least once and at most eight times for each segment there is.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. The app sends up to 4 MiB.
 

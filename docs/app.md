@@ -10,7 +10,8 @@ left to right as it plays. Missed codes do not matter, and you can start at any 
 a picture joined at any point is blurry at first and sharpens from there, and sound joined halfway is filled in from there and its beginning comes round
 afterwards. Sound plays in order and never skips: when the next piece has not arrived it waits, and goes on once
 enough has built up to keep ahead of the pieces still to come at the rate they have been arriving, so
-it does not run dry again at once. One that joins in the middle plays on to the end, and the beginning
+it does not run dry again at once. Each second is played from the best of its versions that has arrived, so sound starts
+plain and gets clearer as better ones come in. One that joins in the middle plays on to the end, and the beginning
 arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
 each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
 begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
@@ -37,7 +38,7 @@ Files, record sound, or type a message. Or share a picture, audio file, text or 
 from another app. Only pictures, audio and text can be broadcast, up to 4 MB. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
 Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
-loses some quality. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
+loses some quality; on iPhone, a clip of more than a few seconds is sent in three qualities, the plainest ahead of the rest. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
 songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
 camera, 20 to 40 cm away, and tap **Stop** when done.
 

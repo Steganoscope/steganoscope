@@ -1,4 +1,4 @@
-// Plays received sound: from the piece that came first, while more arrives, in order and never skipping: when the
+// Plays received sound: from the piece that came first, each second from the best rung that has arrived for it, while more arrives, in order and never skipping: when the
 // next piece is not there it waits, and goes on once enough has built up (lib/buffering.ts) for it to keep ahead of
 // what is still to come. Round again once it is all here (lib/playorder.ts). Says where playback is and whether it is
 // waiting for a piece.
@@ -8,6 +8,7 @@ import { AppState } from 'react-native';
 import audio from '../../modules/steganoscope-audio';
 import { Arrivals, enough } from '../lib/buffering.ts';
 import { nextPiece } from '../lib/playorder.ts';
+import { soundView } from '../lib/soundrungs.ts';
 import { ScanLog } from '../lib/scanlog.ts';
 import type { Item } from '../lib/receive.ts';
 
@@ -29,8 +30,9 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
     let queued: number | null = null, at = 0, waitingSince = 0, played = 0; // `played`: pieces queued since the start
     const arrivals = new Arrivals();
     const tick = () => {
-      const now = latest.current;
-      if (now?.id !== id) return;
+      const raw = latest.current;
+      if (raw?.id !== id) return;
+      const now = soundView(raw);  // a second of the clip at a time, from the best rung there is for it
       if (seeking.current !== null) {
         const to = seeking.current;
         seeking.current = null;

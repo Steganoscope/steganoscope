@@ -67,7 +67,9 @@ const PIECE_SECONDS = 1;
 
 // AAC in ADTS cut between frames into pieces of about a second, each of which a player can take as
 // it is. `pieceMs` is the length of every piece but the last, `ms` that of the whole.
-export function soundPieces(adts: Uint8Array): { pieces: Uint8Array[]; pieceMs: number; ms: number } {
+// With `aligned`, a piece is as many frames as make 1.024 seconds at a rate in whole kilohertz (a thousandth of the rate,
+// 1024 samples to a frame), so that the rungs of one sound, each at a rate of its own, are cut at the same times.
+export function soundPieces(adts: Uint8Array, aligned = false): { pieces: Uint8Array[]; pieceMs: number; ms: number } {
   const starts: number[] = [];
   let rate = 0, p = 0;
   while (p + 7 <= adts.length && adts[p] === 0xff && (adts[p + 1] & 0xf0) === 0xf0) {
@@ -78,10 +80,18 @@ export function soundPieces(adts: Uint8Array): { pieces: Uint8Array[]; pieceMs: 
     p += length;
   }
   if (!starts.length || !rate) throw new Error('There is no sound in this file.');
-  const per = Math.round((PIECE_SECONDS * rate) / 1024), pieces: Uint8Array[] = [];
+  if (aligned && rate % 1000 !== 0) throw new Error('Pieces in step need a rate in whole kilohertz.');
+  const per = aligned ? rate / 1000 : Math.round((PIECE_SECONDS * rate) / 1024), pieces: Uint8Array[] = [];
   for (let i = 0; i < starts.length; i += per) pieces.push(adts.slice(starts[i], starts[i + per] ?? p));
   const ms = (frames: number) => Math.round((frames * 1024 * 1000) / rate);
   return { pieces, pieceMs: ms(Math.min(per, starts.length)), ms: ms(starts.length) };
+}
+
+// The pieces of the rungs of one sound, made to be as many in each: the fewest there are in any, and what is left over in
+// the others is joined to their last, which is then a little longer.
+export function alignPieces(rungs: Uint8Array[][]): Uint8Array[][] {
+  const count = Math.min(...rungs.map(r => r.length));
+  return rungs.map(r => (r.length === count ? r : [...r.slice(0, count - 1), join(r.slice(count - 1))]));
 }
 
 // The height of the strips a picture of this height is sent in: about fifteen of them, a multiple of the

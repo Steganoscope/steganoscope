@@ -6,13 +6,15 @@
 // move are left alone. Sound is saved anew too, small enough to arrive faster than it plays.
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { Platform } from 'react-native';
 import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import audio from '../../modules/steganoscope-audio';
 import { busiest } from './detail.ts';
 import type { Content, Parcel } from './engine.ts';
 import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
-import { chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
+import { alignPieces, chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
+import { KBPS, levelsOfKbps, MIN_PIECES, SAMPLE_RATE, soundSchedule } from './soundrungs.ts';
 
 const LONG_SIDE = 1600, QUALITY = 0.7, SMALL = 6000, BARS = 48, SMALL_RUNG_QUALITY = 0.6, PREVIEW_QUALITY = 0.4;
 
@@ -130,13 +132,31 @@ async function keep(drop: File[], ref: { saveAsync(o: { format: SaveFormat; comp
 
 export const isStill = (mime: string, bytes: Uint8Array) => isPhoto(mime) || (mime === 'image/webp' && !isMovingWebp(bytes));
 
+// Sound is encoded again for each rung (src/lib/soundrungs.ts) where the phone can: the lowest first, each at the rate
+// the encoder takes it at and cut at the same times as the others. A clip of too few pieces, and Android, make one rung.
 const sound = (content: Content) => scratch(async file => {
   const source = file('to-shrink'), target = file('shrunk.aac');
   source.create({ overwrite: true });
   source.write(content.bytes);
-  const { wave } = await audio.shrink(source.uri, target.uri, BARS);
-  const { pieces, pieceMs, ms } = soundPieces(await target.bytes());
-  return { name: renamed(content.name, '.aac'), mime: 'audio/aac', width: ms, height: pieceMs, levels: '', wave: Uint8Array.from(wave), preview: none, segments: pieces, order: [] };
+  const name = renamed(content.name, '.aac'), top = KBPS[KBPS.length - 1];
+  if (Platform.OS !== 'ios') {
+    const { wave } = await audio.shrink(source.uri, target.uri, BARS, top, 0);
+    const { pieces, pieceMs, ms } = soundPieces(await target.bytes());
+    return { name, mime: 'audio/aac', width: ms, height: pieceMs, levels: '', wave: Uint8Array.from(wave), preview: none, segments: pieces, order: [] };
+  }
+  const encode = async (kbps: number) => {
+    const shrunk = await audio.shrink(source.uri, target.uri, BARS, kbps, SAMPLE_RATE[kbps]);
+    return { cut: soundPieces(await target.bytes(), true), wave: shrunk.wave };
+  };
+  const best = await encode(top), one = best.cut.pieces.length < MIN_PIECES;  // the top first: a short clip does not need the others
+  const made: { pieces: Uint8Array[] }[] = [];
+  if (!one) for (const kbps of KBPS.slice(0, -1)) made.push((await encode(kbps)).cut);
+  made.push(best.cut);
+  const rungs = alignPieces(made.map(m => m.pieces)), { pieceMs, ms } = best.cut, wave = best.wave;
+  return {
+    name, mime: 'audio/aac', width: ms, height: pieceMs, levels: one ? '' : levelsOfKbps(KBPS), wave: Uint8Array.from(wave), preview: none,
+    segments: rungs.flat(), order: one ? [] : soundSchedule(rungs[0].length, rungs.length),
+  };
 });
 
 // A text that fits the header goes whole in it. A longer one goes in pieces, and the header says how long it is all in

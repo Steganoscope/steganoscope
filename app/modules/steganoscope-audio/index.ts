@@ -10,9 +10,10 @@ export type Playing = {
 };
 
 type Audio = {
-  // Reads any sound the phone can play and writes it to `target` as mono AAC at 32 kbit/s. `wave`
-  // is its loudness from start to end, in `bars` values from 0 to 255.
-  shrink(source: string, target: string, bars: number): Promise<Shrunk>;
+  // Reads any sound the phone can play and writes it to `target` as mono AAC at `kbps` kbit/s, at `rate` Hz (0: the
+  // source's own). `wave` is its loudness from start to end, in `bars` values from 0 to 255. Android always writes 32
+  // kbit/s at the source's rate.
+  shrink(source: string, target: string, bars: number, kbps: number, rate: number): Promise<Shrunk>;
   // Queues a piece; it follows what is queued without a gap. `tag` names it in status().
   play(piece: Uint8Array, tag: number): void;
   status(): Playing;

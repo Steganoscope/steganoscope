@@ -13,6 +13,7 @@ import { between, homography, locate, type Quad } from '../lib/quad.ts';
 import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
 import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
+import { soundView } from '../lib/soundrungs.ts';
 import { shown, type Span } from '../lib/markup.ts';
 import { sheetSpans, spoken } from '../lib/sheet.ts';
 import { LAG, TICK, typedStep } from '../lib/typing.ts';
@@ -109,7 +110,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       onPanResponderGrant: () => { base = live.current.sound.at; live.current.at = base; },
       onPanResponderMove: (_, g) => { live.current.at = where(g.dx); setDragAt(live.current.at); },
       onPanResponderRelease: (_, g) => {
-        const { item: it, sound: sd } = live.current, ms = where(g.dx);
+        const { item: raw, sound: sd } = live.current, it = soundView(raw), ms = where(g.dx);
         const to = nearestReady(it.parts, Math.min(it.parts.length - 1, Math.floor(ms / it.header.height)));
         if (to !== null) sd.seek(to);
         setDragAt(null);
@@ -421,7 +422,8 @@ function label(text: string, align: TextAlign) {
   return p;
 }
 
-function Heard({ item, at }: { item: Item; at: number }) {
+function Heard({ item: raw, at }: { item: Item; at: number }) {
+  const item = soundView(raw);
   const { width: length, height: piece, wave } = item.header;
   const bars = wave.length || 1, column = FULL / bars;
   const share = length ? Math.min(1, at / length) : 0;

@@ -1,5 +1,6 @@
-// Any sound the phone can read, written anew as mono AAC in ADTS at 32 kbit/s, which the codes can
-// carry faster than it plays. Its loudness is noted on the way, for the picture of it.
+// Any sound the phone can read, written anew as mono AAC in ADTS at `kbps` kbit/s (32 unless asked for less), which the
+// codes can carry faster than it plays, at `want` Hz, or at the rate of the source if that is 0. Its loudness is noted on
+// the way, for the picture of it.
 import AVFoundation
 
 private func check(_ status: OSStatus) throws {
@@ -12,7 +13,7 @@ private func pcm(_ rate: Double, _ channels: UInt32) -> AudioStreamBasicDescript
     mFramesPerPacket: 1, mBytesPerFrame: 2 * channels, mChannelsPerFrame: channels, mBitsPerChannel: 16, mReserved: 0)
 }
 
-func shrink(_ source: URL, _ target: URL, _ bars: Int) throws -> [String: Any] {
+func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int) throws -> [String: Any] {
   var input: ExtAudioFileRef?
   try check(ExtAudioFileOpenURL(source as CFURL, &input))
   defer { ExtAudioFileDispose(input!) }
@@ -20,7 +21,7 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int) throws -> [String: Any] {
   var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
   try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileDataFormat, &size, &found))
 
-  let rate: Double = [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found.mSampleRate) ? found.mSampleRate : 44100
+  let rate: Double = want > 0 ? Double(want) : [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found.mSampleRate) ? found.mSampleRate : 44100
   let channels = min(2, max(1, found.mChannelsPerFrame))
   var read = pcm(rate, channels)
   try check(ExtAudioFileSetProperty(input!, kExtAudioFileProperty_ClientDataFormat, size, &read))
@@ -37,7 +38,7 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int) throws -> [String: Any] {
   var converter: AudioConverterRef?
   var pointer = UInt32(MemoryLayout<AudioConverterRef>.size)
   try check(ExtAudioFileGetProperty(output!, kExtAudioFileProperty_AudioConverter, &pointer, &converter))
-  var bitrate: UInt32 = 32000
+  var bitrate = UInt32(kbps * 1000)
   try check(AudioConverterSetProperty(converter!, kAudioConverterEncodeBitRate, 4, &bitrate))
   var config: CFArray? = nil
   try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<CFArray?>.size), &config))

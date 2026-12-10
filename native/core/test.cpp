@@ -659,6 +659,21 @@ static void streaming() {
       for (size_t w = 0; w < per.size(); w++)
         CHECK(per[w] >= 3, "ladder: tiles keep landing, " + std::to_string(per[w]) + " in seconds " + std::to_string(10 * w) + " to " + std::to_string(10 * w + 9));
     }
+    {  // Sound with rungs is still sound: its pieces come in the short groups of sound, so the first is in hand within one.
+      std::vector<Bytes> segs;
+      for (int r = 0; r < 3; r++)
+        for (int i = 0; i < 8; i++) segs.push_back(noise(size_t(1100) << r, 500 + r * 10 + i));
+      Header h{"v.aac", "audio/aac", 0, 8192, 1024};
+      h.levels = "kbps:8,16,32";
+      Sender tx(id, h, segs, nullptr);
+      StreamReceiver rx({});
+      int first = -1;
+      for (int n = 0; n < 200 && first < 0; n++) {
+        const Arrived a = rx.push(tx.next(840), n * 125.0);
+        if (a.status == Arrived::Opened && !a.header) first = n;
+      }
+      CHECK(first >= 0 && first <= int(SOUND_GROUP_CODES), "sound ladder: the first piece opens within a short group, at code " + std::to_string(first));
+    }
     const auto unitOf = [](const std::string &code) {
       const size_t from = code.find('/', code.find('/') + 1) + 1;
       return uint32_t(std::stoul(code.substr(from, code.find('/', from) - from)));

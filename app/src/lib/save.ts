@@ -6,6 +6,7 @@ import { Share } from 'react-native';
 import { sticker } from './pictures.ts';
 import type { Item } from './receive.ts';
 import { join } from './segments.ts';
+import { soundView } from './soundrungs.ts';
 
 // Files handed to the share menu wait here: the app they go to may read them after the menu closes.
 const folder = () => new Directory(Paths.cache, 'saved');
@@ -26,7 +27,7 @@ function keep(name: string, bytes: Uint8Array) {
 export type Saved = { share: () => Promise<unknown>; sticker?: string };
 
 export function prepareSave(item: Item): Saved {
-  const { mime, name } = item.header, bytes = () => join(item.parts as Uint8Array[]);
+  const { mime, name } = item.header, bytes = () => join(soundView(item).parts as Uint8Array[]);
   if (mime.startsWith('text/')) return { share: () => Share.share({ message: new TextDecoder().decode(bytes()) }) };
   if (mime.startsWith('image/')) {
     const uri = keep('sticker.png', sticker(item));

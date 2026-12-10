@@ -8,8 +8,8 @@ public class SteganoscopeAudioModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SteganoscopeAudio")
 
-    AsyncFunction("shrink") { (source: URL, target: URL, bars: Int) -> [String: Any] in
-      try shrink(source, target, bars)
+    AsyncFunction("shrink") { (source: URL, target: URL, bars: Int, kbps: Int, rate: Int) -> [String: Any] in
+      try shrink(source, target, bars, kbps, rate)
     }
     Function("play") { (piece: Data, tag: Int) throws in
       if self.player == nil {
