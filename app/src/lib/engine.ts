@@ -47,7 +47,6 @@ const buffer = (b: Uint8Array) =>
   (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b.buffer : b.slice().buffer) as ArrayBuffer;
 
 export const engine = {
-  get maxLen() { return need().maxLen; },
   receiver(): StreamReceiver {
     const rx = need().createReceiver();
     return {

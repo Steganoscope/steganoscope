@@ -18,6 +18,7 @@ import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
 import { SPEEDS, START_SPEED, offered, startBlock } from '../lib/notches.ts';
 import { soundSpare } from '../lib/spare.ts';
+import { approx, heavy, seconds } from '../lib/leadtime.ts';
 import { Pacing } from '../lib/pacing.ts';
 import { SendLog } from '../lib/sendlog.ts';
 
@@ -49,6 +50,9 @@ export default function Broadcast() {
   const blocks = sender ? offered(total) : [];
   const fixed = blocks.length < 2;
   const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
+  // A long broadcast is marked, with about how long, as the sliders are moved; nothing stops it.
+  const bytesPerCode = blocks[density] ?? block, long = !!sender && heavy(total, SPEEDS[speed], bytesPerCode);
+  const takes = approx(seconds(total, SPEEDS[speed], bytesPerCode));
   const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
   perSecond.current = SPEEDS[speed];
   perCode.current = block;
@@ -133,9 +137,16 @@ export default function Broadcast() {
           </View>
         )}
         {content && sender ? (
-          <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}`}>
+          <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}${long ? `, about ${takes} to send` : ''}`}>
             <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : 'text']} size={22} tintColor={grey} />
             <Caption color={grey} size={15}>{kb(total)}</Caption>
+            {long && (
+              <>
+                <SymbolView name={icons.warning} size={20} tintColor={amber} style={{ marginLeft: 4 }} />
+                <SymbolView name={icons.clock} size={20} tintColor={amber} />
+                <Caption color={amberText} size={15}>≈ {takes}</Caption>
+              </>
+            )}
           </View>
         ) : (
           <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>
@@ -146,7 +157,7 @@ export default function Broadcast() {
   );
 }
 
-const grey = '#55616B';
+const grey = '#55616B', amber = '#F5A524', amberText = '#B87400';
 const row = { flexDirection: 'row', alignItems: 'center', gap: 10 } as const;
 
 // The density icons: a checkerboard of few large squares, and one of many small squares.

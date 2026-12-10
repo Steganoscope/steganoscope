@@ -52,7 +52,7 @@ namespace margelo::nitro::steganoscopenative {
 
     public:
       // Properties
-      virtual double getMaxLen() = 0;
+      
 
     public:
       // Methods

@@ -21,8 +21,6 @@ inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 6553
 // The most bytes of symbols in one code: what the largest QR code (version 40, level L: 4296 alphanumeric
 // characters) holds after the longest start of a code, 50 characters, in base 45.
 inline constexpr uint32_t MAX_B = 2830;
-// The most content the app sends. This is the sender's own limit: the protocol allows far more.
-inline constexpr uint32_t MAX_LEN = 1u << 22;
 // A single segment up to this size travels inside the header.
 inline constexpr uint32_t INLINE = 4096;
 // The most a header may hold when it carries a preview with `levels`: it is a single code, so it has to fit one.

@@ -11,7 +11,6 @@ namespace margelo::nitro::steganoscopenative {
 class HybridTransfer : public HybridTransferSpec {
  public:
   HybridTransfer() : HybridObject(TAG) {}
-  double getMaxLen() override { return ::steganoscope::MAX_LEN; }
   std::shared_ptr<HybridTransferReceiverSpec> createReceiver() override;
   std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height,
                                                          const std::string& levels,
