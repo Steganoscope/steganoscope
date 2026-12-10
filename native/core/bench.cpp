@@ -2,7 +2,7 @@
 // of the sender. It sends and receives real codes (Sender, StreamReceiver); only the camera is modelled.
 // Output is CSV: one row per setting and loss, with the completion time of many trials in seconds
 // (mean, median, 90th and 99th percentile) and the mean wait for the last unit to arrive.
-// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|speed> [trials]
+// Usage: bench <spare|tail|burst|schedule|audio|pieces|preroll|continuity|speed> [trials]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -96,7 +96,14 @@ struct Result {
 
 uint32_t piece_of(uint32_t at, uint32_t i, uint32_t pieces) { return (at + i) % pieces; }
 
-Result trial(const Content &c, const Setting &s, const Camera &camera, uint32_t index) {
+// What the receiver got of a trial: when each piece was opened, when every unit was, and when it was all in.
+struct Received {
+  std::map<uint32_t, double> opened;
+  std::vector<double> done;
+  double end = 0;
+};
+
+Received receive(const Content &c, const Setting &s, const Camera &camera, uint32_t index) {
   TransferId id{};
   id[0] = uint8_t(index);
   id[1] = uint8_t(index >> 8);
@@ -107,8 +114,7 @@ Result trial(const Content &c, const Setting &s, const Camera &camera, uint32_t 
   // Join at a random point of the loop, as a person does.
   std::mt19937 g(index * 31u + 5);
   for (uint32_t skip = g() % 400; skip > 0; skip--) tx.next(s.density);
-  std::vector<double> done;
-  std::map<uint32_t, double> opened;
+  Received r;
   int n = 0;
   while (!rx.complete() && n < 30000) {
     const std::string code = tx.next(s.density);
@@ -116,11 +122,19 @@ Result trial(const Content &c, const Setting &s, const Camera &camera, uint32_t 
     if (lost(n, seconds)) continue;
     const Arrived a = rx.push(code, seconds * 1000);
     if (a.status == Arrived::Opened) {
-      done.push_back(seconds);
-      if (a.unit > 0) opened[a.unit - 1] = seconds;
+      r.done.push_back(seconds);
+      if (a.unit > 0) r.opened[a.unit - 1] = seconds;
     }
   }
-  const double end = n / s.rate;
+  r.end = n / s.rate;
+  return r;
+}
+
+Result trial(const Content &c, const Setting &s, const Camera &camera, uint32_t index) {
+  Received got = receive(c, s, camera, index);
+  auto &done = got.done;
+  auto &opened = got.opened;
+  const double end = got.end;
   std::sort(done.begin(), done.end());
   const double last = done.empty() ? end : done.back(), before = done.size() > 1 ? done[done.size() - 2] : 0;
   // Sound: pieces of two seconds, from the first to arrive, in order, round to the start.
@@ -187,12 +201,92 @@ void row(const Content &c, const Setting &s, const std::string &model, double lo
   std::fflush(stdout);
 }
 
+// What a listener got: when sound started, how long it waited for a piece after that, how many times, and when the
+// first time round ended.
+struct Played {
+  double start = 0, stall = 0, total = 0;
+  int stalls = 0;
+};
+
+// Sound played by the rule of the receiver (app/src/lib/buffering.ts and playorder.ts): from the first piece to arrive,
+// in order, never skipping; it starts, and starts again after running dry, only once enough is in hand to keep ahead of
+// the pieces still to come at the rate they have been arriving over the last eight seconds.
+Played play(const Content &c, const Received &r) {
+  const uint32_t n = uint32_t(c.segments.size());
+  const double ps = c.seconds;
+  std::vector<double> times;
+  uint32_t firstPiece = 0;
+  double since = 1e9;
+  for (const auto &[piece, when] : r.opened) {
+    times.push_back(when);
+    if (when < since) since = when, firstPiece = piece;
+  }
+  Played out;
+  if (times.empty() || n < 2) return out;
+  const auto held = [&](uint32_t piece, double t) {
+    const auto it = r.opened.find(piece);
+    return it != r.opened.end() && it->second <= t;
+  };
+  const auto rate = [&](double t) {
+    int here = 0;
+    for (double w : times) here += w <= t && w > t - 8;
+    return here / std::max(t - std::max(t - 8, since), 1.0);
+  };
+  const auto enough = [&](uint32_t from, uint32_t remaining, double t) {
+    uint32_t run = 0;
+    while (run < n && held((from + run) % n, t)) run++;
+    if (run >= remaining) return true;
+    const double lead = remaining * std::max(0.0, 1 - rate(t) * ps);
+    return run >= std::max<uint32_t>(uint32_t(std::ceil(lead)), 1) + 1;
+  };
+  int queued = -1;
+  uint32_t played = 0;
+  double until = 0;
+  bool dryBefore = false, started = false;
+  const double step = 0.1, horizon = r.end + n * ps + 120;
+  for (double t = since; t < horizon; t += step) {
+    const bool dry = t >= until;
+    if (until - t < ps + 1e-9 && played < n) {
+      const uint32_t next = queued < 0 ? firstPiece : uint32_t(queued + 1) % n;
+      if (held(next, t) && (!dry || enough(next, n - played, t))) {
+        if (!started) started = true, out.start = t - since;
+        until = std::max(t, until) + ps;
+        queued = int(next);
+        played++;
+      }
+    }
+    if (started && t >= until) {
+      out.stall += step;
+      if (!dryBefore) out.stalls++;
+    }
+    dryBefore = started && t >= until;
+    if (played >= n && t >= until) { out.total = t - since; return out; }
+  }
+  out.total = horizon - since;
+  return out;
+}
+
+void continuity(const Content &c, const Setting &s, const std::string &model, double loss, const Camera &camera, uint32_t trials) {
+  std::vector<std::future<Played>> jobs;
+  for (uint32_t i = 0; i < trials; i++) jobs.push_back(std::async(std::launch::async, [&, i] { return play(c, receive(c, s, camera, i)); }));
+  std::vector<double> start, stall, total, stalls;
+  for (auto &j : jobs) {
+    const Played p = j.get();
+    start.push_back(p.start), stall.push_back(p.stall), total.push_back(p.total), stalls.push_back(p.stalls);
+  }
+  const auto mean = [](const std::vector<double> &v) { double m = 0; for (double x : v) m += x / v.size(); return m; };
+  std::printf("%s,%s,%s,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n", c.name.c_str(), s.name.c_str(), model.c_str(), loss, mean(start), quantile(start, 0.9), mean(stall),
+              quantile(stall, 0.9), mean(stalls), mean(total));
+  std::fflush(stdout);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "spare";
   const uint32_t trials = argc > 2 ? uint32_t(std::atoi(argv[2])) : 200;
-  std::printf("content,setting,model,loss,mean_s,median_s,p90_s,p99_s,last_unit_wait_s,stall_mean_s,stall_p90_s,silence_mean_s,skipped_mean,silence_p90_s\n");
+  if (mode == "continuity") std::printf("content,setting,model,loss,start_mean_s,start_p90_s,wait_mean_s,wait_p90_s,waits_mean,first_round_s\n");
+  else std::printf("content,setting,model,loss,mean_s,median_s,p90_s,p99_s,last_unit_wait_s,stall_mean_s,stall_p90_s,silence_mean_s,skipped_mean,silence_p90_s\n");
   const Content photo = picture("photo250k_tail", 15, 17500, 800), even = picture("photo250k_even", 15, 16800, 16800);
   if (mode == "spare") {
     for (uint32_t repair : {0u, 10u, 20u, 30u, 40u, 60u, 80u, 100u})
@@ -277,6 +371,25 @@ int main(int argc, char **argv) {
       for (double rate : {7.0, 8.0, 10.0, 15.0})
         for (double p : {0.0, 0.15, 0.3})
           row(voice, {"d" + std::to_string(density) + "r" + std::to_string(int(rate)), 80, density, rate}, "independent", p, independent(p), trials);
+  } else if (mode == "continuity") {
+    // Sound played by the receiver's rule, which never skips and waits for a lead when it runs dry: twenty-two seconds at
+    // 4.3 KB a second, by spare, at the start settings and around them, as the camera misses a share of codes or an
+    // outage of a few seconds comes on top.
+    const Content voice = sound("voice22s", 22, 1, 4300);
+    for (const auto &[density, rate] : {std::pair<uint32_t, double>{840, 8}, {1260, 8}, {840, 15}})
+      for (uint32_t repair : {80u, 60u, 40u, 25u, 10u, 0u}) {
+        const Setting setting{"d" + std::to_string(density) + "r" + std::to_string(int(rate)) + "s" + std::to_string(repair), repair, density, rate};
+        for (double p : {0.0, 0.15, 0.3}) continuity(voice, setting, "independent", p, independent(p), trials);
+        continuity(voice, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
+      }
+    // The same twenty-two seconds at 16 and 8 kbit/s, which is what a lower rendition of the sound would be.
+    for (const auto &[kbit, bytes] : {std::pair<int, double>{16, 2150}, {8, 1075}})
+      for (uint32_t repair : {80u, 40u, 10u}) {
+        const Content low = sound("voice22s_" + std::to_string(kbit) + "k", 22, 1, bytes);
+        const Setting setting{"d840r8s" + std::to_string(repair), repair, 840, 8};
+        for (double p : {0.0, 0.15, 0.3}) continuity(low, setting, "independent", p, independent(p), trials);
+        continuity(low, setting, "outage3s", 0.2, bursts(0.2, 25, 3), trials);
+      }
   } else if (mode == "speed") {
     // What the camera takes in: about 12 distinct codes a second, so faster than that only repeats codes.
     for (double rate : {4.0, 6.0, 8.0, 10.0, 12.0, 15.0}) {

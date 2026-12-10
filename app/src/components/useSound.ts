@@ -1,11 +1,13 @@
-// Plays received sound: from the piece that came first, while more arrives, skipping a piece that is
-// late for as long as it lasts and then leaving its place silent, and round again once it is all here
-// (lib/playorder.ts). Says where playback is and whether it is waiting for a piece.
+// Plays received sound: from the piece that came first, while more arrives, in order and never skipping: when the
+// next piece is not there it waits, and goes on once enough has built up (lib/buffering.ts) for it to keep ahead of
+// what is still to come. Round again once it is all here (lib/playorder.ts). Says where playback is and whether it is
+// waiting for a piece.
 // `paused` holds it while the code it comes from is out of view.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import audio from '../../modules/steganoscope-audio';
-import { nextPiece, passOver } from '../lib/playorder.ts';
+import { Arrivals, enough } from '../lib/buffering.ts';
+import { nextPiece } from '../lib/playorder.ts';
 import { ScanLog } from '../lib/scanlog.ts';
 import type { Item } from '../lib/receive.ts';
 
@@ -24,35 +26,33 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
 
   useEffect(() => {
     if (!id) return;
-    let queued: number | null = null, at = 0, waitingSince = 0, slotSince = 0; // the second is since the place being waited for began
+    let queued: number | null = null, at = 0, waitingSince = 0, played = 0; // `played`: pieces queued since the start
+    const arrivals = new Arrivals();
     const tick = () => {
       const now = latest.current;
       if (now?.id !== id) return;
       if (seeking.current !== null) {
         const to = seeking.current;
         seeking.current = null;
-        if (now.parts[to]) { audio.stop(); audio.play(now.parts[to]!, to); queued = to; at = to * now.header.height; setState({ id, at, waiting: false }); }
+        if (now.parts[to]) { audio.stop(); audio.play(now.parts[to]!, to); queued = to; played = 1; at = to * now.header.height; setState({ id, at, waiting: false }); }
       }
       if (held.current) return;
+      arrivals.note(now.parts, Date.now());
       let playing = audio.status();
       if (playing.ahead < 1) {
         const next = nextPiece(queued, now);
-        if (next !== null) {
+        // Going on from a piece that is playing is always fine; starting, or starting again after running dry, waits for a lead.
+        const dry = playing.tag < 0;
+        if (next !== null && (!dry || enough(now.parts, next, Math.max(0, now.parts.length - played), arrivals.rate(Date.now()), now.header.height))) {
           audio.play(now.parts[next]!, next);
           queued = next;
+          played++;
           playing = audio.status();
         }
       }
       if (playing.tag >= 0) at = Math.min(now.header.width, playing.tag * now.header.height + playing.ms);
       const waiting = playing.tag < 0;
       if (waiting && !waitingSince) waitingSince = Date.now();
-      if (!waiting) slotSince = 0;
-      else {
-        if (!slotSince) slotSince = Date.now();
-        // A piece that is late is waited for as long as it lasts; its place then goes by in silence.
-        const gone = queued === null ? null : passOver(queued, now, Date.now() - slotSince, now.header.height);
-        if (gone !== null) { queued = gone; slotSince = Date.now(); at = Math.min(now.header.width, (gone + 1) * now.header.height); }
-      }
       if (!waiting && waitingSince) { ScanLog.note('wait', Date.now() - waitingSince); waitingSince = 0; } // for measuring the spinner
       setState({ id, at, waiting });
     };

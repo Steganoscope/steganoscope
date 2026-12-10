@@ -8,8 +8,10 @@ Point the camera at a QR stream. What is being sent appears on the code itself a
 picture prints over it from the top down, a message types itself within a second of arriving, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
 a picture or sound joined halfway is filled in from there, and its beginning comes round
-afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
-then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
+afterwards. Sound plays in order and never skips: when the next piece has not arrived it waits, and goes on once
+enough has built up to keep ahead of the pieces still to come at the rate they have been arriving, so
+it does not run dry again at once. One that joins in the middle plays on to the end, and the beginning
+arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
 each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
 are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
 blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's

@@ -33,10 +33,13 @@ itself: they keep the format from changing unnoticed, and are not an independent
 different settings of the sender: it sends and receives real codes and models only the camera (independent
 misses, or outages of some seconds), starting at a random point of the round. It prints CSV with the mean,
 median, 90th and 99th percentile of the time, and for sound the time spent waiting for pieces, and the
-silence and pieces left out when each late piece is waited for no longer than it lasts. Build it as
+silence and pieces left out when each late piece is waited for no longer than it lasts. Its `continuity`
+mode instead plays sound by the receiver's rule (never skipping, waiting for a lead when it runs dry) and
+reports when sound starts, how long and how often it waits after that, and when the first round ends.
+Build it as
 the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,
 `schedule`, `audio`, `pieces` (piece lengths), `preroll` (pieces in hand before sound starts), `burst`,
-`middle` (sound by code size and speed) or `speed` and a number of trials (200 by default).
+`middle` (sound by code size and speed), `continuity` (sound played by the receiver's rule) or `speed` and a number of trials (200 by default).
 
 ## Keys
 
