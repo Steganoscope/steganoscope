@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { levelsOfKbps, parseKbps, soundSchedule, soundView, LOW_ROUNDS, MIN_PIECES } from '../src/lib/soundrungs.ts';
+import { levelsOfKbps, parseKbps, soundClarity, soundHoles, soundSchedule, soundView, LOW_ROUNDS, MIN_PIECES } from '../src/lib/soundrungs.ts';
 import type { Item } from '../src/lib/receive.ts';
 
 const item = (levels: string, segments: number, have: number[], first = 0): Item => {
@@ -42,6 +42,19 @@ test('where someone came in and where the sender is are places in the clip', () 
   assert.equal(v.latest, 2);
 });
 
+test('sound starts where the lowest rung came in, which then runs ahead of it, rather than at whatever piece came first', () => {
+  // Rungs of 4 pieces; a piece of the middle rung (6, second 2) came first, then the lowest rung's second 1.
+  const it = { ...item('kbps:8,16,32', 12, [6, 1], 6), low: 1 };
+  assert.equal(soundView(it).first, 1);
+  assert.equal(soundView({ ...it, low: undefined }).first, 2, 'with none of the lowest rung yet, where it came in');
+});
+
+test('how clear each second is: 0 for the lowest rung to 1 for the top, nothing where it has not come', () => {
+  assert.deepEqual(soundClarity(item('kbps:8,16,32', 12, [0, 1, 2, 5, 11])), [0, 0.5, 0, 1]);
+  assert.deepEqual(soundClarity(item('kbps:8,16', 6, [1, 5])), [undefined, 0, 1]);
+  assert.deepEqual(soundClarity(item('', 4, [1, 3])), [undefined, 1, undefined, 1], 'a sound of one rung is as clear as it gets');
+});
+
 test('the schedule: every segment, the lowest rung several times round, each rung in time order', () => {
   const n = MIN_PIECES + 2, order = soundSchedule(n, 3);
   assert.equal(order.length, n * (LOW_ROUNDS + 2));
@@ -69,4 +82,14 @@ test('the rounds of the lowest rung are spread over the loop', () => {
 
 test('one rung needs no schedule', () => {
   assert.deepEqual(soundSchedule(20, 1), []);
+});
+
+test('holes are the few seconds missing between seconds that have come', () => {
+  assert.deepEqual(soundHoles(item('', 8, [0, 1, 3, 4])), [2]);
+  assert.deepEqual(soundHoles(item('', 8, [0, 1, 4, 5])), [2, 3], 'a hole of two');
+  assert.deepEqual(soundHoles(item('', 12, [0, 1, 6, 7])), [], 'too long to be left out, so not a hole but what is yet to come');
+  assert.deepEqual(soundHoles(item('', 8, [2, 3])), [], 'the edges are not holes');
+  assert.deepEqual(soundHoles(item('', 8, [])), []);
+  // in rungs, a second is here if any rung has it: of 4 seconds, the lowest rung's first and last and the middle rung's third
+  assert.deepEqual(soundHoles(item('kbps:8,16', 8, [0, 3, 6])), [1]);
 });

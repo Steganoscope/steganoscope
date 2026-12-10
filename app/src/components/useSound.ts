@@ -1,12 +1,12 @@
-// Plays received sound: from the piece that came first, each second from the best rung that has arrived for it, while more arrives, in order and never skipping: when the
-// next piece is not there it waits, and goes on once enough has built up (lib/buffering.ts) for it to keep ahead of
+// Plays received sound: from where the plainest rung came in, each second from the best rung that has arrived for it, while more arrives, in order: when the
+// next piece is not there it waits, leaves a short hole out after a moment (lib/buffering.ts), and goes on once enough has built up (lib/buffering.ts) for it to keep ahead of
 // what is still to come. Round again once it is all here (lib/playorder.ts). Says where playback is and whether it is
 // waiting for a piece.
 // `paused` holds it while the code it comes from is out of view.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import audio from '../../modules/steganoscope-audio';
-import { Arrivals, enough } from '../lib/buffering.ts';
+import { Arrivals, enough, pastHole } from '../lib/buffering.ts';
 import { nextPiece } from '../lib/playorder.ts';
 import { soundView } from '../lib/soundrungs.ts';
 import { ScanLog } from '../lib/scanlog.ts';
@@ -27,7 +27,7 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
 
   useEffect(() => {
     if (!id) return;
-    let queued: number | null = null, at = 0, waitingSince = 0, played = 0; // `played`: pieces queued since the start
+    let queued: number | null = null, at = 0, waitingSince = 0, played = 0, missingSince = 0; // `played`: pieces queued since the start
     const arrivals = new Arrivals();
     const tick = () => {
       const raw = latest.current;
@@ -42,7 +42,13 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
       arrivals.note(now.parts, Date.now());
       let playing = audio.status();
       if (playing.ahead < 1) {
-        const next = nextPiece(queued, now);
+        let next = nextPiece(queued, now);
+        // A piece that does not come is waited for a moment, then a short hole is left out.
+        if (next === null && queued !== null) {
+          if (!missingSince) missingSince = Date.now();
+          next = pastHole(now.parts, queued, Date.now() - missingSince);
+        }
+        if (next !== null) missingSince = 0;
         // Going on from a piece that is playing is always fine; starting, or starting again after running dry, waits for a lead.
         const dry = playing.tag < 0;
         if (next !== null && (!dry || enough(now.parts, next, Math.max(0, now.parts.length - played), arrivals.rate(Date.now()), now.header.height))) {

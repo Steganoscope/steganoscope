@@ -16,7 +16,7 @@ import { Slider } from '../components/Slider.tsx';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import { engine, type Sender } from '../lib/engine.ts';
 import { outgoing } from '../lib/outbox.ts';
-import { SPEEDS, START_SPEED, offered, startBlock } from '../lib/notches.ts';
+import { SPEEDS, START_SPEED, marks, offered, over, startBlock } from '../lib/notches.ts';
 import { soundSpare } from '../lib/spare.ts';
 import { approx, heavy, seconds } from '../lib/leadtime.ts';
 import { Pacing } from '../lib/pacing.ts';
@@ -52,6 +52,7 @@ export default function Broadcast() {
   const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
   // A long broadcast is marked, with about how long, as the sliders are moved; nothing stops it.
   const bytesPerCode = blocks[density] ?? block, long = !!sender && heavy(total, SPEEDS[speed], bytesPerCode);
+  const tooMuch = over(SPEEDS[speed], bytesPerCode);
   const takes = approx(seconds(total, SPEEDS[speed], bytesPerCode));
   const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
   perSecond.current = SPEEDS[speed];
@@ -125,14 +126,15 @@ export default function Broadcast() {
         <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}
           accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'}>
           <SymbolView name={icons.slow} size={22} tintColor={grey} />
-          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed} />
+          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed}
+            zone={SPEEDS.map(s => over(s, bytesPerCode))} />
           <SymbolView name={icons.fast} size={22} tintColor={grey} />
         </View>
         {!fixed && (
           <View style={[row, { width: track }]}>
             <Squares across={3} />
             <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
-              onChange={i => setBlock(blocks[i])} />
+              onChange={i => setBlock(blocks[i])} zone={blocks.map(b => over(SPEEDS[speed], b))} />
             <Squares across={5} />
           </View>
         )}
@@ -140,13 +142,10 @@ export default function Broadcast() {
           <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}${long ? `, about ${takes} to send` : ''}`}>
             <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : 'text']} size={22} tintColor={grey} />
             <Caption color={grey} size={15}>{kb(total)}</Caption>
-            {long && (
-              <>
-                <SymbolView name={icons.warning} size={20} tintColor={amber} style={{ marginLeft: 4 }} />
-                <SymbolView name={icons.clock} size={20} tintColor={amber} />
-                <Caption color={amberText} size={15}>≈ {takes}</Caption>
-              </>
-            )}
+            {marks(tooMuch, long).map((name, i) => (
+              <SymbolView key={name} name={icons[name]} size={20} tintColor={amber} style={i === 0 ? { marginLeft: 4 } : undefined} />
+            ))}
+            {long && <Caption color={amberText} size={15}>≈ {takes}</Caption>}
           </View>
         ) : (
           <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>

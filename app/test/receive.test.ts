@@ -11,7 +11,7 @@ function standIn() {
     push(raw) {
       const [id, n] = raw.split(' '), unit = Number(n);
       if (!n) return null;
-      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : 3, width: 0, height: 0, levels: "",
+      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : id === 'ladder' ? 6 : 3, width: 0, height: 0, levels: id === 'ladder' ? 'kbps:8,16' : "",
         wave: new Uint8Array(0), content: new Uint8Array(id === 'short' ? [9] : []) };
       const base = { id, unit };
       if (id === 'bad') return { ...base, status: 'failed', error: 'a key this build does not have' } satisfies Arrival;
@@ -64,4 +64,16 @@ test('dismissed, a broadcast still in view is received again from the start', ()
   assert.equal(reception.shown.kind, 'waiting');
   reception.scan('short 0', 100);
   assert.equal(item(reception).id, 'short');
+});
+
+test('of sound in rungs, where the lowest rung came in is kept, for starting there', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('ladder 0');
+  assert.equal(item(reception).low, undefined, 'none of the lowest rung yet');
+  reception.scan('ladder 5'); // segment 4, of the second rung (segments 3 to 5)
+  assert.equal(item(reception).low, undefined);
+  reception.scan('ladder 2'); // segment 1, of the first
+  reception.scan('ladder 3'); // segment 2, the first again
+  assert.equal(item(reception).low, 1, 'the first of the lowest rung to arrive, not the first of all');
+  assert.equal(item(reception).first, 4);
 });

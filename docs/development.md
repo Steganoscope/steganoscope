@@ -34,7 +34,7 @@ different settings of the sender: it sends and receives real codes and models on
 misses, or outages of some seconds), starting at a random point of the round. It prints CSV with the mean,
 median, 90th and 99th percentile of the time, and for sound the time spent waiting for pieces, and the
 silence and pieces left out when each late piece is waited for no longer than it lasts. Its `continuity`
-mode instead plays sound by the receiver's rule (never skipping, waiting for a lead when it runs dry) and
+mode instead plays sound by a stricter rule than the receiver's (leaving no hole out, waiting for a lead when it runs dry) and
 reports when sound starts, how long and how often it waits after that, and when the first round ends.
 Build it as
 the test is built, with `bench.cpp` in place of `test.cpp` and `-pthread`, and run it with `spare`,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Arrivals, MARGIN, ahead, enough } from '../src/lib/buffering.ts';
+import { Arrivals, HOLE_MS, MARGIN, MAX_HOLE, ahead, enough, pastHole } from '../src/lib/buffering.ts';
 
 const parts = (here: number[], n = 10) => Array.from({ length: n }, (_, i) => (here.includes(i) ? new Uint8Array(1) : undefined));
 
@@ -47,4 +47,15 @@ test('with everything in hand it starts at once, and the last pieces need no mar
 
 test('the margin is one piece', () => {
   assert.equal(MARGIN, 1);
+});
+
+test('a short hole is waited for a moment, then left out; a long one is waited for', () => {
+  assert.equal(pastHole(parts([3, 5]), 3, HOLE_MS - 1), null, 'not yet: the piece may still come');
+  assert.equal(pastHole(parts([3, 5]), 3, HOLE_MS), 5, 'one second missing: play on from the next that is here');
+  assert.equal(pastHole(parts([3, 6]), 3, HOLE_MS), 6, 'two missing');
+  assert.equal(pastHole(parts([3, 4]), 3, HOLE_MS), 4, 'nothing missing: the next piece');
+  assert.equal(pastHole(parts([3, 3 + MAX_HOLE + 1]), 3, HOLE_MS), 3 + MAX_HOLE + 1, 'as many as the most that is left out');
+  assert.equal(pastHole(parts([3, 3 + MAX_HOLE + 2]), 3, HOLE_MS), null, 'a longer hole is never left out');
+  assert.equal(pastHole(parts([3]), 3, 60_000), null, 'nothing beyond it has come');
+  assert.equal(pastHole(parts([8, 0]), 8, HOLE_MS), 0, 'round the end');
 });

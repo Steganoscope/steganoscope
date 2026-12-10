@@ -697,6 +697,26 @@ static void streaming() {
       const size_t from = code.find('/', code.find('/') + 1) + 1;
       return uint32_t(std::stoul(code.substr(from, code.find('/', from) - from)));
     };
+    {  // The plainest rung is what a listener starts from and cannot skip past, so it gets more spare than the rest: over many
+       // loops its pieces are sent more codes each than those of the other rungs, whose pieces are of the same size here.
+      std::vector<Bytes> segs;
+      for (int r = 0; r < 3; r++)
+        for (int i = 0; i < 8; i++) segs.push_back(noise(2400, 800 + r * 10 + i));
+      Header h{"v.aac", "audio/aac", 0, 8192, 1024};
+      h.levels = "kbps:8,16,32";
+      Sender tx(id, h, segs, nullptr, 80);
+      std::map<uint32_t, int> codes;
+      for (int n = 0; n < 6000; n++) {
+        const std::string c = tx.next(840);
+        const size_t from = c.find('/', c.find('/') + 1) + 1;
+        codes[uint32_t(std::stoul(c.substr(from, c.find('/', from) - from)))]++;
+      }
+      double low = 0, rest = 0;
+      for (uint32_t u = 1; u <= 8; u++) low += codes[u] / 8.0;
+      for (uint32_t u = 9; u <= 24; u++) rest += codes[u] / 16.0;
+      CHECK(low >= 1.1 * rest, "sound ladder: the plainest rung gets more spare, " + std::to_string(low) + " codes a piece against " + std::to_string(rest));
+      CHECK(low <= 1.4 * rest, "sound ladder: and not much more than it needs, " + std::to_string(low) + " against " + std::to_string(rest));
+    }
     {  // The order is followed: what is sent first is what the order starts with.
       std::vector<uint32_t> reverse(12);
       for (uint32_t i = 0; i < 12; i++) reverse[i] = 11 - i;

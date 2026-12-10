@@ -2,7 +2,7 @@
 // A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
 // sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
 // plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
-import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { Canvas, Circle, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
@@ -13,7 +13,7 @@ import { between, homography, locate, type Quad } from '../lib/quad.ts';
 import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
 import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
-import { soundView } from '../lib/soundrungs.ts';
+import { soundClarity, soundHoles, soundView } from '../lib/soundrungs.ts';
 import { shown, type Span } from '../lib/markup.ts';
 import { sheetSpans, spoken } from '../lib/sheet.ts';
 import { LAG, TICK, typedStep } from '../lib/typing.ts';
@@ -22,7 +22,7 @@ import { join } from '../lib/segments.ts';
 const SIDE = 1000, EDGE = 50; // the code, and the white margin around it that the content covers too
 const FULL = SIDE + 2 * EDGE;
 const BAR = bar(SIDE, EDGE); // the bar of a long text, at its right edge
-const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8';
+const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8', AMBER_DOT = '#F5A524';
 
 type Sound = { at: number; waiting: boolean; seek: (piece: number) => void };
 type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void };
@@ -423,29 +423,35 @@ function label(text: string, align: TextAlign) {
 }
 
 function Heard({ item: raw, at }: { item: Item; at: number }) {
-  const item = soundView(raw);
+  const item = soundView(raw), clarity = soundClarity(raw);
   const { width: length, height: piece, wave } = item.header;
   const bars = wave.length || 1, column = FULL / bars;
   const share = length ? Math.min(1, at / length) : 0;
   // What has arrived is drawn, whether or not it has been played: the columns of every piece that is here.
-  const columns: number[] = [];
+  const columns: number[] = [], clear: number[] = []; // `clear`: how clear the second of each column is
+  // Faint and thin where only the plainest version has come, full and solid where the best has.
+  const faint = (c: number) => 0.35 + 0.65 * c, thin = (c: number) => 0.42 + 0.58 * c;
   const per = length && piece ? (piece / length) * bars : bars; // columns in one piece
   item.parts.forEach((part, k) => {
     if (!part) return;
     const from = Math.floor(k * per), to = k === item.parts.length - 1 ? bars : Math.min(bars, Math.floor((k + 1) * per));
-    for (let i = from; i < to; i++) columns.push(i);
+    for (let i = from; i < to; i++) { columns.push(i); clear[i] = clarity[k] ?? 1; }
   });
   const here = new Set(columns);
+  // A second missing between seconds that have come: an empty slot with an amber dot, on the column that holds it.
+  const dots = [...new Set(soundHoles(raw).map(k => Math.min(bars - 1, Math.floor((k + 0.5) * per))))];
   const time = useMemo(() => label(clock(at), TextAlign.Left), [clock(at)]);
   const total = useMemo(() => label(clock(length), TextAlign.Right), [length]);
   return (
     <>
-      {columns.map(i => <Rect key={i} x={-EDGE + i * column} y={-EDGE} width={column + 1} height={FULL} color={BACK} />)}
+      {[...columns, ...dots.filter(i => !here.has(i))].map(i => <Rect key={i} x={-EDGE + i * column} y={-EDGE} width={column + 1} height={FULL} color={BACK} />)}
       {columns.map(i => {
         const tall = 30 + ((wave[i] ?? 0) / 255) * 520;
-        return <Rect key={i} x={-EDGE + i * column + column * 0.18} y={(SIDE - tall) / 2} width={column * 0.64} height={tall}
-          color={(i + 0.5) / bars <= share ? MARK : '#EEF3F6AA'} />;
+        const wide = column * 0.64 * thin(clear[i]);
+        return <Rect key={i} x={-EDGE + i * column + (column - wide) / 2} y={(SIDE - tall) / 2} width={wide} height={tall}
+          opacity={faint(clear[i])} color={(i + 0.5) / bars <= share ? MARK : '#EEF3F6AA'} />;
       })}
+      {dots.map(i => <Circle key={`h${i}`} cx={-EDGE + (i + 0.5) * column} cy={SIDE / 2} r={Math.max(5, column * 0.5)} color={AMBER_DOT} />)}
       {here.has(1) && <Paragraph paragraph={time} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
       {here.has(bars - 2) && <Paragraph paragraph={total} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
       {at > 0 && <Rect x={-EDGE + share * FULL - 4} y={-EDGE} width={8} height={FULL} color={MARK} />}

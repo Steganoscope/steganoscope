@@ -3,6 +3,7 @@
 // `levels` is `kbps:` and the rates, lowest first; the segments are the pieces of the lowest rung, then those of the
 // next, and so on, every rung of as many pieces. No React Native imports, so it is tested in Node
 // (test/soundrungs.test.ts).
+import { MAX_HOLE } from './buffering.ts';
 import type { Item } from './receive.ts';
 
 // The rungs made, and the rate each is encoded at (the encoder takes 8 kbit/s only at 8 or 11 kHz, 16 at 24 kHz and
@@ -34,6 +35,9 @@ export function parseKbps(levels: string, segments: number): { kbps: number[]; c
   return { kbps, count: segments / kbps.length };
 }
 
+// Sound starts where the lowest rung came in, not at whatever piece came first: that rung goes round several times a
+// loop, in time order, faster than it plays, so from there on it stays ahead of the play head, where a piece of another
+// rung has nothing of its neighbours coming with it.
 // What a listener has: one piece for each second of the clip, the best rung that has arrived for it. A sound of one rung
 // is returned as it is.
 export function soundView(item: Item): Item {
@@ -46,7 +50,33 @@ export function soundView(item: Item): Item {
     for (let r = kbps.length - 1; r >= 0 && !best; r--) best = item.parts[r * count + t];
     parts.push(best);
   }
-  return { ...item, parts, got: parts.filter(Boolean).length, first: item.first % count, latest: item.latest % count };
+  return { ...item, parts, got: parts.filter(Boolean).length, first: (item.low ?? item.first) % count, latest: item.latest % count };
+}
+
+// How clear each second of the clip is, from 0 for the lowest rung to 1 for the top one, and undefined where nothing has
+// come: what the sound view draws it by. A sound of one rung is as clear as it gets.
+export function soundClarity(item: Item): (number | undefined)[] {
+  const rungs = parseKbps(item.header.levels, item.parts.length);
+  if (!rungs) return item.parts.map(p => (p ? 1 : undefined));
+  const { kbps, count } = rungs, out: (number | undefined)[] = [];
+  for (let t = 0; t < count; t++) {
+    let best = -1;
+    for (let r = kbps.length - 1; r >= 0 && best < 0; r--) if (item.parts[r * count + t]) best = r;
+    out.push(best < 0 ? undefined : best / (kbps.length - 1));
+  }
+  return out;
+}
+
+// The seconds missing between seconds that have come, as numbers of pieces of the sound view: no more in a row than the
+// player leaves out (MAX_HOLE). What is missing at an edge, or in a longer stretch, is what is yet to arrive, not a hole.
+export function soundHoles(item: Item): number[] {
+  const out: number[] = [];
+  let run: number[] = [], seen = false;
+  soundView(item).parts.forEach((part, k) => {
+    if (part) { if (seen && run.length <= MAX_HOLE) out.push(...run); run = []; seen = true; }
+    else if (seen) run.push(k);
+  });
+  return out;
 }
 
 // The order a loop is sent in, as numbers of segments: the entries of each rung, in time order, spread evenly over the

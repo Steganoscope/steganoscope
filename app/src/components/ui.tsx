@@ -43,6 +43,7 @@ export const icons = {
   chevron: { ios: 'chevron.right', android: 'chevron_right' },
   warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
   clock: { ios: 'clock', android: 'schedule' },
+  code: { ios: 'qrcode', android: 'qr_code' },
   waveform: { ios: 'waveform', android: 'graphic_eq' },
   text: { ios: 'text.alignleft', android: 'notes' },
   bolt: { ios: 'bolt.fill', android: 'bolt' },

@@ -69,6 +69,10 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
   else spread_ = true;
   if (!header.levels.empty() && header.mime.rfind("audio/", 0) != 0) group_ = LADDER_GROUP_CODES;
   const bool ladder = !header.levels.empty();
+  if (ladder && header.mime.rfind("audio/", 0) == 0 && header.levels.rfind("kbps:", 0) == 0) {
+    const size_t rungs = 1 + size_t(std::count(header.levels.begin(), header.levels.end(), ','));
+    if (rungs >= 2 && segments.size() % rungs == 0) lowUnits_ = uint32_t(segments.size() / rungs);
+  }
   const bool within = !ladder && segments.size() == 1 && segments[0].size() <= INLINE;
   if (segments.size() > MAX_SEGMENTS) throw std::invalid_argument("too many segments");
   if (!order.empty() && !within) {
@@ -133,7 +137,7 @@ void Sender::plan(uint32_t density) {
   for (const uint32_t slot : slots_) ordinary += (units_[slot].k + std::max(1u, density / units_[slot].b) - 1) / std::max(1u, density / units_[slot].b);
   for (size_t i = 1; i < n; i++) {
     const uint32_t extra = spare(units_[i], density);
-    rev_[i] = (units_[i].k * repair_ + 100 * extra - 1) / (100 * extra);
+    rev_[i] = (units_[i].k * repairOf(uint32_t(i)) + 100 * extra - 1) / (100 * extra);
   }
   const uint32_t every = std::max(1u, GROUP_CODES * 3 / 4);
   for (int round = 0; round < 3; round++) {
@@ -190,8 +194,8 @@ std::string Sender::next(uint32_t density) {
   }
   // What a unit gets in its group's turn: itself and a quarter of its spare, the rest being owed to it for
   // the turn of the next group. What fits in the header is short and comes round again at once: it needs no spare.
-  const uint32_t own = (repair_ + 2) / 4;
-  const auto quota = [&](const Unit &u) -> uint32_t { return n == 1 || spread_ ? u.k : u.k + (u.k * own + 99) / 100; };
+  const auto ownOf = [&](uint32_t unit) { return (repairOf(unit) + 2) / 4; };
+  const auto quota = [&](const Unit &u) -> uint32_t { return n == 1 || spread_ ? u.k : u.k + (u.k * ownOf(uint32_t(&u - units_.data())) + 99) / 100; };
   // Spare symbols owed to the units of the group before: one code of them every so often, among this group's.
   if (!late_.empty() && sinceLate_ >= lateEvery_) {
     sinceLate_ = 0;
@@ -238,8 +242,11 @@ std::string Sender::next(uint32_t density) {
       return out;
     }
     // Every unit of the group has had its turn: the next group. What is still owed to this one comes with it.
-    if (n > 1 && repair_ > own && !spread_)
-      for (uint32_t slot = first_; slot < end_; slot++) late_.push_back({slots_[slot], (units_[slots_[slot]].k * (repair_ - own) + 99) / 100});
+    if (n > 1 && !spread_)
+      for (uint32_t slot = first_; slot < end_; slot++) {
+        const uint32_t unit = slots_[slot], rest = repairOf(unit) - std::min(repairOf(unit), ownOf(unit));
+        if (rest > 0) late_.push_back({unit, (units_[unit].k * rest + 99) / 100});
+      }
     first_ = end_;
     end_ = 0;
     if (first_ >= slots_.size()) {

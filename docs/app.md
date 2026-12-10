@@ -8,10 +8,13 @@ Point the camera at a QR stream. What is being sent appears on the code itself a
 picture appears at once as a blurry whole over it and sharpens as pieces arrive, a message types itself within a second of arriving, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
 a picture joined at any point is blurry at first and sharpens from there, and sound joined halfway is filled in from there and its beginning comes round
-afterwards. Sound plays in order and never skips: when the next piece has not arrived it waits, and goes on once
+afterwards. Sound plays in order: when the next piece has not arrived it waits, leaves out a hole of up to three seconds after
+two seconds without it (a second that comes later is heard on the next round), waits for a longer one, and goes on once
 enough has built up to keep ahead of the pieces still to come at the rate they have been arriving, so
 it does not run dry again at once. Each second is played from the best of its versions that has arrived, so sound starts
-plain and gets clearer as better ones come in. One that joins in the middle plays on to the end, and the beginning
+plain and gets clearer as better ones come in. It starts where the plainest version is arriving, which goes round
+faster than it plays and so stays ahead of what is heard. In the wave, each second's column is faint and thin
+where only the plainest version has arrived and full and solid where the best has, so it fills in as it sharpens. A second missing between seconds that have come (up to three in a row) shows as an amber dot in an empty slot of the wave until it arrives. One that joins in the middle plays on to the end, and the beginning
 arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
 each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
 begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
@@ -52,4 +55,7 @@ slow the codes down with the speed slider (the upper one), or thin them out with
 then holds less and is easier to read. Either can be changed at any time without losing what the other
 phone already has. The lower slider offers only densities that make different codes, so a short message has
 fewer notches than a picture, always an odd number so that there is a middle one. What fits in a single
-code is shown as one still code, with no sliders at all.
+code is shown as one still code, with no sliders at all. A camera takes about 14 KB a second from a screen
+whatever is sent, so the notches of each slider that would pass that, given where the other one stands, are
+drawn amber on its track, with an amber ring round the knob when it is on one and an amber warning and code mark
+beside the size line; nothing stops it, the codes past what is read are only wasted.

@@ -158,7 +158,8 @@ These are what the app does; none of it is needed for a receiver to work.
   the smaller rungs several times, as long as that adds no more than a quarter to the loop. For sound in rungs it
   names each rung in time order, spread evenly over the loop, with the lowest rung going round six times and the others
   once, so that the lowest rung comes ahead of the listener faster than it plays and a loop is about two fifths longer
-  than the sound alone would make it. Every segment is named at
+  than the sound alone would make it. The pieces of the lowest rung also get half as much spare again as the rest, since a
+  listener starts from that rung and waits at a piece of it that has not come. Every segment is named at
   least once and at most eight times for each segment there is.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. Nothing else bounds the whole: how long it takes is up to the sender.
 

@@ -4,11 +4,13 @@ import { useRef, useState } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
 import { useColors } from './ui.tsx';
 
-const THICK = 44, KNOB = 28, TRACK = 6;
+const AMBER = '#F5A524', THICK = 44, KNOB = 28, TRACK = 6;
 
 type Props = {
   steps: number; value: number; label: string; valueText: string;
   onChange: (step: number) => void; onDone?: (step: number) => void;
+  // Steps that are marked, in amber on the track and round the knob (what a camera is not seen to read).
+  zone?: boolean[];
 };
 
 export function Slider(props: Props) {
@@ -40,6 +42,9 @@ export function Slider(props: Props) {
     });
   });
 
+  const centre = (k: number) => KNOB / 2 + (steps > 1 ? k / (steps - 1) : 0) * Math.max(0, length - KNOB);
+  // Each marked step is amber from halfway to the step before to halfway to the step after; at an end, to the end.
+  const marks = (props.zone ?? []).map((on, k) => !on ? null : { from: k === 0 ? 0 : (centre(k - 1) + centre(k)) / 2, to: k === steps - 1 ? length : (centre(k) + centre(k + 1)) / 2 });
   const along = (steps > 1 ? value / (steps - 1) : 1) * Math.max(0, length - KNOB);
 
   return (
@@ -55,7 +60,8 @@ export function Slider(props: Props) {
       <View pointerEvents="none" style={{ flex: 1 }}>
         <View style={[styles.track, { right: 0, backgroundColor: '#D5DEE4' }]} />
         <View style={[styles.track, { width: along + KNOB / 2, backgroundColor: c.accent }]} />
-        <View style={[styles.knob, { left: along, backgroundColor: c.accent }]} />
+        {marks.map((m, k) => m && <View key={k} style={[styles.track, { left: m.from, width: m.to - m.from, backgroundColor: AMBER }]} />)}
+        <View style={[styles.knob, { left: along, backgroundColor: c.accent }, props.zone?.[value] && { borderColor: AMBER }]} />
       </View>
     </View>
   );

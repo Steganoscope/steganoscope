@@ -2,6 +2,7 @@
 // the broadcast being received. Nothing is saved. No React Native imports, so it is tested in Node
 // (test/receive.test.ts).
 import type { Arrival, Header, StreamReceiver } from './engine.ts';
+import { parseKbps } from './soundrungs.ts';
 
 export type Item = {
   id: string;
@@ -10,6 +11,7 @@ export type Item = {
   got: number;                       // how many of them are here
   first: number;                     // the segment that came first: where someone joining late came in
   latest: number;                    // the segment that came last: where the sender is
+  low?: number;                      // of sound in rungs, the first segment of the lowest rung to come: where it is sweeping when joined
 };
 export type Shown = { kind: 'waiting' } | { kind: 'content'; item: Item } | { kind: 'error'; message: string };
 
@@ -73,6 +75,7 @@ export class Reception {
     if (index < 0 || index >= item.parts.length || item.parts[index]) return;
     item.parts[index] = data;
     if (item.got === 0) item.first = index;
+    if (item.low === undefined) { const r = parseKbps(item.header.levels, item.parts.length); if (r && index < r.count) item.low = index; }
     item.latest = index;
     item.got++;
   }

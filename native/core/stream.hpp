@@ -43,6 +43,9 @@ inline constexpr uint32_t GROUP_CODES = 100;
 // Sound is heard in order, so its pieces are sent a few at a time, each finishing before the next: in a
 // large group they would all come in together at its end. A group is at least one piece.
 inline constexpr uint32_t SOUND_GROUP_CODES = 8;
+// Sound of several rungs starts from the plainest and cannot go on past one of its pieces that is missing, so that rung
+// is sent this much more spare than the rest, in per cent of the spare.
+inline constexpr uint32_t LOW_BOOST = 50;
 // A picture with rungs is drawn tile by tile, so its tiles are sent in groups of about this many codes, each tile
 // finishing before the next group's: in a large group they would all land together at its end.
 inline constexpr uint32_t LADDER_GROUP_CODES = 24;
@@ -75,6 +78,8 @@ class Sender {
     Bytes data;  // padded to k * b
   };
   std::string code(uint32_t unit, uint32_t seed, uint32_t symbols) const;
+  // The spare of a unit, in per cent: the transfer's, and more for the pieces of the plainest rung of sound (units 1 to lowUnits_).
+  uint32_t repairOf(uint32_t unit) const { return unit >= 1 && unit <= lowUnits_ ? repair_ * (100 + LOW_BOOST) / 100 : repair_; }
   // The symbols a spare code of `u` carries: as many as the density allows, but no more than opens the unit.
   static uint32_t spare(const Unit &u, uint32_t density) { return std::max(1u, std::min(density / u.b, u.k + SPARE_EXTRA)); }
   // A spare symbol set for a unit of an earlier group, still to be sent among the codes of this one.
@@ -88,7 +93,7 @@ class Sender {
   uint32_t repair_, group_ = GROUP_CODES, first_ = 0, end_ = 0, cursor_ = 0, pass_ = 0, sinceHeader_ = HEADER_EVERY, headerLeft_ = 0, headerSeed_ = 0, fresh_ = 1u << 20;
   std::vector<uint32_t> done_;  // symbols of each slot sent in the current group's turn
   std::vector<Late> late_;      // spare symbols owed to units of the groups before, one code at a time
-  uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0;
+  uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0, lowUnits_ = 0;
   // The spread schedule: how many spare codes each unit gets in a loop, and when they come.
   void plan(uint32_t density);
   std::string revisit(uint32_t density);

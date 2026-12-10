@@ -4,8 +4,8 @@ import type { Item } from './receive.ts';
 
 // Sound starts at once, from the first piece that has arrived, counting from where the sender was when it
 // came into view, then goes on in order. `after` is the place queued last, or null at the start. Returns
-// null to wait for the next piece: one that is missing is never skipped, but waited for and picked up when it
-// has arrived (lib/buffering.ts says when to go on). At the end it goes round to the beginning.
+// null to wait for the next piece: one that is missing is waited for and picked up when it has arrived
+// (lib/buffering.ts says when to go on, and when a short hole is left out). At the end it goes round to the beginning.
 export function nextPiece(after: number | null, { parts, first }: Item): number | null {
   const n = parts.length;
   if (after !== null) { const next = (after + 1) % n; return parts[next] ? next : null; }
