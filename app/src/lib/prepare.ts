@@ -1,8 +1,8 @@
 // Makes what was picked, shared, typed or recorded ready to broadcast.
 //
 // A camera's full picture would take minutes to send, and the other phone shows it no larger than its
-// screen, so a photo is made smaller first, and saved as WebP in strips that appear one by one. Saving
-// it anew also leaves behind what the camera noted in it, such as where it was taken. Pictures that
+// screen, so a photo is made smaller first, and saved as WebP in rungs of growing size, each cut into tiles that sharpen
+// it as they arrive (lib/ladder.ts). Saving it anew also leaves behind what the camera noted in it, such as where it was taken. Pictures that
 // move are left alone. Sound is saved anew too, small enough to arrive faster than it plays.
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -10,14 +10,15 @@ import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import audio from '../../modules/steganoscope-audio';
 import { busiest } from './detail.ts';
 import type { Content, Parcel } from './engine.ts';
-import { chunks, isMovingWebp, soundPieces, stripHeight, textPieces } from './segments.ts';
+import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
+import { chunks, isMovingWebp, soundPieces, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
 
-const LONG_SIDE = 1600, QUALITY = 0.7, STRIP_BYTES = 60000, SMALL = 6000, BARS = 48;
+const LONG_SIDE = 1600, QUALITY = 0.7, SMALL = 6000, BARS = 48, SMALL_RUNG_QUALITY = 0.6, PREVIEW_QUALITY = 0.4;
 
 const renamed = (name: string, ext: string) => name.replace(/(\.[^.]*)?$/, ext);
 const none = new Uint8Array(0);
-const plain = (c: Content, segments: Uint8Array[]): Parcel => ({ name: c.name, mime: c.mime, width: 0, height: 0, strip: 0, wave: none, segments });
+const plain = (c: Content, segments: Uint8Array[]): Parcel => ({ name: c.name, mime: c.mime, width: 0, height: 0, levels: '', wave: none, preview: none, segments, order: [] });
 
 // Runs `work` with scratch files that are gone afterwards. Each run has its own names, so that one that is
 // still working does not lose its files to another that has finished.
@@ -60,8 +61,8 @@ async function spot(bytes: Uint8Array) {
 }
 
 // What a photo looks like at each of `levels`, found quickly: the size of the whole picture saved at each (the
-// strips add little), a picture of the middle one to look at and, if asked, the same detail of each, as it
-// arrives, to compare their sharpness. `make(i)` then cuts the one chosen into the strips that are sent, which
+// tiles add little), a picture of the middle one to look at and, if asked, the same detail of each, as it
+// arrives, to compare their sharpness. `make(i)` then makes the rungs and cuts them into the tiles that are sent, which
 // is the slow part, so it is done for that one only.
 export type Look = { sizes: number[]; preview: Uint8Array; zooms: Uint8Array[]; make: (i: number) => Promise<Parcel> };
 
@@ -96,15 +97,26 @@ export const preparePhoto = (content: Content, levels = [0, 1, 2], zoom = true):
   const make = (i: number) => scratch(async (_, drop) => {
     const image = refs[i], whole = wholes[i], { quality } = LEVELS[levels[i]];
     const { width, height } = image, head = { name: renamed(content.name, '.webp'), mime: 'image/webp', width, height, wave: none };
-    if (whole.length <= SMALL) return { ...head, strip: 0, segments: [whole] };
-    for (let strip = stripHeight(height); ; strip = Math.ceil(strip / 2)) {
-      const segments: Uint8Array[] = [];
-      for (let y = 0; y < height; y += strip) {
-        const part = await ImageManipulator.manipulate(image).crop({ originX: 0, originY: y, width, height: Math.min(strip, height - y) }).renderAsync();
-        segments.push(await (await keep(drop, part, SaveFormat.WEBP, quality)).bytes());
-      }
-      if (strip <= 16 || segments.every(s => s.length <= STRIP_BYTES)) return { ...head, strip, segments };
+    if (whole.length <= SMALL) return { ...head, levels: '', preview: none, order: [], segments: [whole] };
+    const rungs = plan(width, height), segments: Uint8Array[] = [];
+    for (const [r, rung] of rungs.entries()) {
+      const top = r === rungs.length - 1, q = top ? quality : Math.min(quality, SMALL_RUNG_QUALITY);
+      const small = top ? image : await ImageManipulator.manipulate(image).resize({ width: rung.width, height: rung.height }).renderAsync();
+      for (let y = 0; y < rung.height; y += rung.tile)
+        for (let x = 0; x < rung.width; x += rung.tile) {
+          const part = await ImageManipulator.manipulate(small).crop({ originX: x, originY: y, width: Math.min(rung.tile, rung.width - x), height: Math.min(rung.tile, rung.height - y) }).renderAsync();
+          segments.push(await (await keep(drop, part, SaveFormat.WEBP, q)).bytes());
+        }
     }
+    // The smallest picture that fits the header: the largest of the sizes that comes within PREVIEW_BYTES.
+    let preview = none;
+    for (const side of PREVIEW_SIDES) {
+      const long = Math.max(width, height), w = Math.max(1, Math.round((width * side) / long)), h = Math.max(1, Math.round((height * side) / long));
+      const little = await ImageManipulator.manipulate(image).resize({ width: w, height: h }).renderAsync();
+      preview = await (await keep(drop, little, SaveFormat.WEBP, PREVIEW_QUALITY)).bytes();
+      if (preview.length <= PREVIEW_BYTES) break;
+    }
+    return { ...head, levels: levelsOf(rungs), preview, segments, order: schedule(rungs, segments.map(t => t.length)) };
   });
   return { sizes: wholes.map(w => w.length), preview, zooms, make };
 });
@@ -124,7 +136,7 @@ const sound = (content: Content) => scratch(async file => {
   source.write(content.bytes);
   const { wave } = await audio.shrink(source.uri, target.uri, BARS);
   const { pieces, pieceMs, ms } = soundPieces(await target.bytes());
-  return { name: renamed(content.name, '.aac'), mime: 'audio/aac', width: ms, height: pieceMs, strip: 0, wave: Uint8Array.from(wave), segments: pieces };
+  return { name: renamed(content.name, '.aac'), mime: 'audio/aac', width: ms, height: pieceMs, levels: '', wave: Uint8Array.from(wave), preview: none, segments: pieces, order: [] };
 });
 
 export async function prepare(content: Content): Promise<Parcel> {

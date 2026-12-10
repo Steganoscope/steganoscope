@@ -5,9 +5,9 @@ The app opens on the camera, ready to receive. It makes no network connections.
 ## Receive
 
 Point the camera at a QR stream. What is being sent appears on the code itself as it arrives: a
-picture prints over it from the top down, a message types itself within a second of arriving, and sound takes the code over from
+picture appears at once as a blurry whole over it and sharpens as pieces arrive, a message types itself within a second of arriving, and sound takes the code over from
 left to right as it plays. Missed codes do not matter, and you can start at any point of a broadcast:
-a picture or sound joined halfway is filled in from there, and its beginning comes round
+a picture joined at any point is blurry at first and sharpens from there, and sound joined halfway is filled in from there and its beginning comes round
 afterwards. Sound plays in order and waits for a piece that has not arrived for as long as it lasts,
 then leaves its place silent and goes on, so the sound keeps its time, and picks the piece up on the next round. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
 each, at the end of a line where it can be, and typed in from its beginning as the pieces arrive. A few marks
@@ -20,7 +20,8 @@ window stays where you put it until you double-tap the text, which sets it follo
 everything is there it rests at the top.
 When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
 
-**Save**, beside Broadcast, is greyed out while the ring around it fills. Once everything is there it
+**Save**, beside Broadcast, is greyed out while the ring around it fills. A picture can be saved as soon as it
+shows, as sharp as it is by then, and the ring goes on filling until it is whole; sound and text wait until everything is there. It
 opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
 a soft shadow, on a clear background), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
 arrived.

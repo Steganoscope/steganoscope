@@ -11,7 +11,7 @@ function standIn() {
     push(raw) {
       const [id, n] = raw.split(' '), unit = Number(n);
       if (!n) return null;
-      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : 3, width: 0, height: 0, strip: 0,
+      const header: Header = { name: id, mime: 'text/plain', segments: id === 'short' ? 0 : 3, width: 0, height: 0, levels: "",
         wave: new Uint8Array(0), content: new Uint8Array(id === 'short' ? [9] : []) };
       const base = { id, unit };
       if (id === 'bad') return { ...base, status: 'failed', error: 'a key this build does not have' } satisfies Arrival;

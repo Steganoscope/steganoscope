@@ -8,14 +8,14 @@ type Native = { ios: 'c++'; android: 'c++' }
 export type ArrivalStatus = 'ignored' | 'seen' | 'progress' | 'opened' | 'failed'
 
 // What is being broadcast (core/containers.hpp, Header). `content` holds it when it is short enough
-// to come with the header; `segments` is then 0.
+// to come with the header, and `segments` is then 0; with `levels` it is a preview instead.
 export interface ContentHeader {
   name: string
   mime: string
   segments: number
   width: number
   height: number
-  strip: number
+  levels: string
   wave: ArrayBuffer
   content: ArrayBuffer
 }
@@ -49,5 +49,6 @@ export interface Transfer extends HybridObject<Native> {
   readonly maxLen: number
   createReceiver(): TransferReceiver
   // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
-  createSender(name: string, mime: string, width: number, height: number, strip: number, wave: ArrayBuffer, segments: ArrayBuffer[], repair: number): TransferSender
+  // `levels` is how a picture's rungs are cut, and `preview` the small picture that travels in the header with it (both empty for what has none). `order` names the segments, from 0, in the order of a loop, a segment named twice being sent twice; empty: each once, in turn.
+  createSender(name: string, mime: string, width: number, height: number, levels: string, wave: ArrayBuffer, preview: ArrayBuffer, segments: ArrayBuffer[], order: number[], repair: number): TransferSender
 }

@@ -23,7 +23,8 @@ test('the core has the limits of the spec', () => {
   assert.match(stream, new RegExp(`SYMBOL = ${l.symbol}, MAX_UNIT = 1u << ${Math.log2(l['max-unit'])}, MAX_SEGMENTS = ${l['max-position']};`));
   assert.match(stream, new RegExp(`MAX_B = ${l['max-block']};`));
   assert.match(source('containers.cpp'), new RegExp(`NAME = ${p.header.limits['max-name']}`));
-  assert.match(source('containers.hpp'), new RegExp(`MAX_WAVE = ${p.header.limits['max-wave']};`));
+  assert.match(source('containers.hpp'), new RegExp(`MAX_WAVE = ${p.header.limits['max-wave']}, MAX_LEVELS = ${p.header.limits['max-levels']};`));
+  assert.match(stream, new RegExp(`MAX_PREVIEW_HEADER = ${p.header.limits['max-header']};`));
 });
 
 test('the units have the tags of the spec', () => {

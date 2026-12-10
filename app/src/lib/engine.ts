@@ -6,16 +6,17 @@ import { loadTransfer } from '@steganoscope/native';
 export type Content = { name: string; mime: string; bytes: Uint8Array };
 
 // The same, ready to broadcast: cut into segments that are each of use on arrival (lib/prepare.ts).
-// For a picture, width, height and the height of the strip each segment holds. For sound, width is its
-// length and height that of each segment, in milliseconds, and wave its loudness. A text has none of them: it is
-// cut into pieces of about a code (lib/segments.ts).
+// For a picture, width and height of the largest rung, `levels` how the rungs are cut (lib/ladder.ts) and `preview` the
+// small picture that comes in the header; `order` names the segments, from 0, in the order of a loop, one named twice
+// being sent twice (empty: each once). For sound, width is its length and height that of each segment, in
+// milliseconds, and wave its loudness. A text has none of them: it is cut into pieces of about a code (lib/segments.ts).
 export type Parcel = {
-  name: string; mime: string; width: number; height: number; strip: number;
-  wave: Uint8Array; segments: Uint8Array[];
+  name: string; mime: string; width: number; height: number; levels: string;
+  wave: Uint8Array; preview: Uint8Array; segments: Uint8Array[]; order: number[];
 };
 export type Header = {
-  name: string; mime: string; segments: number; width: number; height: number; strip: number;
-  wave: Uint8Array; content: Uint8Array; // content: all of it, when `segments` is 0
+  name: string; mime: string; segments: number; width: number; height: number; levels: string;
+  wave: Uint8Array; content: Uint8Array; // content: all of it when `segments` is 0, else the preview of a picture with levels
 };
 export type Arrival = {
   status: 'seen' | 'progress' | 'opened' | 'failed';
@@ -64,7 +65,7 @@ export const engine = {
   },
   // `repair` is the spare sent, in per cent.
   sender(p: Parcel, repair: number): Sender {
-    const s = need().createSender(p.name, p.mime, p.width, p.height, p.strip, buffer(p.wave), p.segments.map(buffer), repair);
+    const s = need().createSender(p.name, p.mime, p.width, p.height, p.levels, buffer(p.wave), buffer(p.preview), p.segments.map(buffer), p.order, repair);
     return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)) };
   },
 };

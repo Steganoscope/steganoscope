@@ -20,9 +20,11 @@ static ::steganoscope::Bytes copy(const std::shared_ptr<ArrayBuffer>& b) { retur
 std::shared_ptr<HybridTransferReceiverSpec> HybridTransfer::createReceiver() { return std::make_shared<HybridTransferReceiver>(); }
 
 std::shared_ptr<HybridTransferSenderSpec> HybridTransfer::createSender(const std::string& name, const std::string& mime, double width,
-                                                                       double height, double strip, const std::shared_ptr<ArrayBuffer>& wave,
+                                                                       double height, const std::string& levels,
+                                                                       const std::shared_ptr<ArrayBuffer>& wave,
+                                                                       const std::shared_ptr<ArrayBuffer>& preview,
                                                                        const std::vector<std::shared_ptr<ArrayBuffer>>& segments,
-                                                                       double repair) {
+                                                                       const std::vector<double>& order, double repair) {
   size_t total = 0;
   for (const auto& s : segments) total += s->size();
   if (segments.empty() || total > ::steganoscope::MAX_LEN) throw std::invalid_argument("too large to send");
@@ -34,15 +36,18 @@ std::shared_ptr<HybridTransferSenderSpec> HybridTransfer::createSender(const std
   header.mime = mime;
   header.width = whole(width, 0, 9999999, "width");
   header.height = whole(height, 0, 9999999, "height");
-  header.strip = whole(strip, 0, 9999999, "strip");
+  header.levels = levels;
   header.wave = copy(wave);
+  if (!levels.empty()) header.content = copy(preview);
+  std::vector<uint32_t> turns;
+  for (const double s : order) turns.push_back(whole(s, 0, ::steganoscope::MAX_SEGMENTS, "order"));
 
   ::steganoscope::TransferId id;
   std::random_device random;
   for (auto& b : id) b = uint8_t(random());
   const auto keys = appKeys();
   return std::make_shared<HybridTransferSender>(
-      ::steganoscope::Sender(id, header, parts, keys.empty() ? nullptr : &keys.front(), whole(repair, 0, 200, "repair")));
+      ::steganoscope::Sender(id, header, parts, keys.empty() ? nullptr : &keys.front(), whole(repair, 0, 200, "repair"), turns));
 }
 
 HybridTransferReceiver::HybridTransferReceiver() : HybridObject(TAG), rx_(appKeys()) {}
@@ -62,7 +67,7 @@ Arrival HybridTransferReceiver::push(const std::string& code, double now) {
   Arrival out(status(a.status), a.id, a.unit, std::nullopt, std::nullopt, std::nullopt);
   if (a.header) {
     const auto& h = *a.header;
-    out.header = ContentHeader(h.name, h.mime, h.segments, h.width, h.height, h.strip, ArrayBuffer::copy(h.wave), ArrayBuffer::copy(h.content));
+    out.header = ContentHeader(h.name, h.mime, h.segments, h.width, h.height, h.levels, ArrayBuffer::copy(h.wave), ArrayBuffer::copy(h.content));
   } else if (a.status == ::steganoscope::Arrived::Opened) {
     out.data = ArrayBuffer::copy(a.data);
   }

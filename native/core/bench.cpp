@@ -37,7 +37,7 @@ Bytes noise(size_t n, uint32_t seed) {
 
 // A picture of `pieces` strips of about `piece` bytes; the last holds `last` bytes.
 Content picture(const std::string &name, uint32_t pieces, uint32_t piece, uint32_t last) {
-  Content c{name, Header{"photo.webp", "image/webp", 0, 1600, 1200, 100}, {}};
+  Content c{name, Header{"photo.webp", "image/webp", 0, 1600, 1200}, {}};
   for (uint32_t i = 0; i < pieces; i++) c.segments.push_back(noise(i + 1 == pieces ? last : piece, 100 + i));
   return c;
 }

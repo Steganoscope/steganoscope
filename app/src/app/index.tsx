@@ -24,6 +24,7 @@ import { engine } from '../lib/engine.ts';
 import { cannot, sendFile, watchPreparing } from '../lib/outbox.ts';
 import { toQuad, type Point, type Quad } from '../lib/quad.ts';
 import { complete, Reception, type Shown } from '../lib/receive.ts';
+import { previewing } from '../lib/layers.ts';
 import { forgetSaved, prepareSave } from '../lib/save.ts';
 import { FILES } from '../lib/shared.ts';
 import { ScanLog } from '../lib/scanlog.ts';
@@ -210,7 +211,7 @@ export default function Camera() {
         <View style={{ alignSelf: 'stretch', alignItems: 'center' }} pointerEvents="box-none">
           <RoundButton icon="broadcast" title="Broadcast" onPress={() => setChoosing(true)} />
           {(item || shown.kind === 'error') && <View style={styles.close}><CloseButton onPress={startOver} /></View>}
-          {item && <View style={styles.save}><SaveButton progress={item.got / item.parts.length} onPress={save} /></View>}
+          {item && <View style={styles.save}><SaveButton progress={item.got / item.parts.length} early={previewing(item)} onPress={save} /></View>}
         </View>
       </View>
       {!asking && !preparing && <Hint hint={hint} />}

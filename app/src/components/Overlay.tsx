@@ -6,7 +6,7 @@ import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, Rect, Rou
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { picture } from '../lib/pictures.ts';
+import { picture, type Part } from '../lib/pictures.ts';
 import { MuteButton, PauseButton } from './Controls.tsx';
 import { glide } from '../lib/glide.ts';
 import { between, homography, locate, type Quad } from '../lib/quad.ts';
@@ -164,36 +164,49 @@ const styles = StyleSheet.create({
 
 // ---- Pictures ---------------------------------------------------------------------------------
 
+const FADE = 330; // a tile that lands fades in over this many milliseconds
+
+// Redraws, a few dozen times a second, while the newest piece of a picture is still fading in.
+function useFading(parts: Part[]) {
+  const [, tick] = useState(0);
+  const last = parts.reduce((m, p) => Math.max(m, p.born ?? 0), 0);
+  useEffect(() => {
+    const left = last + FADE - Date.now();
+    if (left <= 0) return;
+    const timer = setInterval(() => tick(x => x + 1), 33), stop = setTimeout(() => clearInterval(timer), left + 40);
+    return () => { clearInterval(timer); clearTimeout(stop); };
+  }, [last]);
+}
+
 function Pictured({ item }: { item: Item }) {
   const { width, height, parts } = picture(item), moving = useMoving(item);
+  useFading(parts);
   if (!parts.length) return null;
   const scale = Math.min(SIDE / width, SIDE / height), w = width * scale;
-  const left = (SIDE - w) / 2, top = (SIDE - height * scale) / 2;
-  const { strip } = item.header;
-  if (strip === 0)
+  const left = (SIDE - w) / 2, top = (SIDE - height * scale) / 2, now = Date.now();
+  if (!item.header.levels)
     return (
       <>
         <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
         <Image image={moving ?? parts[0].image} x={left} y={top} width={w} height={height * scale} fit="fill" />
       </>
     );
-  const rows = parts.map(p => ({ ...p, from: top + p.y * scale, to: top + (p.y + p.height) * scale }));
+  // The preview first, which covers the picture from the start, then the tiles of each rung over it, each fading in
+  // as it lands. A tile reaches half a pixel past its own so that no seam shows between two.
   return (
     <>
-      {/* The code gives way a row at a time, with the bands above and below a wide picture. */}
-      {rows.map(p => {
-        const from = p.y === 0 ? -EDGE : p.from, to = p.y + p.height >= height ? SIDE + EDGE : p.to;
-        return <Rect key={p.y} x={-EDGE} y={from} width={FULL} height={to - from + 1} color={BACK} />;
-      })}
-      {rows.map(p => <Image key={p.y} image={p.image} x={left} y={p.from} width={w} height={p.to - p.from + 1} fit="fill" />)}
-      {!complete(item) && <Rect x={-EDGE} y={top + Math.min(height, (item.latest + 1) * strip) * scale - 4} width={FULL} height={8} color={MARK} />}
+      <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+      {parts.map((p, i) => (
+        <Image key={`${p.layer}-${i}`} image={p.image} x={left + p.x * scale} y={top + p.y * scale} width={p.width * scale + 0.5} height={p.height * scale + 0.5} fit="fill"
+          opacity={p.layer === 'preview' || p.born === undefined ? 1 : Math.min(1, (now - p.born) / FADE)} />
+      ))}
     </>
   );
 }
 
 // The current frame of a picture that moves (a GIF or a WebP), once it is all here; otherwise null.
 function useMoving(item: Item): SkImage | null {
-  const done = complete(item) && item.header.strip === 0;
+  const done = complete(item) && !item.header.levels;
   const animation = useMemo(() => {
     if (!done) return null;
     const bytes = item.parts.length === 1 ? item.parts[0]! : join(item.parts as Uint8Array[]);
