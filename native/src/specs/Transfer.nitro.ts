@@ -1,43 +1,53 @@
-// The native transfer layer (core/steganoscope.hpp) as seen from JavaScript. `npm run codegen` turns
-// this into the C++ interfaces that cpp/ implements.
+// The native core (core/) as seen from JavaScript: content goes in on one side and comes out on the
+// other. Sealing and the keys stay in C++. `npm run codegen` turns this into the C++ interfaces that
+// cpp/ implements.
 import type { HybridObject } from 'react-native-nitro-modules'
 
 type Native = { ios: 'c++'; android: 'c++' }
 
-export type PushStatus = 'ignored' | 'progress' | 'ready' | 'corrupt'
+export type ArrivalStatus = 'ignored' | 'seen' | 'progress' | 'opened' | 'failed'
 
-// What one scanned string did: 'ready' means the stream is complete; call finish() to reassemble it.
-export interface Pushed {
-  status: PushStatus
-  id: string
-  n: number
-  len: number
-  rank: number
+// What is being broadcast (core/containers.hpp, Header). `content` holds it when it is short enough
+// to come with the header; `segments` is then 0.
+export interface ContentHeader {
+  name: string
+  mime: string
+  segments: number
+  width: number
+  height: number
+  strip: number
+  wave: ArrayBuffer
+  content: ArrayBuffer
 }
 
-export interface Assembled {
+// What one scanned string did: 'opened' brings the header (unit 0) or the data of one segment.
+export interface Arrival {
+  status: ArrivalStatus
   id: string
-  container?: ArrayBuffer
+  unit: number
+  header?: ContentHeader
+  data?: ArrayBuffer
   error?: string
 }
 
 export interface TransferReceiver extends HybridObject<Native> {
-  push(frame: string, now: number): Pushed
-  // Reassembles a stream reported ready, on a background thread.
-  finish(id: string): Promise<Assembled>
-  hold(id: string, until: number): void
+  push(code: string, now: number): Arrival
+  // Starts afresh: the broadcast being followed is received again from nothing.
+  forget(): void
 }
 
-export interface TransferEncoder extends HybridObject<Native> {
-  readonly id: string
-  readonly n: number
-  readonly b: number
-  readonly len: number
-  frame(seed: number): string
+export interface TransferSender extends HybridObject<Native> {
+  // Whether everything fits in one code of `density` bytes, which is then all there is to show.
+  still(density: number): boolean
+  // The next QR code to show: one byte per module including the quiet zone, 0 for dark and 255 for
+  // light, row by row; the code is a square.
+  code(density: number): ArrayBuffer
 }
 
 export interface Transfer extends HybridObject<Native> {
-  readonly protocol: string
-  createReceiver(maxStreams: number): TransferReceiver
-  createEncoder(container: ArrayBuffer, block: number): TransferEncoder
+  // The largest broadcast, in bytes of content.
+  readonly maxLen: number
+  createReceiver(): TransferReceiver
+  // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
+  createSender(name: string, mime: string, width: number, height: number, strip: number, wave: ArrayBuffer, segments: ArrayBuffer[], repair: number): TransferSender
 }

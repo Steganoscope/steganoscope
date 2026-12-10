@@ -15,8 +15,25 @@ Pod::Spec.new do |s|
   s.source_files = [
     "ios/**/*.{h,m,mm}",
     "cpp/**/*.{hpp,cpp}",
-    "core/steganoscope.{hpp,cpp}",
+    "core/{steganoscope,containers,stream,qr}.{hpp,cpp}",
+    "vendor/monocypher/monocypher.{h,c}",
+    "vendor/qrcodegen/qrcodegen.{hpp,cpp}",
   ]
+
+  # The app keys, compiled in (scripts/keys.mjs): written now, and again before each build in case
+  # APP_KEYS has changed since.
+  system("node", File.join(__dir__, "scripts/keys.mjs"), exception: true)
+  s.script_phase = {
+    :name => "Write the app keys",
+    :execution_position => :before_compile,
+    :always_out_of_date => "1",
+    :script => <<~SH,
+      set -e
+      . "$PODS_ROOT/../.xcode.env"
+      if [ -f "$PODS_ROOT/../.xcode.env.local" ]; then . "$PODS_ROOT/../.xcode.env.local"; fi
+      "$NODE_BINARY" "$PODS_TARGET_SRCROOT/scripts/keys.mjs"
+    SH
+  }
 
   load 'nitrogen/generated/ios/SteganoscopeNative+autolinking.rb'
   add_nitrogen_files(s)

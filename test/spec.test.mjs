@@ -1,52 +1,41 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_B, MAX_LEN, MAX_N, PROTOCOL, Receiver, b45encode, encoder, hex, mask, streamId } from '../protocol/fountain.js';
-import { CERT, CERT_DOMAIN, CODE, CRL, CRL_DOMAIN, DOMAIN, FILE, FILE_STORED, SEALED, TYPES, keyFromPassphrase, keyId, openContainer, seal } from '../protocol/containers.js';
+import { readFileSync } from 'node:fs';
 import { canonical, protocolId, spec } from './helpers/spec.mjs';
-import { enc } from './helpers/stream.mjs';
 
-const { parameters: p, vectors: v } = spec;
-const unhex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+const { parameters: p } = spec;
+const source = name => readFileSync(new URL(`../native/core/${name}`, import.meta.url), 'utf8');
+const stream = source('stream.hpp');
 
-test('PROTOCOL is derived from the spec parameters', () => {
-  assert.equal(protocolId(), PROTOCOL, 'spec/steganoscope.yaml parameters changed: set PROTOCOL to the new identifier');
+test('STREAM in the core is derived from the spec parameters', () => {
+  assert.equal(stream.match(/STREAM = "(STG[0-9A-F]{6})"/)?.[1], protocolId(), 'spec/steganoscope.yaml parameters changed: set STREAM in native/core/stream.hpp');
 });
 
 test('the identifier covers every parameter but nothing else', () => {
   const changed = structuredClone(p);
-  changed.frame.limits['max-n']++;
-  assert.notEqual(protocolId(changed), PROTOCOL);
+  changed.code.limits['max-unit']++;
+  assert.notEqual(protocolId(changed), protocolId());
   assert.equal(canonical({ b: 1, a: [2, 'x'] }), '{"a":[2,"x"],"b":1}');
 });
 
-test('the code implements the limits, tags, types and signature domain of the spec', () => {
-  assert.deepEqual([MAX_N, MAX_LEN, MAX_B], [p.frame.limits['max-n'], p.frame.limits['max-len'], p.frame.limits['max-block']]);
-  const tags = Object.fromEntries(p.containers.tags.map(t => [t.name, t]));
-  assert.deepEqual([tags.code, tags.file, tags['file-stored'], tags.certificate, tags['revocation-list'], tags.sealed].map(t => t.tag), [CODE, FILE, FILE_STORED, CERT, CRL, SEALED]);
-  assert.deepEqual(tags.code.type, TYPES);
-  assert.deepEqual([DOMAIN, CERT_DOMAIN, CRL_DOMAIN], [tags.code, tags.certificate, tags['revocation-list']].map(t => enc(t.domain)));
+test('the core has the limits of the spec', () => {
+  const l = p.code.limits;
+  assert.match(stream, new RegExp(`SYMBOL = ${l.symbol}, MAX_UNIT = 1u << ${Math.log2(l['max-unit'])}, MAX_SEGMENTS = ${l['max-position']};`));
+  assert.match(stream, new RegExp(`MAX_B = ${l['max-block']};`));
+  assert.match(source('containers.cpp'), new RegExp(`NAME = ${p.header.limits['max-name']}`));
+  assert.match(source('containers.hpp'), new RegExp(`MAX_WAVE = ${p.header.limits['max-wave']};`));
 });
 
-test('vectors: mask and base45', () => {
-  assert.equal(mask(v.mask.seed, v.mask.n).join(''), v.mask.bits);
-  for (const { text, base45 } of v.base45) assert.equal(b45encode(enc(text)), base45);
+test('the units have the tags of the spec', () => {
+  const [plain, sealed] = p.units.tags;
+  assert.deepEqual([plain.name, sealed.name], ['plain', 'sealed']);
+  assert.match(source('containers.cpp'), new RegExp(`UNIT_PLAIN = ${plain.tag}, UNIT_SEALED = ${sealed.tag};`));
 });
 
-test('vectors: a whole stream, frame by frame', () => {
-  const container = unhex(v.stream.container), e = encoder(container, v.stream.block);
-  assert.equal(streamId(container), v.stream['stream-id']);
-  v.stream.frames.forEach((f, i) => assert.equal(e.frame(i + 1), f));
-  const rx = new Receiver();
-  let r;
-  for (let s = 1; !(r = rx.push(e.frame(s)))?.container; s++);
-  assert.equal(hex(r.container), v.stream.container);
-});
-
-test('vectors: a sealed container and a passphrase key', () => {
-  const key = unhex(v.sealed.key), inner = unhex(v.stream.container);
-  assert.equal(keyId(key), v.sealed['key-id']);
-  assert.equal(hex(seal(key, inner)), v.sealed.container);
-  const r = openContainer(unhex(v.sealed.container), { keys: [key] });
-  assert.deepEqual([r.file.name, r.sealed], ['hello.txt', [v.sealed['key-id']]]);
-  assert.equal(hex(keyFromPassphrase(v['passphrase-key'].passphrase)), v['passphrase-key'].key);
+test('the densest notch of the broadcast slider is the most a code may hold', () => {
+  const density = readFileSync(new URL('../app/src/lib/notches.ts', import.meta.url), 'utf8');
+  const notches = density.match(/BLOCKS = \[([\d, ]+)\]/)?.[1].split(',').map(Number);
+  assert.ok(notches && notches.length >= 2, 'BLOCKS in app/src/lib/notches.ts');
+  assert.deepEqual(notches, [...notches].sort((a, b) => a - b), 'in order, thinnest first');
+  assert.equal(notches.at(-1), Number(stream.match(/MAX_B = (\d+);/)?.[1]));
 });

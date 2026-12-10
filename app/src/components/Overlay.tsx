@@ -1,0 +1,429 @@
+// What is arriving, drawn onto the code it comes from, in perspective: the code turns into the content.
+// A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
+// sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
+// plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
+import { Canvas, FontSlant, FontWeight, Group, Image, Paragraph, Path, Rect, RoundedRect, Skia, TextAlign, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { picture } from '../lib/pictures.ts';
+import { MuteButton, PauseButton } from './Controls.tsx';
+import { glide } from '../lib/glide.ts';
+import { between, homography, locate, type Quad } from '../lib/quad.ts';
+import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
+import { complete, type Item } from '../lib/receive.ts';
+import { nearestReady } from '../lib/playorder.ts';
+import { markup, shown, type Span } from '../lib/markup.ts';
+import { LAG, TICK, typedStep } from '../lib/typing.ts';
+import { join } from '../lib/segments.ts';
+
+const SIDE = 1000, EDGE = 50; // the code, and the white margin around it that the content covers too
+const FULL = SIDE + 2 * EDGE;
+const BAR = bar(SIDE, EDGE); // the bar of a long text, at its right edge
+const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8';
+
+type Sound = { at: number; waiting: boolean; seek: (piece: number) => void };
+type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void };
+
+export function Overlay({ item, target, visible, sound, muted, paused, onMute, onPause }: Props) {
+  const [quad, setQuad] = useState<Quad | null>(null);
+  const shown = useRef<Quad | null>(null);
+
+  // The camera reports where the code is some times a second; the content glides between.
+  useEffect(() => {
+    if (!visible) { shown.current = null; return; }
+    let frame = requestAnimationFrame(function step() {
+      const to = target.current, from = shown.current;
+      if (to && (!from || from.some((p, i) => Math.abs(p.x - to[i].x) + Math.abs(p.y - to[i].y) > 0.5))) {
+        shown.current = from ? between(from, to, 0.35) : to;
+        setQuad(shown.current);
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, target]);
+
+  const fade = useAnimatedStyle(() => ({ opacity: withTiming(visible ? 1 : 0, { duration: 250 }) }), [visible]);
+  const { mime, width } = item.header;
+  const scroller = useRef<Scroll | null>(null); // set by a text that scrolls
+  const scrolls = mime.startsWith('text/');
+  const here = useRef<Quad | null>(null);
+  here.current = quad;
+  // A finger on a long text: moving up or down scrolls it, and it glides on when the finger lifts; on the bar at the
+  // right edge it drags the bar, and at the bar's ends it jumps to the head or the foot of the text; a double tap
+  // sets the text following the typing again.
+  const pan = useMemo(() => {
+    let from = { x: 0, y: 0 }, last = 0, began = 0, tapped = 0, on: 'text' | 'bar' = 'text', start: ReturnType<typeof hit> = null;
+    const side = () => { const q = here.current; return q ? Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y) : 0; };
+    const onCode = (x: number, y: number) => { const q = here.current; return q ? locate(q, { x, y }, SIDE) : null; };
+    const drag = (x: number, y: number) => {
+      const p = onCode(x, y), s = scroller.current;
+      if (p && s) s.to(offsetAt(p.y, s.max(), FULL, BAR));
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: e => {
+        const { locationX: x, locationY: y } = e.nativeEvent, p = onCode(x, y);
+        from = { x, y }; last = 0; began = Date.now();
+        scroller.current?.stop();
+        start = p && hit(p, BAR);
+        on = start?.kind === 'bar' ? 'bar' : 'text';
+        if (on === 'bar') { scroller.current?.grab(true); drag(x, y); }
+      },
+      onPanResponderMove: (_, g) => {
+        if (on === 'bar') { drag(from.x + g.dx, from.y + g.dy); return; }
+        const s = side();
+        if (s > 20) scroller.current?.by(-(g.dy - last) * (SIDE / s));
+        last = g.dy;
+      },
+      onPanResponderRelease: (_, g) => {
+        const scroll = scroller.current, s = side();
+        scroll?.grab(false);
+        if (on === 'bar' || !scroll) return;
+        if (Math.hypot(g.dx, g.dy) < 8 && Date.now() - began < 300) { // a tap
+          if (start?.kind === 'up') scroll.to(0);
+          else if (start?.kind === 'down') scroll.to(scroll.max());
+          else if (Date.now() - tapped < 350) { scroll.follow(); tapped = 0; }
+          else tapped = Date.now();
+        } else if (s > 20) scroll.fling(-g.vy * (SIDE / s));
+      },
+      onPanResponderTerminate: () => scroller.current?.grab(false),
+    });
+  }, []);
+  // A finger moving left or right over the code moves the sound; it lands on the start of a piece that has
+  // arrived (nearest to where the finger stops).
+  const [dragAt, setDragAt] = useState<number | null>(null);
+  const live = useRef({ item, sound, at: 0 });
+  live.current = { item, sound, at: live.current.at };
+  const seekPan = useMemo(() => {
+    let base = 0;
+    const where = (dx: number) => {
+      const q = here.current, side = q ? Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) : 0, { item: it, sound: sd } = live.current;
+      return side > 20 ? Math.max(0, Math.min(it.header.width, base + dx * (SIDE / side) / FULL * it.header.width)) : sd.at;
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => { base = live.current.sound.at; live.current.at = base; },
+      onPanResponderMove: (_, g) => { live.current.at = where(g.dx); setDragAt(live.current.at); },
+      onPanResponderRelease: (_, g) => {
+        const { item: it, sound: sd } = live.current, ms = where(g.dx);
+        const to = nearestReady(it.parts, Math.min(it.parts.length - 1, Math.floor(ms / it.header.height)));
+        if (to !== null) sd.seek(to);
+        setDragAt(null);
+      },
+      onPanResponderTerminate: () => setDragAt(null),
+    });
+  }, []);
+  const drags = mime.startsWith('audio/');
+  const middle = quad && { x: (quad[0].x + quad[2].x) / 2, y: (quad[0].y + quad[2].y) / 2 };
+  // Pause and mute for sound: upright, just under the waveform, following the code.
+  const under = quad && (() => {
+    const top = { x: (quad[0].x + quad[1].x) / 2, y: (quad[0].y + quad[1].y) / 2 }, bottom = { x: (quad[3].x + quad[2].x) / 2, y: (quad[3].y + quad[2].y) / 2 };
+    return { x: top.x + 0.97 * (bottom.x - top.x), y: top.y + 0.97 * (bottom.y - top.y) };
+  })();
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, fade]} pointerEvents="box-none">
+      <Canvas style={StyleSheet.absoluteFill}>
+        {quad && (
+          <Group matrix={homography(SIDE, quad)}>
+            <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
+              {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
+                : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
+                : <Words key={item.id} item={item} scroller={scroller} />}
+            </Group>
+          </Group>
+        )}
+      </Canvas>
+      {/* What a screen reader says of it. */}
+      <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
+        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : `Message: ${arrived(item)}`} style={{ width: 1, height: 1 }} />
+      {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
+      {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
+      {mime.startsWith('audio/') && under && (
+        <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 49, top: under.y - 22 }]}>
+          <PauseButton paused={paused} onPress={onPause} />
+          <MuteButton muted={muted} onPress={onMute} />
+        </View>
+      )}
+      {/* Over the code the spinner needs something dark behind it to be seen. */}
+      {sound.waiting && middle && (
+        <View pointerEvents="none" style={[styles.spinner, { left: middle.x - 28, top: middle.y - 28 }]}>
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      )}
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  controls: { position: 'absolute', flexDirection: 'row', gap: 6 },
+  spinner: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center' },
+});
+
+// ---- Pictures ---------------------------------------------------------------------------------
+
+function Pictured({ item }: { item: Item }) {
+  const { width, height, parts } = picture(item), moving = useMoving(item);
+  if (!parts.length) return null;
+  const scale = Math.min(SIDE / width, SIDE / height), w = width * scale;
+  const left = (SIDE - w) / 2, top = (SIDE - height * scale) / 2;
+  const { strip } = item.header;
+  if (strip === 0)
+    return (
+      <>
+        <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+        <Image image={moving ?? parts[0].image} x={left} y={top} width={w} height={height * scale} fit="fill" />
+      </>
+    );
+  const rows = parts.map(p => ({ ...p, from: top + p.y * scale, to: top + (p.y + p.height) * scale }));
+  return (
+    <>
+      {/* The code gives way a row at a time, with the bands above and below a wide picture. */}
+      {rows.map(p => {
+        const from = p.y === 0 ? -EDGE : p.from, to = p.y + p.height >= height ? SIDE + EDGE : p.to;
+        return <Rect key={p.y} x={-EDGE} y={from} width={FULL} height={to - from + 1} color={BACK} />;
+      })}
+      {rows.map(p => <Image key={p.y} image={p.image} x={left} y={p.from} width={w} height={p.to - p.from + 1} fit="fill" />)}
+      {!complete(item) && <Rect x={-EDGE} y={top + Math.min(height, (item.latest + 1) * strip) * scale - 4} width={FULL} height={8} color={MARK} />}
+    </>
+  );
+}
+
+// The current frame of a picture that moves (a GIF or a WebP), once it is all here; otherwise null.
+function useMoving(item: Item): SkImage | null {
+  const done = complete(item) && item.header.strip === 0;
+  const animation = useMemo(() => {
+    if (!done) return null;
+    const bytes = item.parts.length === 1 ? item.parts[0]! : join(item.parts as Uint8Array[]);
+    const a = Skia.AnimatedImage.MakeAnimatedImageFromEncoded(Skia.Data.fromBytes(bytes));
+    return a && a.getFrameCount() > 1 ? a : null;
+  }, [done, item.id]);
+  const [frame, setFrame] = useState<SkImage | null>(null);
+  useEffect(() => {
+    if (!animation) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const next = () => {
+      animation.decodeNextFrame();
+      setFrame(animation.getCurrentFrame());
+      timer = setTimeout(next, Math.max(20, animation.currentFrameDuration()));
+    };
+    next();
+    return () => clearTimeout(timer);
+  }, [animation]);
+  return animation ? frame : null;
+}
+
+// ---- Text -------------------------------------------------------------------------------------
+
+// What has arrived from the beginning on, without gaps.
+function arrived(item: Item) {
+  const gap = item.parts.findIndex(p => !p);
+  return new TextDecoder().decode(join((gap < 0 ? item.parts : item.parts.slice(0, gap)) as Uint8Array[]));
+}
+
+const FONT = Platform.select({ ios: ['Helvetica Neue'], default: ['sans-serif'] });
+const SIZES = [150, 128, 110, 96, 84, 74, 66, 60]; // the largest that fits the code's square
+const SCROLL_SIZE = 66, MARGIN = 40;               // a longer text is set in this and scrolls
+const WIDTH = SIDE - 2 * MARGIN, SCROLL_WIDTH = BAR.strip - MARGIN - 20; // a scrolling text leaves the bar free
+const BODY = '#DCE6EC';
+
+// The text laid out in `size`: bold, italic, headings and the small gap between paragraphs as the spans say.
+function lay(spans: Span[], size: number, width: number) {
+  const builder = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Left });
+  for (const s of spans)
+    builder
+      .pushStyle({
+        color: Skia.Color(s.accent ? MARK : s.bold ? INK : BODY), fontSize: size * s.scale, fontFamilies: FONT, heightMultiplier: 1.35,
+        fontStyle: { weight: s.bold ? FontWeight.Bold : FontWeight.Normal, slant: s.italic ? FontSlant.Italic : FontSlant.Upright },
+      })
+      .addText(s.text)
+      .pop();
+  const paragraph = builder.build();
+  paragraph.layout(width);
+  return paragraph;
+}
+
+// The largest type the text fits the code's square in; one that does not fit even the smallest is set in a size to read
+// and scrolls.
+function fit(spans: Span[]) {
+  for (const size of SIZES) {
+    const paragraph = lay(spans, size, WIDTH);
+    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH };
+  }
+  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH), scrolls: true, width: SCROLL_WIDTH };
+}
+
+// What the touch handling can ask of a long text: move it, put it at a place, let it glide on, stop it, set it following
+// the typing again, say how far it can go, and say that the bar is being held.
+type Scroll = { by: (units: number) => void; to: (offset: number) => void; fling: (velocity: number) => void; stop: () => void; follow: () => void; max: () => number; grab: (on: boolean) => void };
+
+const chevron = (up: boolean) => {
+  const p = Skia.Path.Make();
+  p.moveTo(-40, up ? 20 : -20); p.lineTo(0, up ? -20 : 20); p.lineTo(40, up ? 20 : -20);
+  return p;
+};
+const CHEVRONS = { up: chevron(true), down: chevron(false) };
+
+// The line of `paragraph` that the `upTo`th character is on.
+function lineOf(paragraph: SkParagraph, upTo: number) {
+  const lines = paragraph.getLineMetrics(), found = lines.findIndex(l => upTo <= l.endIncludingNewline);
+  const last = found < 0 ? lines.length - 1 : found;
+  return { lines, last, line: lines[last] };
+}
+
+// A text, typed out at the cursor in the largest type that fits the code's square. One that is longer is a tall
+// sheet seen through the square and scrolled with a finger: the window follows the typing, until you scroll it yourself
+// (a double tap sets it going again), and when it is all here it rests at the top. What the sender cut into pieces
+// is laid out as it has arrived from the beginning on.
+function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | null> }) {
+  const text = useMemo(() => arrived(item), [item]);
+  const spans = useMemo(() => markup(text), [text]);
+  const plain = useMemo(() => shown(spans), [spans]);
+  const { paragraph, scrolls, width } = useMemo(() => fit(spans), [spans]);
+  const height = paragraph.getHeight();
+  const maxOffset = scrolls ? Math.max(0, height + 2 * MARGIN - FULL) : 0;
+  const finished = complete(item);
+  const run = useRef({ typed: 0, offset: 0, manual: false, still: false, velocity: 0, grab: false, blink: true, ticks: 0, known: 0, deadline: 0 }).current;
+  const now = useRef({ plain, paragraph, maxOffset, scrolls, finished });
+  now.current = { plain, paragraph, maxOffset, scrolls, finished };
+  const [, redraw] = useState(0);
+
+  useEffect(() => { AccessibilityInfo.isReduceMotionEnabled().then(still => { run.still = still; }); }, []);
+  useEffect(() => {
+    if (!scrolls) { scroller.current = null; return; }
+    const put = (offset: number) => { run.offset = Math.max(0, Math.min(maxOffset, offset)); run.manual = true; redraw(n => n + 1); };
+    scroller.current = {
+      by: units => { run.velocity = 0; put(run.offset + units); },
+      to: offset => { run.velocity = 0; put(offset); },
+      fling: velocity => { run.velocity = Math.max(-6, Math.min(6, velocity)); run.manual = true; },
+      stop: () => { run.velocity = 0; },
+      follow: () => { run.manual = false; run.velocity = 0; },
+      max: () => maxOffset,
+      grab: on => { run.grab = on; redraw(n => n + 1); },
+    };
+    return () => { scroller.current = null; };
+  }, [scrolls, maxOffset]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const { plain, paragraph, maxOffset, scrolls, finished } = now.current;
+      let changed = false;
+      // However much arrives at once, it is all typed within a second of arriving.
+      if (plain.length > run.known) run.deadline = Date.now() + LAG;
+      run.known = plain.length;
+      if (run.typed < plain.length) {
+        run.typed = run.still ? plain.length : run.typed + typedStep(plain.length - run.typed, run.deadline - Date.now());
+        changed = true;
+      } else if (run.typed > plain.length) { run.typed = plain.length; changed = true; }
+      const typing = run.typed < plain.length || !finished;
+      if (typing && ++run.ticks % 17 === 0) { run.blink = !run.blink; changed = true; }
+      if (scrolls && !run.manual) {
+        let goal = 0;
+        if (typing && run.typed > 0) { // keep the line being typed in the lower part of the window
+          const { line } = lineOf(paragraph, run.typed);
+          goal = Math.max(0, Math.min(maxOffset, MARGIN + line.baseline + line.descent - FULL * 0.7));
+        }
+        const gap = goal - run.offset;
+        if (Math.abs(gap) > 0.5) { run.offset += gap * 0.2; changed = true; } else if (gap) { run.offset = goal; changed = true; }
+      }
+      if (run.velocity) { // a flick going on: slowing down, and stopping at an end
+        const g = glide(run.velocity, 30), was = run.offset;
+        run.offset = Math.max(0, Math.min(maxOffset, run.offset + g.move));
+        run.velocity = run.offset === was || run.offset === 0 || run.offset === maxOffset ? 0 : g.velocity;
+        changed = true;
+      }
+      if (changed) redraw(n => n + 1);
+    }, TICK);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!plain || run.typed <= 0) return null;
+  const typing = run.typed < plain.length || !finished, upTo = Math.min(run.typed, plain.length);
+  const { lines, last, line } = lineOf(paragraph, upTo);
+  const end = paragraph.getRectsForRange(line.startIndex, Math.max(line.startIndex, upTo)).reduce((x, r) => Math.max(x, r.x + r.width), 0);
+  const y = scrolls ? -EDGE + MARGIN - run.offset : (SIDE - height) / 2;
+  // Where each line's band begins: the bands meet exactly, so that nothing shows between them.
+  const edge = (i: number) => i <= 0 ? -EDGE : i >= lines.length ? y + lines[lines.length - 1].baseline + lines[lines.length - 1].descent + 10
+    : (y + lines[i - 1].baseline + lines[i - 1].descent + y + lines[i].baseline - lines[i].ascent) / 2;
+  const band = (path: ReturnType<typeof Skia.Path.Make>, more: number) => {
+    if (last > 0) path.addRect(Skia.XYWHRect(-EDGE, -EDGE, FULL, edge(last) + EDGE));
+    path.addRect(Skia.XYWHRect(-EDGE, edge(last), typing ? EDGE + MARGIN + end + more : FULL, edge(last + 1) - edge(last)));
+    return path;
+  };
+  const back = typing ? band(Skia.Path.Make(), 24) : null, ink = typing ? band(Skia.Path.Make(), 2) : null;
+  return (
+    <>
+      {back ? <Path path={back} color={BACK} /> : <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />}
+      <Group clip={ink ?? Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
+        <Paragraph paragraph={paragraph} x={MARGIN} y={y} width={width} />
+      </Group>
+      {typing && run.blink && <Rect x={MARGIN + end + 6} y={y + line.baseline - line.ascent + 8} width={9} height={line.height - 16} color={MARK} />}
+      {maxOffset > 0 && <ScrollBar offset={run.offset} max={maxOffset} held={run.grab} />}
+    </>
+  );
+}
+
+// The bar of a long text: a track with a thumb that shows where the window is, an arrow at each end that is
+// bright when there is more that way, and wider while it is held.
+function ScrollBar({ offset, max, held }: { offset: number; max: number; held: boolean }) {
+  const t = thumb(offset, max, FULL, BAR), width = held ? 26 : 12;
+  const arrow = (up: boolean) => (
+    <Group transform={[{ translateX: BAR.x }, { translateY: up ? BAR.up : BAR.down }, { scale: 0.6 }]}>
+      <Path path={up ? CHEVRONS.up : CHEVRONS.down} style="stroke" strokeWidth={13} strokeCap="round" strokeJoin="round" color={INK}
+        opacity={(up ? offset > 1 : offset < max - 1) ? 1 : 0.25} />
+    </Group>
+  );
+  return (
+    <>
+      <RoundedRect x={BAR.x - 6} y={BAR.top} width={12} height={BAR.bottom - BAR.top} r={6} color="#EEF3F61F" />
+      <RoundedRect x={BAR.x - width / 2} y={t.from} width={width} height={t.to - t.from} r={width / 2} color={held ? MARK : '#EEF3F699'} />
+      {arrow(true)}
+      {arrow(false)}
+    </>
+  );
+}
+
+// ---- Sound ------------------------------------------------------------------------------------
+
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+function label(text: string, align: TextAlign) {
+  const p = Skia.ParagraphBuilder.Make({ textAlign: align })
+    .pushStyle({ color: Skia.Color('#9AAAB6'), fontSize: 64, fontFamilies: FONT })
+    .addText(text)
+    .build();
+  p.layout(SIDE - 2 * MARGIN);
+  return p;
+}
+
+function Heard({ item, at }: { item: Item; at: number }) {
+  const { width: length, height: piece, wave } = item.header;
+  const bars = wave.length || 1, column = FULL / bars;
+  const share = length ? Math.min(1, at / length) : 0;
+  // What has arrived is drawn, whether or not it has been played: the columns of every piece that is here.
+  const columns: number[] = [];
+  const per = length && piece ? (piece / length) * bars : bars; // columns in one piece
+  item.parts.forEach((part, k) => {
+    if (!part) return;
+    const from = Math.floor(k * per), to = k === item.parts.length - 1 ? bars : Math.min(bars, Math.floor((k + 1) * per));
+    for (let i = from; i < to; i++) columns.push(i);
+  });
+  const here = new Set(columns);
+  const time = useMemo(() => label(clock(at), TextAlign.Left), [clock(at)]);
+  const total = useMemo(() => label(clock(length), TextAlign.Right), [length]);
+  return (
+    <>
+      {columns.map(i => <Rect key={i} x={-EDGE + i * column} y={-EDGE} width={column + 1} height={FULL} color={BACK} />)}
+      {columns.map(i => {
+        const tall = 30 + ((wave[i] ?? 0) / 255) * 520;
+        return <Rect key={i} x={-EDGE + i * column + column * 0.18} y={(SIDE - tall) / 2} width={column * 0.64} height={tall}
+          color={(i + 0.5) / bars <= share ? MARK : '#EEF3F6AA'} />;
+      })}
+      {here.has(1) && <Paragraph paragraph={time} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
+      {here.has(bars - 2) && <Paragraph paragraph={total} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
+      {at > 0 && <Rect x={-EDGE + share * FULL - 4} y={-EDGE} width={8} height={FULL} color={MARK} />}
+    </>
+  );
+}

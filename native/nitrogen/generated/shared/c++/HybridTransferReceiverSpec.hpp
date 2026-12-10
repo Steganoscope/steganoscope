@@ -13,15 +13,11 @@
 #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
 #endif
 
-// Forward declaration of `Pushed` to properly resolve imports.
-namespace margelo::nitro::steganoscopenative { struct Pushed; }
-// Forward declaration of `Assembled` to properly resolve imports.
-namespace margelo::nitro::steganoscopenative { struct Assembled; }
+// Forward declaration of `Arrival` to properly resolve imports.
+namespace margelo::nitro::steganoscopenative { struct Arrival; }
 
-#include "Pushed.hpp"
+#include "Arrival.hpp"
 #include <string>
-#include "Assembled.hpp"
-#include <NitroModules/Promise.hpp>
 
 namespace margelo::nitro::steganoscopenative {
 
@@ -54,9 +50,8 @@ namespace margelo::nitro::steganoscopenative {
 
     public:
       // Methods
-      virtual Pushed push(const std::string& frame, double now) = 0;
-      virtual std::shared_ptr<Promise<Assembled>> finish(const std::string& id) = 0;
-      virtual void hold(const std::string& id, double until) = 0;
+      virtual Arrival push(const std::string& code, double now) = 0;
+      virtual void forget() = 0;
 
     protected:
       // Hybrid Setup

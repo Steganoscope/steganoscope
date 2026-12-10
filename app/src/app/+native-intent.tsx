@@ -1,10 +1,8 @@
-// Both steganoscope://scan and https://steganoscope.app/SCAN (the countdown link, in upper case to fit the QR
-// alphanumeric mode) open the Receive screen. expo-sharing reports a file shared from another app as
-// steganoscope://expo-sharing, which opens the Share screen.
+// steganoscope://scan and https://steganoscope.app/SCAN open the camera. So does expo-sharing's
+// steganoscope://expo-sharing for a file shared from another app, which _layout.tsx then broadcasts.
 export function redirectSystemPath({ path }: { path: string; initial: boolean }) {
   try {
-    if (/^(steganoscope:\/\/)?\/?expo-sharing\/?$/i.test(path)) return '/share';
-    return /^(steganoscope:\/\/|https:\/\/steganoscope\.app\/)?\/?scan\/?$/i.test(path) ? '/' : path;
+    return /^(steganoscope:\/\/|https:\/\/steganoscope\.app\/)?\/?(scan|expo-sharing)\/?$/i.test(path) ? '/' : path;
   } catch {
     return '/';
   }

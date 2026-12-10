@@ -34,7 +34,7 @@ target_sources(
   ../nitrogen/generated/android/SteganoscopeNativeOnLoad.cpp
   # Shared Nitrogen C++ sources
   ../nitrogen/generated/shared/c++/HybridTransferReceiverSpec.cpp
-  ../nitrogen/generated/shared/c++/HybridTransferEncoderSpec.cpp
+  ../nitrogen/generated/shared/c++/HybridTransferSenderSpec.cpp
   ../nitrogen/generated/shared/c++/HybridTransferSpec.cpp
   # Android-specific Nitrogen C++ sources
   
