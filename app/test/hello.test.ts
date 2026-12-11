@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { Hello, type Ears } from '../src/lib/hello.ts';
 import { fromPcm16, toPcm16, type Hush } from '../src/lib/chirp.ts';
+import { fingerprintOf } from '../src/lib/fingerprint.ts';
 import { present, type Roster } from '../src/lib/greeters.ts';
 
 const hushOf = (appKey: string): Hush => (minute, nonce, n) => {
@@ -45,7 +46,7 @@ class Room {
 
 // One phone's speaker and microphone. What a phone plays, the others hear (with a little silence round it), when `deaf` is not set.
 class Phone {
-  played = 0; stopped = 0; listening = false; failListen = false; deaf = false; rate = 48000; gain = 1; noise = 0;
+  played = 0; stopped = 0; audible: { pcm: Uint8Array; rate: number }[] = []; listening = false; failListen = false; deaf = false; rate = 48000; gain = 1; noise = 0;
   private ring: Float32Array = new Float32Array(0);
   room: Room;
   constructor(room: Room) { this.room = room; room.phones.push(this); }
@@ -56,6 +57,13 @@ class Phone {
       const sound = fromPcm16(pcm), lead = new Float32Array(Math.round(rate * 0.4)), tail = new Float32Array(Math.round(rate * 0.4));
       const air = new Float32Array(lead.length + sound.length + tail.length);
       air.set(sound, lead.length);
+      for (const p of this.room.phones) if (p.listening && !p.deaf) p.hear(air);
+    },
+    playAudible: (pcm, rate) => {
+      this.audible.push({ pcm, rate });
+      // what is played in the range of hearing goes into the air too: the other phones' microphones must not take it for a greeting
+      const sound = fromPcm16(pcm), air = new Float32Array(sound.length + Math.round(rate * 0.8));
+      air.set(sound, Math.round(rate * 0.4));
       for (const p of this.room.phones) if (p.listening && !p.deaf) p.hear(air);
     },
     listen: () => { if (this.failListen) throw new Error('the microphone is not allowed'); this.listening = true; },
@@ -80,14 +88,16 @@ function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = []
 }
 const keysShown = (h: Hello, room: Room) => present(h.roster, room.t).map(g => g.id);
 const hex = (k: Uint8Array) => Array.from(k, b => b.toString(16).padStart(2, '0')).join('');
+// A creature in a roster is named by the fingerprint of its phone's key, which is what a greeting carries.
+const idOf = (k: Uint8Array) => hex(fingerprintOf(k));
 
 test('two phones that are started together come to show each other, in well under a minute', () => {
   const room = new Room(), a = new Phone(room), b = new Phone(room);
   const ha = hello(room, a, key(1)), hb = hello(room, b, key(2));
   ha.start(); hb.start();
   room.run(60_000);
-  assert.deepEqual(keysShown(ha, room), [hex(key(2))]);
-  assert.deepEqual(keysShown(hb, room), [hex(key(1))]);
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+  assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
 });
 
 test('a phone greets soon after it starts, listens from the start, and never has two greetings on the air at once', () => {
@@ -111,8 +121,8 @@ test('a phone that comes in late is greeted back at once, not at the next round'
   hb.start();
   const joined = room.t;
   room.run(20_000);
-  assert.deepEqual(keysShown(hb, room), [hex(key(1))], 'the newcomer sees the one already there');
-  assert.deepEqual(keysShown(ha, room), [hex(key(2))]);
+  assert.deepEqual(keysShown(hb, room), [idOf(key(1))], 'the newcomer sees the one already there');
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
   void joined;
 });
 
@@ -157,7 +167,7 @@ test('stopping ends it: no more greetings, no more listening, and starting again
   assert.equal(a.stopped, 1);
   ha.stop();
   assert.equal(a.stopped, 1, 'stopping twice does nothing more');
-  assert.deepEqual(keysShown(ha, room), [hex(key(2))], 'who was heard is kept');
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))], 'who was heard is kept');
   ha.start();
   assert.equal(a.listening, true);
   room.run(30_000);
@@ -202,6 +212,62 @@ test('how loud a phone is heard reaches its creature: a phone heard louder is mo
   const hn = hello(room, near, key(1)), hf = hello(room, far, key(2)), ht = hello(room, talker, key(3));
   hn.start(); hf.start(); ht.start();
   room.run(60_000);
-  const level = (h: Hello) => present(h.roster, room.t).find(g => g.id === hex(key(3)))!.level;
+  const level = (h: Hello) => present(h.roster, room.t).find(g => g.id === idOf(key(3)))!.level;
   assert.ok(level(hn) > level(hf) + 8, `${level(hn)} against ${level(hf)}`);
+});
+
+const peakOf = (pcm: Uint8Array) => fromPcm16(pcm).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+
+test('every chirp a phone hears is played back lower, once, so that the chirps of two phones are heard as they come', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room);
+  const ha = hello(room, a, key(1)), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(100_000);
+  assert.ok(b.played >= 6, `${b.played} chirps`);
+  // a heard each of b's chirps and played each once: the same chirp seen in two looks at the recording is not played twice
+  assert.ok(a.audible.length >= b.played - 1 && a.audible.length <= b.played, `${a.audible.length} played back of ${b.played} chirps`);
+  assert.ok(b.audible.length >= a.played - 1 && b.audible.length <= a.played);
+  assert.equal(a.audible.every(x => x.rate === 48000), true);
+  // each chirp was counted as heard, so that its creature sniffs at every one, and not once in ten seconds
+  assert.ok(ha.roster.greeters[0].heard >= b.played - 1, `${ha.roster.greeters[0].heard} heard of ${b.played}`);
+});
+
+test('a phone does not play back its own chirp, however it hears itself', () => {
+  const room = new Room(), a = new Phone(room);
+  const ha = hello(room, a, key(1));
+  ha.start();
+  room.run(60_000);
+  assert.ok(a.played >= 3);
+  assert.equal(a.audible.length, 0);
+});
+
+test('the replay is faint for a phone that was heard faintly and loud for one that was heard close', () => {
+  const room = new Room(), near = new Phone(room), far = new Phone(room), talker = new Phone(room);
+  near.noise = far.noise = 0.1; near.gain = 1; far.gain = 0.2;
+  const hn = hello(room, near, key(1)), hf = hello(room, far, key(2)), ht = hello(room, talker, key(3));
+  hn.start(); hf.start(); ht.start();
+  room.run(60_000);
+  const loud = peakOf(near.audible.at(-1)!.pcm), faint = peakOf(far.audible.at(-1)!.pcm);
+  assert.ok(loud > faint * 2, `${loud} against ${faint}`);
+  assert.ok(faint > 0.05 && loud <= 0.8, `${faint} and ${loud}`);
+});
+
+test('the replay is not mistaken for a greeting: nobody makes a creature of it, and it adds no phone to the row', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), c = new Phone(room);
+  const ha = hello(room, a, key(1)), hb = hello(room, b, key(2)), hc = hello(room, c, key(3));
+  ha.start(); hb.start(); hc.start();
+  room.run(120_000);
+  assert.deepEqual(keysShown(ha, room).sort(), [idOf(key(2)), idOf(key(3))].sort());
+  assert.equal(ha.roster.greeters.length, 2);
+});
+
+test('a phone that cannot play in the range of hearing still greets and hears', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room);
+  const ears: Ears = { ...a.ears, playAudible: undefined };
+  const ha = new Hello({ own: key(1), ears, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
+  const hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(60_000);
+  assert.equal(a.audible.length, 0);
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
 });

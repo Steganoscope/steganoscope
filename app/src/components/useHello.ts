@@ -27,7 +27,10 @@ const publish = (own = state.own) => {
 function ears(): Ears | null {
   const a = audio as typeof audio | null;
   if (!a?.greetRate || !a.greetPlay || !a.greetListen || !a.greetHeard || !a.greetStop) return null;
-  return { rate: () => a.greetRate!(), play: (pcm, rate) => a.greetPlay!(pcm, rate), listen: () => a.greetListen!(), heard: () => a.greetHeard!(), stop: () => a.greetStop!() };
+  return {
+    rate: () => a.greetRate!(), play: (pcm, rate) => a.greetPlay!(pcm, rate), listen: () => a.greetListen!(), heard: () => a.greetHeard!(), stop: () => a.greetStop!(),
+    playAudible: a.greetPlayAudible ? (pcm, rate) => a.greetPlayAudible!(pcm, rate) : undefined,
+  };
 }
 
 async function build() {

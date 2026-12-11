@@ -45,7 +45,7 @@
   here before). The only thing kept about a sender is its key, and only after you save content from it: at most 500 keys, in
   the app's own storage.
 - **The greeting uses the microphone, and keeps nothing.** While a screen that shows the creatures is open, the phone plays a
-  public key as sound above the range most people hear, and listens for those of other phones. Some people, most often children
+  short fingerprint of its public key as sound above the range most people hear, and listens for those of other phones. Some people, most often children
   and young adults, can hear it, and animals such as dogs, cats and small pets hear it clearly; it is repeated every 9 to 18
   seconds while the screen is open. The last sixteen seconds of
   what it hears are held in memory, read for greetings, and dropped; no sound is stored or sent. A greeting that does not check
@@ -63,7 +63,7 @@
   again, is signed as the original was. A broadcast from a phone without secure hardware, or from a build
   that does not sign, has no signature, and is drawn the same way with an open padlock.
 - **The greeting is not secret and not proof.** Anyone holding the app key reads every greeting, and anyone with the app can
-  greet with a key of their own. That a sender greeted shows that a phone with the app was near, not who holds it.
+  greet with a key of their own. That a sender greeted shows that a phone with the app was near, not who holds it. A greeting carries only 64 bits of a hash of the key, so someone can also make keys until one has a fingerprint, or a creature, like another's.
 - **Size and timing** of a broadcast are visible to anyone who sees the screen.
 
 Report vulnerabilities privately, as described in `SECURITY.md`.

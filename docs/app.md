@@ -41,11 +41,13 @@ Saving content from a signed broadcast keeps the sender's key, and nothing else 
 storage: at most 500 keys, the oldest dropped first, gone when the app is removed. Nothing is kept about senders otherwise.
 
 When other phones nearby have the app open, each shows their creatures, small pixel figures, on the main screen, where they walk
-about, over everything, and sniff when they arrive. They greet by sound, a sound too high for most adults to hear, which the phone plays and
+about, over everything, and never sit: they keep walking, and sniff for a second each time their phone chirps. They greet by sound, a sound too high for most adults to hear, which the phone plays and
 listens for while it is not playing sound itself; the first time, the phone asks to use the microphone for this. On the screen
 of a phone that is broadcasting they walk only in the free ground, never over the code, its sliders or the Stop button, so
 that they cannot disturb the transfer; where there is none, none are seen. While something is arriving none are shown. With
-reduced motion they stand where they are. A phone's own creature is not shown to it. How loudly a greeting came in, set against
+reduced motion they stand where they are. A phone's own creature is not shown to it. Each time a chirp is heard, the phone plays it back lower, in the range of hearing (the same
+chirp, sixteen kilohertz down), as loud as it came in: loud and with strong sniff arcs for a close phone, faint with weak ones for a
+far phone. It plays as a system sound, so it follows the silent switch and the ringer's volume. How loudly a greeting came in, set against
 the noise of the room, is a rough sign of how near the phone is. A creature whose greeting came in loudly stays on the screen;
 one heard faintly comes in from the side now and then, sniffs, and goes out again, and is away for most of the time. A phone that
 is not heard again leaves for good: after about 30 seconds if it was heard faintly, up to 75 if it was heard loudly. It is

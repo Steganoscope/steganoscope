@@ -2,6 +2,8 @@
 // the same creature and another phone is, in all likelihood, another one. It is a look, not a proof: two keys can
 // share a creature, and someone can make keys until one looks like another. No React Native imports, so it is tested
 // in Node (test/creature.test.ts).
+import { fingerprintOf } from './fingerprint.ts';
+
 export const CREATURE_SIZE = 8;
 export const COLOURS = ['#E8604C', '#F2A93B', '#6CC04A', '#3FB8AF', '#5B8DEF', '#A66CFF', '#F06292', '#C9A66B'];
 
@@ -53,3 +55,7 @@ export function creatureOf(key: Uint8Array): Creature {
   const cells = [...body].map(c => c.split(',').map(Number) as [number, number]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
   return { cells, eyes, colour };
 }
+
+// The creature of a phone, from its whole key (33 bytes, as a signed broadcast shows it): the same one its greeting makes, which
+// carries only the fingerprint of the key.
+export const creatureOfKey = (key: Uint8Array): Creature => creatureOf(fingerprintOf(key));
