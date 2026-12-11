@@ -13,6 +13,8 @@
 //   draws                   a = the clock when the first of the last second's codes was drawn, b = how many, c = when each
 //                           was drawn, in milliseconds after the first, separated by spaces
 //   nosound                 a = why the sound of a clip was left out (it has none, or it could not be read)
+//   hello                   a = a step of the greeting (setting up, started, chirped, listened, heard, worked, gave up), b = its detail
+//   stall                   a = how long the JavaScript thread was held up, in milliseconds (more than 120 above its timer's)
 //   signing                 a = 1 when the broadcast is signed, 0 when it is not, b = why not
 //   stop
 const MAX_LINES = 20000;

@@ -80,10 +80,10 @@ class Phone {
   }
 }
 
-function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = [], failed: string[] = []) {
+function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = [], failed: string[] = [], notes?: [string, string][]) {
   return new Hello({
     own, ears: phone.ears, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after,
-    changed: r => changes.push(r), failed: why => failed.push(why),
+    changed: r => changes.push(r), failed: why => failed.push(why), note: notes && ((what, detail) => notes.push([what, detail])),
   });
 }
 const keysShown = (h: Hello, room: Room) => present(h.roster, room.t).map(g => g.id);
@@ -270,4 +270,46 @@ test('a phone that cannot play in the range of hearing still greets and hears', 
   room.run(60_000);
   assert.equal(a.audible.length, 0);
   assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+});
+
+// So that a build made for measuring can say afterwards why a phone shows no creatures: what the greeting did, step by step.
+test('the greeting notes that it started, each greeting it sent, what the microphone gave and each phone it heard', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  const ha = hello(room, a, key(1), [], [], notes), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(30_000);
+  const kinds = (what: string) => notes.filter(([w]) => w === what);
+  assert.equal(kinds('started').length, 1);
+  assert.ok(kinds('chirped').length >= 2, `greetings noted: ${kinds('chirped').length}`);
+  assert.ok(kinds('listened').length >= 5, 'every look through the recording is noted');
+  assert.match(kinds('listened').at(-1)![1], /^\d+ samples at 48000 Hz, \d+ chirps?$/);
+  const heard = kinds('heard');
+  assert.ok(heard.some(([, d]) => d.startsWith(idOf(key(2)).slice(0, 8))), `the other phone is noted by its print: ${JSON.stringify(heard)}`);
+  assert.ok(heard.some(([, d]) => d.startsWith('itself')), 'and its own greeting is noted as its own');
+});
+
+test('a phone that cannot hear notes why it gave up', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  a.failListen = true;
+  hello(room, a, key(1), [], [], notes).start();
+  assert.deepEqual(notes, [['gave up', 'the microphone is not allowed']]);
+});
+
+test('a greeting that is not noted leaves the phone as it was', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room);
+  const ha = hello(room, a, key(1)), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(60_000);
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+});
+
+test('the greeting notes how long each look through the recording took', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  const slow = a.ears.heard;
+  a.ears.heard = () => { room.t += 60; return slow(); }; // reading and decoding what was heard costs 60 ms of the clock
+  hello(room, a, key(1), [], [], notes).start();
+  room.run(10_000);
+  const took = notes.filter(([w]) => w === 'worked');
+  assert.ok(took.length >= 2, 'each look is timed');
+  assert.ok(took.every(([, d]) => d === '60 ms'), JSON.stringify(took));
 });
