@@ -45,8 +45,11 @@ std::optional<Code> parse(std::string_view raw) {
   if (raw.size() - p > MAX_B / 2 * 3 + 2) return std::nullopt;
   auto data = b45decode(raw.substr(p));
   if (!data) return std::nullopt;
-  f.unit = uint32_t(*unit), f.len = uint32_t(*len), f.seed = uint32_t(*seed);
-  f.k = blocks(f.len), f.b = (f.len + f.k - 1) / f.k;
+  f.unit = uint32_t(*unit);
+  f.len = uint32_t(*len);
+  f.seed = uint32_t(*seed);
+  f.k = blocks(f.len);
+  f.b = (f.len + f.k - 1) / f.k;
   if (data->empty() || data->size() % f.b) return std::nullopt;
   f.data = std::move(*data);
   return f;

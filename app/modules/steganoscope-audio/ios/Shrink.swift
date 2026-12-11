@@ -40,8 +40,8 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int)
   try check(ExtAudioFileGetProperty(output!, kExtAudioFileProperty_AudioConverter, &pointer, &converter))
   var bitrate = UInt32(kbps * 1000)
   try check(AudioConverterSetProperty(converter!, kAudioConverterEncodeBitRate, 4, &bitrate))
-  var config: CFArray? = nil
-  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<CFArray?>.size), &config))
+  var config: UnsafeRawPointer? = nil
+  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &config))
 
   let room = 4096
   var samples = [Int16](repeating: 0, count: room * Int(channels))

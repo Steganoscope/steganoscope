@@ -38,8 +38,11 @@ std::string percentEncode(std::string_view s) {
   for (const unsigned char c : s) {
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || std::string_view("-_.!~*'()").find(char(c)) != std::string_view::npos)
       out += char(c);
-    else
-      out += '%', out += H[c >> 4], out += H[c & 15];
+    else {
+      out += '%';
+      out += H[c >> 4];
+      out += H[c & 15];
+    }
   }
   return out;
 }

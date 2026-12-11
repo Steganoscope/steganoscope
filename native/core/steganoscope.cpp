@@ -46,9 +46,12 @@ std::string b45encode(const uint8_t *data, size_t len) {
   for (size_t i = 0; i < len; i += 2) {
     if (i + 1 < len) {
       uint32_t v = data[i] * 256u + data[i + 1];
-      s += B45[v % 45], s += B45[v / 45 % 45], s += B45[v / 2025];
+      s += B45[v % 45];
+      s += B45[v / 45 % 45];
+      s += B45[v / 2025];
     } else {
-      s += B45[data[i] % 45], s += B45[data[i] / 45];
+      s += B45[data[i] % 45];
+      s += B45[data[i] / 45];
     }
   }
   return s;
@@ -97,9 +100,23 @@ std::array<uint8_t, 32> sha256(const uint8_t *data, size_t len) {
     for (int i = 0; i < 64; i++) {
       const uint32_t t1 = k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
       const uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-      k = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+      k = g;
+      g = f;
+      f = e;
+      e = d + t1;
+      d = c;
+      c = b;
+      b = a;
+      a = t1 + t2;
     }
-    h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e, h[5] += f, h[6] += g, h[7] += k;
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += k;
   }
   std::array<uint8_t, 32> out;
   for (int i = 0; i < 32; i++) out[i] = uint8_t(h[i / 4] >> (24 - 8 * (i % 4)));
@@ -109,7 +126,10 @@ std::array<uint8_t, 32> sha256(const uint8_t *data, size_t len) {
 std::string hex(const uint8_t *data, size_t len) {
   static constexpr char H[] = "0123456789ABCDEF";
   std::string s;
-  for (size_t i = 0; i < len; i++) s += H[data[i] >> 4], s += H[data[i] & 15];
+  for (size_t i = 0; i < len; i++) {
+    s += H[data[i] >> 4];
+    s += H[data[i] & 15];
+  }
   return s;
 }
 
@@ -117,7 +137,10 @@ std::string hex(const uint8_t *data, size_t len) {
 std::array<uint8_t, 32> hmacSha256(const uint8_t *key, size_t keyLen, const uint8_t *data, size_t len) {
   if (keyLen > 64) throw std::invalid_argument("key too long");
   Bytes inner(64, 0x36), outer(64, 0x5c);
-  for (size_t i = 0; i < keyLen; i++) inner[i] ^= key[i], outer[i] ^= key[i];
+  for (size_t i = 0; i < keyLen; i++) {
+    inner[i] ^= key[i];
+    outer[i] ^= key[i];
+  }
   inner.insert(inner.end(), data, data + len);
   const auto h = sha256(inner.data(), inner.size());
   outer.insert(outer.end(), h.begin(), h.end());
