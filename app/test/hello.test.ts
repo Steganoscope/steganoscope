@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { Hello, type Ears } from '../src/lib/hello.ts';
-import { fromPcm16, toPcm16, type Hush } from '../src/lib/chirp.ts';
+import { fromPcm16, toPcm16, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
 import { fingerprintOf } from '../src/lib/fingerprint.ts';
 import { present, type Roster } from '../src/lib/greeters.ts';
 
@@ -208,7 +208,7 @@ test('the change is told when a phone is first heard, and not for each time it i
 
 test('how loud a phone is heard reaches its creature: a phone heard louder is more present than one heard faintly', () => {
   const room = new Room(), near = new Phone(room), far = new Phone(room), talker = new Phone(room);
-  near.noise = far.noise = 0.1; near.gain = 1; far.gain = 0.2;
+  near.noise = far.noise = 0.1 * (ULTRA_LEVEL / 0.8); near.gain = 1; far.gain = 0.2;
   const hn = hello(room, near, key(1)), hf = hello(room, far, key(2)), ht = hello(room, talker, key(3));
   hn.start(); hf.start(); ht.start();
   room.run(60_000);
@@ -243,7 +243,7 @@ test('a phone does not play back its own chirp, however it hears itself', () => 
 
 test('the replay is faint for a phone that was heard faintly and loud for one that was heard close', () => {
   const room = new Room(), near = new Phone(room), far = new Phone(room), talker = new Phone(room);
-  near.noise = far.noise = 0.1; near.gain = 1; far.gain = 0.2;
+  near.noise = far.noise = 0.1 * (ULTRA_LEVEL / 0.8); near.gain = 1; far.gain = 0.2;
   const hn = hello(room, near, key(1)), hf = hello(room, far, key(2)), ht = hello(room, talker, key(3));
   hn.start(); hf.start(); ht.start();
   room.run(60_000);
