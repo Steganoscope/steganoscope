@@ -41,7 +41,7 @@ Saving content from a signed broadcast keeps the sender's key, and nothing else 
 storage: at most 500 keys, the oldest dropped first, gone when the app is removed. Nothing is kept about senders otherwise.
 
 When other phones nearby have the app open, each shows their creatures, small pixel figures, on the main screen, where they walk
-about, over everything, and sniff when they arrive. They greet by sound, a sound too high for most people to hear, which the phone plays and
+about, over everything, and sniff when they arrive. They greet by sound, a sound too high for most adults to hear, which the phone plays and
 listens for while it is not playing sound itself; the first time, the phone asks to use the microphone for this. On the screen
 of a phone that is broadcasting they walk only in the free ground, never over the code, its sliders or the Stop button, so
 that they cannot disturb the transfer; where there is none, none are seen. While something is arriving none are shown. With
@@ -50,7 +50,9 @@ the noise of the room, is a rough sign of how near the phone is. A creature whos
 one heard faintly comes in from the side now and then, sniffs, and goes out again, and is away for most of the time. A phone that
 is not heard again leaves for good: after about 30 seconds if it was heard faintly, up to 75 if it was heard loudly. It is
 only a rough sign, because a phone's speaker, its case and the way it lies also change how loud it is heard. Where a phone has no secure hardware, or the microphone is refused, or the build has no sound for it, it
-shows no others. Nothing about the phones that greeted is kept after the app closes.
+shows no others. Nothing about the phones that greeted is kept after the app closes. The greeting sits just above the range of hearing, between 17.6 and 19.1 kHz, so some people, most often children and young
+adults, can hear it as a faint whistle or click, and animals such as dogs, cats and small pets hear it clearly. It lasts a few
+seconds and is repeated every 9 to 18 seconds, only while a screen that shows the creatures is open.
 
 The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
 code is drawn in a fixed-width type with its keywords, text in quotes, comments and numbers in their own colours, as far as it
