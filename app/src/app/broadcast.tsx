@@ -49,7 +49,12 @@ export default function Broadcast() {
   const [signing, setSigning] = useState<EngineSigning | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    vouched(() => engine.signing(), keys ?? null).then(s => { if (live) setSigning(s); });
+    let reason = '';
+    vouched(() => engine.signing(), keys ?? null, r => { reason = r; }).then(s => {
+      if (!live) return;
+      SendLog.note('signing', s ? 1 : 0, reason);
+      setSigning(s);
+    });
     return () => { live = false; };
   }, []);
   const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
