@@ -10,6 +10,7 @@ import keys from '../../modules/steganoscope-keys';
 import { engine } from '../lib/engine.ts';
 import { emptyRoster, greeted as isGreeted, type Roster } from '../lib/greeters.ts';
 import { Hello, type Ears } from '../lib/hello.ts';
+import { SendLog } from '../lib/sendlog.ts';
 import { shareEars } from '../lib/sharedears.ts';
 
 type State = { own: Uint8Array | null; ears: Ears | null; version: number };
@@ -20,6 +21,9 @@ let shared: Ears | null = null; // the one microphone session, used by the greet
 let users = 0, holds = 0, active = AppState.currentState === 'active';
 let building = false, gaveUp = false;
 const listeners = new Set<() => void>();
+
+// What the greeting does, in the send log of a build made for measuring (a line is `hello`, what, and its detail, without commas).
+const note = (what: string, detail = '') => SendLog.note('hello', what, detail.replace(/,/g, ';'));
 
 const publish = (own = state.own, ears = state.ears) => {
   state = { own, ears, version: state.version + 1 };
@@ -38,23 +42,26 @@ function ears(): Ears | null {
 async function build() {
   if (building || gaveUp || hello) return;
   building = true;
+  note('setting up');
   try {
-    if (!keys) { gaveUp = true; return; }
+    if (!keys) { note('gave up', 'this build has no key module'); gaveUp = true; return; }
     const own = await keys.publicKey(); // makes the phone's key on first use; rejects where there is no secure hardware
     publish(own);
     const sound = ears();
-    if (!sound || !engine.hushes().length) { gaveUp = true; return; }
+    if (!sound || !engine.hushes().length) { note('gave up', sound ? 'this build has no app key' : 'this build has no sound for the greeting'); gaveUp = true; return; }
     let allowed = (await getRecordingPermissionsAsync()).granted;
     if (!allowed) allowed = (await requestRecordingPermissionsAsync()).granted;
-    if (!allowed) { gaveUp = true; return; }
+    if (!allowed) { note('gave up', 'the microphone is not allowed'); gaveUp = true; return; }
     publish(own, sound);
     hello = new Hello({
       own, ears: sound, hushes: engine.hushes(), now: Date.now, random: Math.random,
       after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
       changed: () => publish(),
+      note,
       failed: () => { gaveUp = true; hello = null; publish(); },
     });
-  } catch {
+  } catch (e) {
+    note('gave up', `no key or an error: ${String((e as Error)?.message ?? e)}`);
     gaveUp = true;
   } finally {
     building = false;

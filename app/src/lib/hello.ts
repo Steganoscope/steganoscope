@@ -26,6 +26,7 @@ export type Deps = {
   after(ms: number, fn: () => void): () => void; // a timer, and how to cancel it
   changed(roster: Roster): void; // a phone was heard for the first time
   failed(why: string): void; // it cannot run, and has stopped
+  note?(what: string, detail: string): void; // what it is doing, step by step, for a build made for measuring
 };
 
 const FIRST_MS = 1500, FIRST_SPREAD = 1500; // the first greeting, after starting
@@ -52,13 +53,14 @@ export class Hello {
 
   start() {
     if (this.running) return;
-    if (!this.d.hushes.length) return this.d.failed('this build has no app key');
+    if (!this.d.hushes.length) return this.giveUp('this build has no app key');
     try {
       this.d.ears.listen();
     } catch (e) {
-      return this.d.failed(String((e as Error)?.message ?? e));
+      return this.giveUp(String((e as Error)?.message ?? e));
     }
     this.running = true;
+    this.d.note?.('started', '');
     this.chirpLater(FIRST_MS + this.d.random() * FIRST_SPREAD);
     this.cancels.push(this.d.after(POLL_MS, () => this.poll()));
   }
@@ -75,7 +77,12 @@ export class Hello {
 
   private fail(e: unknown) {
     this.stop();
-    this.d.failed(String((e as Error)?.message ?? e));
+    this.giveUp(String((e as Error)?.message ?? e));
+  }
+
+  private giveUp(why: string) {
+    this.d.note?.('gave up', why);
+    this.d.failed(why);
   }
 
   // Greets at `ms` from now, or just after our own greeting is over if that is later.
@@ -94,6 +101,7 @@ export class Hello {
       const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate);
       this.busyUntil = now + ON_AIR_MS;
       this.d.ears.play(toPcm16(sound), rate);
+      this.d.note?.('chirped', `${rate} Hz`);
     } catch (e) {
       return this.fail(e);
     }
@@ -107,13 +115,16 @@ export class Hello {
     try {
       const { rate, samples } = this.d.ears.heard();
       const heard = decodeLevels(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes);
+      this.d.note?.('listened', `${samples.length / 2} samples at ${rate} Hz, ${heard.length} ${heard.length === 1 ? 'chirp' : 'chirps'}`);
       for (const h of heard) {
         const now = this.d.now(), name = `${h.id.join(',')}:${h.nonce[0]},${h.nonce[1]}`;
         // The same chirp is in the recording for as long as it is kept, and is looked at again at each poll: it counts once.
         for (const [k, at] of this.seen) if (now - at > MAX_SECONDS * 1000) this.seen.delete(k);
         if (this.seen.has(name)) continue;
         this.seen.set(name, now);
-        if (h.id.every((v, i) => v === this.print[i])) continue; // the phone's own, heard by its own microphone
+        const own = h.id.every((v, i) => v === this.print[i]);
+        this.d.note?.('heard', own ? 'itself' : `${Array.from(h.id.slice(0, 4), b => b.toString(16).padStart(2, '0')).join('')} at level ${h.level}`);
+        if (own) continue; // the phone's own, heard by its own microphone
         const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
         this.roster = hear(this.roster, h.id, now, h.level);
         if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
