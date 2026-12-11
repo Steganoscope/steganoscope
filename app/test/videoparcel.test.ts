@@ -65,3 +65,25 @@ test('what the native module hands back is taken as bytes, or refused', () => {
   for (const bad of [null, 7, 'x', {}, { ...raw(want), width: 0 }, { ...raw(want), height: 'a' }, { ...raw(want), groups: 'no' }, { ...raw(want), groups: [7] }])
     assert.throws(() => asEncoded(bad), /not a video/i);
 });
+
+import { clipSound } from '../src/lib/videoparcel.ts';
+
+test('a clip\'s sound that was read is returned and nothing is noted', async () => {
+  const noted: string[] = [];
+  const pieces = [new Uint8Array([1, 2]), new Uint8Array([3])];
+  assert.deepEqual(await clipSound(async () => pieces, r => noted.push(r)), pieces);
+  assert.deepEqual(noted, []);
+});
+
+test('a clip\'s sound that could not be read is left out, and the reason is noted, on one line without commas', async () => {
+  const noted: string[] = [];
+  const got = await clipSound(async () => { throw new Error('This sound could not be read,\nOSStatus 1718449215'); }, r => noted.push(r));
+  assert.deepEqual(got, []);
+  assert.deepEqual(noted, ['This sound could not be read; OSStatus 1718449215']);
+});
+
+test('a reason that is not an error is noted too', async () => {
+  const noted: string[] = [];
+  await clipSound(async () => { throw 'plain'; }, r => noted.push(r));
+  assert.deepEqual(noted, ['plain']);
+});

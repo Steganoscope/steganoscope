@@ -22,6 +22,7 @@ import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
 import { useReading } from '../components/useFeedback.ts';
 import { Said } from '../components/Said.tsx';
 import { useHello } from '../components/useHello.ts';
+import { standsDown } from '../lib/standdown.ts';
 import { saved, useKnown } from '../components/useKnown.ts';
 import { vouchFor } from '../components/useVouch.ts';
 import { useSound } from '../components/useSound.ts';
@@ -160,7 +161,7 @@ export default function Camera() {
   const asking = !!permission && !permission.granted;
   // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played; so does feedback, which shares its sound.
   const known = useKnown();
-  const playing = asking || /^(audio|video)\//.test(item?.header.mime ?? '');
+  const playing = standsDown({ asking, mime: item?.header.mime, taking });
   const hello = useHello(playing);
   const reading = useReading({ item, hold: playing, hello });
   const feed = reading.scan;

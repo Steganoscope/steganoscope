@@ -20,7 +20,8 @@ import { isPhoto } from './shared.ts';
 import { extrapolate, sampleItem, soundShare, SOUND_LEVELS, SOUND_START, VIDEO_LEVELS, VIDEO_START } from './qualities.ts';
 import type { Item } from './receive.ts';
 import { levelsOfKbps, MIN_PIECES, SAMPLE_RATE, soundSchedule } from './soundrungs.ts';
-import { asEncoded, MAX_GROUPS, videoParcel } from './videoparcel.ts';
+import { asEncoded, clipSound, MAX_GROUPS, videoParcel } from './videoparcel.ts';
+import { SendLog } from './sendlog.ts';
 
 const LONG_SIDE = 1600, QUALITY = 0.7, SMALL = 6000, BARS = 48, SMALL_RUNG_QUALITY = 0.6, PREVIEW_QUALITY = 0.4;
 
@@ -187,14 +188,12 @@ const clip = (content: Content, level = VIDEO_START, sample?: Sampling) => scrat
   source.write(content.bytes);
   const encoded = asEncoded(await video.encode(source.uri, poster.uri, side, frames, kbps, MAX_GROUPS, sample ? SAMPLE_GROUPS : undefined));
   if (sample) sample.told({ total: encoded.seconds, poster: await poster.bytes() });
-  let pieces: Uint8Array[] = [];
-  try {  // a clip with no sound is sent without
+  // A clip with no sound, or whose sound cannot be read, is sent without; the send log says why.
+  const pieces = await clipSound(async () => {
     const shrunk = await audio.shrink(source.uri, target.uri, BARS, rate, SAMPLE_RATE[rate], sample ? SAMPLE_SECONDS + 1 : undefined);
     sample?.told({ total: 0, wave: shrunk.wave });
-    pieces = soundPieces(await target.bytes(), true).pieces;
-  } catch {
-    pieces = [];
-  }
+    return soundPieces(await target.bytes(), true).pieces;
+  }, reason => SendLog.note('nosound', reason));
   const still = await ImageManipulator.manipulate(poster.uri).renderAsync();
   return videoParcel(content.name, encoded, pieces, await headerPreview(drop, still));
 });

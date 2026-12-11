@@ -47,3 +47,14 @@ export function videoParcel(name: string, e: Encoded, audio: Uint8Array[], poste
     segments: e.groups.map((g, i) => packGroup({ sps: e.sps, pps: e.pps, frames: g, audio: audio[i] ?? new Uint8Array(0) })),
   };
 }
+
+// The sound of a clip, as `read` gives it. A clip whose sound cannot be read is sent without, and `note` is told why, on one line,
+// for the send log: a clip that has none and one whose sound failed to be read would otherwise look the same.
+export async function clipSound(read: () => Promise<Uint8Array[]>, note: (reason: string) => void): Promise<Uint8Array[]> {
+  try {
+    return await read();
+  } catch (e) {
+    note((e instanceof Error ? e.message : String(e)).replace(/[,\r\n]+/g, '; ').replace(/;\s*$/, ''));
+    return [];
+  }
+}
