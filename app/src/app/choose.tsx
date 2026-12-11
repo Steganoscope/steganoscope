@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RoundButton, icons, kb, rounded, useColors, type Icon } from '../components/ui.tsx';
+import { iconSize } from '../lib/levels.ts';
 import { cannot, choose, discard, offering, watchPreparing } from '../lib/outbox.ts';
 
 const LOUPE = 190;
@@ -22,8 +23,6 @@ function Dots({ icon, lit, color, faded }: { icon: Icon; lit: number; color: str
     </View>
   );
 }
-
-const ICONS: Icon[] = ['quick', 'steady', 'thorough']; // by size made, smallest first
 
 export default function Choose() {
   const c = useColors(), inset = useSafeAreaInsets(), { width, height } = useWindowDimensions();
@@ -59,7 +58,7 @@ export default function Choose() {
               <Pressable key={i} onPress={() => !busy && setAt(i)} accessibilityRole="radio" accessibilityState={{ selected: on }}
                 accessibilityLabel={kb(sizes[i])}
                 style={{ width: 96, paddingVertical: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: on ? c.accent : c.card }}>
-                <SymbolView name={icons[ICONS[offer.levels[i]]]} size={30} tintColor={fg} />
+                <View style={{ height: iconSize(2), justifyContent: 'center' }}><SymbolView name={icons.photo} size={iconSize(offer.levels[i])} tintColor={fg} /></View>
                 <Dots icon="bolt" lit={3 - offer.levels[i]} color={fg} faded={on ? c.onAccent + '59' : c.dim + '40'} />
                 <Dots icon="sharp" lit={offer.levels[i] + 1} color={fg} faded={on ? c.onAccent + '59' : c.dim + '40'} />
               </Pressable>

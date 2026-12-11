@@ -14,3 +14,8 @@ export function offer(sizes: number[], margin = 0.15): { keep: number[]; start: 
   keep.forEach((k, i) => { if (Math.abs(k - 1) <= Math.abs(keep[start] - 1)) start = i; });
   return { keep, start };
 }
+
+// How large the icon on a button is drawn: the three versions, smallest first, each with a larger icon than the one before, so
+// the icon itself says which is bigger. Anything else is held to the nearest of the three.
+const ICON_SIZES = [22, 30, 40];
+export const iconSize = (level: number) => ICON_SIZES[Math.min(ICON_SIZES.length - 1, Math.max(0, Math.round(level)))];
