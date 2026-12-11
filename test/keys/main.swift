@@ -8,6 +8,7 @@ func check(_ ok: Bool, _ what: String) { if !ok { failed = true; print("FAIL \(w
 final class MemoryStore: KeyStore {
   var handle: Data?
   func read() throws -> Data? { handle }
+  func replace(_ new: Data) throws { handle = new }
   func add(_ new: Data) throws -> Bool {
     if handle != nil { return false }
     handle = new
@@ -48,13 +49,30 @@ do {
   check(SigningKey.verify(publicKey: first, message: message, signature: sig), "the kept key signs for the key it showed")
 }
 
-// A kept key that cannot be used is refused, not replaced.
+// Secure hardware as a stand-in: it makes keys of its own and cannot read any other handle.
+struct FakeHardware: KeySource {
+  var isHardware: Bool { true }
+  func create() throws -> (signer: Signer, handle: Data) { try SoftwareSource().create() }
+  func restore(_ handle: Data) throws -> Signer { throw SigningKeyError.unusable }
+}
+
+// A kept key that a phone's hardware cannot use is refused, not replaced: replacing it would change the phone's identity.
 do {
   let store = MemoryStore()
   store.handle = Data([1, 2, 3])
-  do { _ = try SigningKey(source: SoftwareSource(), store: store).publicKey(); check(false, "a broken kept key is refused") }
+  do { _ = try SigningKey(source: FakeHardware(), store: store).publicKey(); check(false, "a broken kept key is refused") }
   catch { check((error as? SigningKeyError).map { "\($0)" } == "unusable", "a broken kept key is unusable") }
   check(store.handle == Data([1, 2, 3]), "a broken kept key is left as it was")
+}
+
+// A software key kept for the Simulator that cannot be read (left by an older build) is replaced by a new one, kept from then on.
+do {
+  let store = MemoryStore()
+  store.handle = Data([1, 2, 3])
+  let key = try SigningKey(source: SoftwareSource(), store: store).publicKey()
+  check(key.count == 33, "a broken software key is replaced by a new one")
+  check(store.handle != Data([1, 2, 3]) && store.handle?.count == 32, "the new software key is kept")
+  check(try SigningKey(source: SoftwareSource(), store: store).publicKey() == key, "the replacement is the key from then on")
 }
 
 // A phone with no secure hardware has no key.

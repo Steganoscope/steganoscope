@@ -40,9 +40,11 @@ protocol KeySource {
 }
 
 // Keeps the one handle between runs. `add` returns false, and stores nothing, when a handle is already there.
+// `replace` puts a handle in the place of the one kept, which only a key in software may ask for.
 protocol KeyStore {
   func read() throws -> Data?
   func add(_ handle: Data) throws -> Bool
+  func replace(_ handle: Data) throws
 }
 
 private struct CryptoKitSigner: Signer {
@@ -135,6 +137,11 @@ struct KeychainStore: KeyStore {
     guard status == errSecSuccess else { throw SigningKeyError.keychain(status) }
     return true
   }
+
+  func replace(_ handle: Data) throws {
+    let status = SecItemUpdate(match as CFDictionary, [kSecValueData as String: handle] as CFDictionary)
+    guard status == errSecSuccess else { throw SigningKeyError.keychain(status) }
+  }
 }
 
 final class SigningKey {
@@ -186,7 +193,15 @@ final class SigningKey {
     if let signer = signer { return signer }
     let found: Signer
     if let handle = try store.read() {
-      found = try source.restore(handle)
+      do {
+        found = try source.restore(handle)
+      } catch SigningKeyError.unusable where !source.isHardware {
+        // A software key (the Simulator's) that an older build left unreadable is made again. A key in hardware is never replaced:
+        // that would change the identity of the phone.
+        let made = try source.create()
+        try store.replace(made.handle)
+        found = made.signer
+      }
     } else {
       let made = try source.create()
       if try store.add(made.handle) {

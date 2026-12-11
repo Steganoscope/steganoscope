@@ -110,7 +110,7 @@ export const replayShape = (sh: Shape, data: Uint8Array, minute: number, nonce: 
 function make(sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, shift: number, scale: number): Float32Array {
   if (data.length !== sh.data) throw new Error(`a frame of this kind carries ${sh.data} bytes`);
   if (nonce.length !== sh.nonce) throw new Error(`a nonce is ${sh.nonce} bytes`);
-  if (!check(rate)) throw new Error('this sample rate cannot carry the band');
+  if (!check(rate)) throw new Error(`this sample rate (${rate} Hz) cannot carry the band`);
   const s = stream(hush, minute, nonce, sh), P = payloadOf(sh), SYMBOLS = symbolsOf(sh), plain = sh.nonce * 2;
   const bytes = new Uint8Array(P), crc = crc16(data, sh.data);
   bytes.set(data);
