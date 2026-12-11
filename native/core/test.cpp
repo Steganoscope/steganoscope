@@ -1,9 +1,9 @@
 // Checks the C++ core against the vector files (test/vectors/, and the vectors of spec/steganoscope.yaml
 // as test/native.test.mjs writes them) and against what it must refuse, and times a transfer of several MiB.
-// primitives.txt and sealing.txt are fixed: they were produced by the JavaScript implementation this
-// core replaced, and hold what the transfer is built from: the masks, SHA-256 and XChaCha20-Poly1305
-// under HMAC-derived keys. The vectors of the units and the transfer come from this core itself: they
-// stop the format changing unnoticed, they do not show it agrees with anything else.
+// primitives.txt and sealing.txt are fixed answers that do not depend on this core, and hold what the
+// transfer is built from: the masks, SHA-256 and XChaCha20-Poly1305 under HMAC-derived keys. The
+// vectors of the units and the transfer stop the format changing unnoticed; they do not show it agrees
+// with anything else.
 // Usage: test <vectors file>...
 #include <algorithm>
 #include <chrono>
@@ -140,8 +140,8 @@ static void runFile(const char *path) {
       CHECK(b45encode(raw.data(), raw.size()) == b, "base45 encode " + b);
       CHECK(b45decode(b) == raw, "base45 decode " + b);
     } else if (kind == "seal") {
-      // The sealing of the JavaScript this core replaced: key, inner, then 0x06 || key id (8) || nonce (24) ||
-      // cipher || mac. The key id is only part of what is authenticated here.
+      // The sealing: key, inner, then 0x06 || key id (8) || nonce (24) || cipher || mac. The key id is only
+      // part of what is authenticated here.
       checked++;
       const Key key = keyOf(field(ls));
       const Bytes inner = field(ls), sealed = field(ls);

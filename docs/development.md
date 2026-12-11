@@ -25,10 +25,10 @@ npm run bundle -w @steganoscope/app  # Metro bundles for Android and iOS
 ```
 
 The native test compiles `native/core` with the system compiler and runs it against the vectors of
-the spec and of `test/vectors/`. The latter are fixed: they were produced by the JavaScript
-implementation that the core replaced, and check what the transfer is built from (masks, SHA-256,
-XChaCha20-Poly1305). The vectors for units, headers and transfers in the spec came from the C++ core
-itself: they keep the format from changing unnoticed, and are not an independent check.
+the spec and of `test/vectors/`. The latter are fixed answers that do not depend on the core, and
+check what the transfer is built from (masks, SHA-256, XChaCha20-Poly1305). The vectors for units,
+headers and transfers in the spec keep the format from changing unnoticed; they do not show that the
+core agrees with anything else.
 
 `native/core/bench.cpp` measures how long a broadcast takes to arrive when the camera misses codes, for
 different settings of the sender: it sends and receives real codes and models only the camera (independent
