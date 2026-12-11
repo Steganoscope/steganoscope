@@ -240,6 +240,6 @@ export function fromPcm16(bytes: Uint8Array): Float32Array {
 // The minutes a sender's clock may be at, given ours (milliseconds since 1970): its own, and one either side.
 export const minutesAround = (now: number) => { const m = Math.floor(now / 60000); return [m - 1, m, m + 1]; };
 
-// How long to wait before greeting again, in milliseconds, from `r` between 0 and 1 (a random number): 12 to 24 s, so
+// How long to wait before greeting again, in milliseconds, from `r` between 0 and 1 (a random number): 9 to 18 s, so
 // that two phones that began together do not go on greeting over each other.
-export const pauseBefore = (r: number) => 12_000 + Math.floor(12_000 * Math.max(0, Math.min(0.999999, Number.isFinite(r) ? r : 0)));
+export const pauseBefore = (r: number) => 9000 + Math.floor(9000 * Math.max(0, Math.min(0.999999, Number.isFinite(r) ? r : 0)));
