@@ -27,6 +27,21 @@ struct EncodedVideo {
   var groups: [[Data]]  // for each group, its frames, each as the encoder wrote it: every NAL unit behind four bytes of its length
 }
 
+// The system's calls that read a file are asynchronous (the old ones, which waited, are going away). The work here goes in one
+// thread that waits for each, as it already waits for the writer, so what is asked and in what order does not change.
+private final class Waited<T>: @unchecked Sendable {
+  var result: Result<T, Error>?
+}
+private func waiting<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+  let box = Waited<T>(), done = DispatchSemaphore(value: 0)
+  Task.detached {
+    do { box.result = .success(try await work()) } catch { box.result = .failure(error) }
+    done.signal()
+  }
+  done.wait()
+  return try box.result!.get()
+}
+
 private func even(_ x: Double) -> Int { max(2, Int((x / 2).rounded()) * 2) }
 
 private func pixelBuffer(_ image: CGImage, _ w: Int, _ h: Int) -> CVPixelBuffer? {
@@ -55,13 +70,16 @@ private func bytes(of sample: CMSampleBuffer) -> Data? {
 func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups: Int, poster: URL?) throws -> EncodedVideo {
   guard frames >= 1, frames <= maxFramesInGroup, longSide >= 16, longSide <= maxSide, maxGroups >= 1 else { throw VideoError(message: "This video cannot be made that way.") }
   let asset = AVURLAsset(url: source)
-  guard let track = asset.tracks(withMediaType: .video).first else { throw VideoError(message: "There is no picture in this file.") }
-  let natural = track.naturalSize.applying(track.preferredTransform)
+  // A file that cannot be read has no tracks, and is told so in the same words.
+  guard let track = try? waiting({ try await asset.loadTracks(withMediaType: .video).first }) else { throw VideoError(message: "There is no picture in this file.") }
+  let (naturalSize, transform) = try waiting { try await track.load(.naturalSize, .preferredTransform) }
+  let natural = naturalSize.applying(transform)
   let sw = abs(natural.width), sh = abs(natural.height)
-  guard sw >= 1, sh >= 1, asset.duration.seconds.isFinite, asset.duration.seconds > 0 else { throw VideoError(message: "This video could not be read.") }
+  let length = try waiting { try await asset.load(.duration) }.seconds
+  guard sw >= 1, sh >= 1, length.isFinite, length > 0 else { throw VideoError(message: "This video could not be read.") }
   let scale = min(1, Double(longSide) / Double(max(sw, sh)))
   let width = even(Double(sw) * scale), height = even(Double(sh) * scale)
-  let groups = max(1, Int(asset.duration.seconds / groupSeconds))
+  let groups = max(1, Int(length / groupSeconds))
   guard groups <= maxGroups else { throw VideoError(message: "This video is longer than about a minute.") }
 
   let generator = AVAssetImageGenerator(asset: asset)
@@ -82,11 +100,12 @@ func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups
   writer.add(input)
   guard writer.startWriting() else { throw writer.error ?? VideoError(message: "This video could not be written.") }
   writer.startSession(atSourceTime: .zero)
-  let last = asset.duration.seconds - 0.05
+  let last = length - 0.05
   for k in 0 ..< groups * frames {
     while !input.isReadyForMoreMediaData { usleep(1000) }
     let t = min(max(0, last), Double(k) * groupSeconds / Double(frames))
-    guard let image = try? generator.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil), let buffer = pixelBuffer(image, width, height) else {
+    let at = CMTime(seconds: t, preferredTimescale: 600)
+    guard let image = try? waiting({ try await generator.image(at: at).image }), let buffer = pixelBuffer(image, width, height) else {
       throw VideoError(message: "A picture of this video could not be read.")
     }
     if k == 0, let poster, let out = CGImageDestinationCreateWithURL(poster as CFURL, "public.png" as CFString, 1, nil) {
@@ -103,7 +122,7 @@ func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups
 
   // What the encoder wrote, read back untouched.
   let written = AVURLAsset(url: temporary)
-  guard let out = written.tracks(withMediaType: .video).first, let format = out.formatDescriptions.first else { throw VideoError(message: "This video could not be read back.") }
+  guard let out = try? waiting({ try await written.loadTracks(withMediaType: .video).first }), let format = try? waiting({ try await out.load(.formatDescriptions).first }) else { throw VideoError(message: "This video could not be read back.") }
   let reader = try AVAssetReader(asset: written)
   let output = AVAssetReaderTrackOutput(track: out, outputSettings: nil)
   reader.add(output)
@@ -124,8 +143,8 @@ func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups
   }
   var spsPointer: UnsafePointer<UInt8>?, ppsPointer: UnsafePointer<UInt8>?
   var spsSize = 0, ppsSize = 0
-  guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format as! CMVideoFormatDescription, parameterSetIndex: 0, parameterSetPointerOut: &spsPointer, parameterSetSizeOut: &spsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-    CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format as! CMVideoFormatDescription, parameterSetIndex: 1, parameterSetPointerOut: &ppsPointer, parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+  guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: &spsPointer, parameterSetSizeOut: &spsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+    CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 1, parameterSetPointerOut: &ppsPointer, parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
     let sps = spsPointer, let pps = ppsPointer, spsSize > 0, spsSize <= 255, ppsSize > 0, ppsSize <= 255 else { throw VideoError(message: "The parameter sets of this video are not as expected.") }
   return EncodedVideo(width: width, height: height, sps: Data(bytes: sps, count: spsSize), pps: Data(bytes: pps, count: ppsSize), groups: grouped)
 }
