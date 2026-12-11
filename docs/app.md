@@ -72,6 +72,11 @@ follows the typing, and a finger moving over the code scrolls it, and a flick ke
 go anywhere in the text, or tap the arrow at either end to jump to the head or the foot. Once you scroll, the
 window stays where you put it until you double-tap the text, which sets it following the typing again; when
 everything is there it rests at the top.
+Once all of a text is here, the blocks of JSON, XML, YAML, settings files (INI and TOML) and code in a language written in braces or by its
+indents can be folded. A line that opens a block has an arrow in the margin; tapping the arrow, or anywhere on the line, closes the block to
+a line that says what is in it ("3 items", "2 keys", "4 children", "12 lines") or opens it again. The text opens with its outermost
+blocks open and what is nested in them closed, and a round button under the code folds it back to that or opens everything. A text that is
+still arriving, or has a gap, is shown open, as written; one with very many blocks or nested very deeply is shown as written.
 A short video (iPhone only, for now) plays over the code as it arrives, a second of picture and its sound at a time, and
 starts again at the beginning when it reaches the end. It can be paused and muted. Under it is a strip with one slot for
 each second of the clip: slots fill as their seconds arrive, and a second missing between seconds that have come shows as

@@ -44,6 +44,16 @@ export function MuteButton({ muted, onPress }: { muted: boolean; onPress: () => 
   );
 }
 
+// Folds a text to its first level, or opens everything again.
+export function FoldButton({ folded, onPress }: { folded: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={folded ? 'Open everything' : 'Fold to the first level'}
+      style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      <SymbolView name={icons[folded ? 'unfold' : 'fold']} size={22} tintColor="#fff" />
+    </Pressable>
+  );
+}
+
 export function PauseButton({ paused, onPress }: { paused: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={paused ? 'Play' : 'Pause'}

@@ -8,7 +8,8 @@ import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleShee
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture, type Part } from '../lib/pictures.ts';
 import { Shield } from './Shield.tsx';
-import { MuteButton, PauseButton } from './Controls.tsx';
+import { FoldButton, MuteButton, PauseButton } from './Controls.tsx';
+import { useFolding, type Folding } from './useFolding.ts';
 import { useVouch } from './useVouch.ts';
 import { LinkSheet } from './LinkSheet.tsx';
 import { glide } from '../lib/glide.ts';
@@ -59,6 +60,8 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => setOpened(null), [item.id]);
   const scrolls = mime.startsWith('text/');
+  const spans = useMemo(() => (scrolls ? sheetSpans(item) : null), [item, scrolls]);
+  const folding = useFolding(item, spans);
   const here = useRef<Quad | null>(null);
   here.current = quad;
   // A finger on a long text: moving up or down scrolls it, and it glides on when the finger lifts; on the bar at the
@@ -94,6 +97,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
         scroll?.grab(false);
         if (on === 'text' && Math.hypot(g.dx, g.dy) < 8 && Date.now() - began < 300) { // a tap: on a link it asks to open it
           const p = onCode(from.x, from.y), href = p && taps.current?.(p.x, p.y);
+          if (href === true) return;
           if (href) { setOpened(href); return; }
         }
         if (on === 'bar' || !scroll) return;
@@ -154,7 +158,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
                 : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
                 : clip ? <Clip key={item.id} item={item} at={dragAt ?? sound.at} image={sound.image ?? null} />
-                : <Words key={item.id} item={item} scroller={scroller} taps={taps} />}
+                : <Words key={item.id} item={item} spans={spans ?? []} folding={folding} scroller={scroller} taps={taps} />}
             </Group>
           </Group>
         )}
@@ -169,6 +173,11 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
         <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 49, top: under.y - 22 }]}>
           <PauseButton paused={paused} onPress={onPause} />
           <MuteButton muted={muted} onPress={onMute} />
+        </View>
+      )}
+      {folding && under && (
+        <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 22, top: under.y - 22 }]}>
+          <FoldButton folded={folding.folded} onPress={folding.all} />
         </View>
       )}
       {/* Over the code the spinner needs something dark behind it to be seen. */}
@@ -294,25 +303,33 @@ function lay(spans: Span[], size: number, width: number) {
 
 // The largest type the text fits the code's square in; one that does not fit even the smallest is set in a size to read
 // and scrolls.
-function fit(spans: Span[]) {
+function fit(spans: Span[], gutter = 0) {
   for (const size of SIZES) {
-    const paragraph = lay(spans, size, WIDTH);
-    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH, size };
+    const paragraph = lay(spans, size, WIDTH - gutter);
+    if (paragraph.getHeight() <= SIDE - 2 * MARGIN) return { paragraph, scrolls: false, width: WIDTH - gutter, size };
   }
-  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH), scrolls: true, width: SCROLL_WIDTH, size: SCROLL_SIZE };
+  return { paragraph: lay(spans, SCROLL_SIZE, SCROLL_WIDTH - gutter), scrolls: true, width: SCROLL_WIDTH - gutter, size: SCROLL_SIZE };
 }
 
 // What the touch handling can ask of a long text: move it, put it at a place, let it glide on, stop it, set it following
 // the typing again, say how far it can go, and say that the bar is being held.
-type Tap = (x: number, y: number) => string | undefined; // the address of the link under a point of the code, if any
+type Tap = (x: number, y: number) => string | true | undefined; // the address of the link under a point of the code, if any, or true if the tap opened or closed a fold
 type Scroll = { by: (units: number) => void; to: (offset: number) => void; fling: (velocity: number) => void; stop: () => void; follow: () => void; max: () => number; grab: (on: boolean) => void };
+
+// The room left of a text that can be folded, for the arrows that open and close its blocks.
+const GUTTER = 36;
 
 const chevron = (up: boolean) => {
   const p = Skia.Path.Make();
   p.moveTo(-40, up ? 20 : -20); p.lineTo(0, up ? -20 : 20); p.lineTo(40, up ? 20 : -20);
   return p;
 };
-const CHEVRONS = { up: chevron(true), down: chevron(false) };
+const sideways = () => {
+  const p = Skia.Path.Make();
+  p.moveTo(-20, -40); p.lineTo(20, 0); p.lineTo(-20, 40);
+  return p;
+};
+const CHEVRONS = { up: chevron(true), down: chevron(false), right: sideways() };
 
 // The line of `paragraph` that the `upTo`th character is on.
 function lineOf(paragraph: SkParagraph, upTo: number) {
@@ -325,14 +342,14 @@ function lineOf(paragraph: SkParagraph, upTo: number) {
 // sheet seen through the square and scrolled with a finger: the window follows the typing, until you scroll it yourself
 // (a double tap sets it going again), and when it is all here it rests at the top. What the sender cut into pieces
 // is laid out as it has arrived from the beginning on.
-function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scroll | null>; taps: RefObject<Tap | null> }) {
-  const spans = useMemo(() => sheetSpans(item), [item]);
+function Words({ item, spans: whole, folding, scroller, taps }: { item: Item; spans: Span[]; folding: Folding | null; scroller: RefObject<Scroll | null>; taps: RefObject<Tap | null> }) {
+  const spans = folding ? folding.shown.spans : whole, gutter = folding ? GUTTER : 0, left = MARGIN + gutter;
   const plain = useMemo(() => shown(spans), [spans]);
-  const { paragraph, scrolls, width, size } = useMemo(() => fit(spans), [spans]);
+  const { paragraph, scrolls, width, size } = useMemo(() => fit(spans, gutter), [spans, gutter]);
   const height = paragraph.getHeight();
   const maxOffset = scrolls ? Math.max(0, height + 2 * MARGIN - FULL) : 0;
   const finished = complete(item);
-  const run = useRef({ typed: 0, offset: 0, manual: false, still: false, velocity: 0, grab: false, blink: true, ticks: 0, known: 0, deadline: 0 }).current;
+  const run = useRef({ settled: false, typed: 0, offset: 0, manual: false, still: false, velocity: 0, grab: false, blink: true, ticks: 0, known: 0, deadline: 0 }).current;
   const now = useRef({ plain, paragraph, maxOffset, scrolls, finished });
   now.current = { plain, paragraph, maxOffset, scrolls, finished };
   const [, redraw] = useState(0);
@@ -357,6 +374,9 @@ function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scrol
     const timer = setInterval(() => {
       const { plain, paragraph, maxOffset, scrolls, finished } = now.current;
       let changed = false;
+      // A text that is whole and typed out is shown at once when a fold changes what there is of it.
+      if (run.settled && plain.length !== run.known) { run.typed = plain.length; changed = true; }
+      if (run.offset > maxOffset) { run.offset = maxOffset; changed = true; }
       // However much arrives at once, it is all typed within a second of arriving.
       if (plain.length > run.known) run.deadline = Date.now() + LAG;
       run.known = plain.length;
@@ -365,6 +385,7 @@ function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scrol
         changed = true;
       } else if (run.typed > plain.length) { run.typed = plain.length; changed = true; }
       const typing = run.typed < plain.length || !finished;
+      run.settled = !typing;
       if (typing && ++run.ticks % 17 === 0) { run.blink = !run.blink; changed = true; }
       if (scrolls && !run.manual) {
         let goal = 0;
@@ -394,10 +415,17 @@ function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scrol
   const y = scrolls ? -EDGE + MARGIN - run.offset : (SIDE - height) / 2;
   // The link, if any, under a point of the code: one of the typed text, and on the words themselves.
   taps.current = (px, py) => {
-    const here = paragraph.getGlyphPositionAtCoordinate(px - MARGIN, py - y);
+    const here = paragraph.getGlyphPositionAtCoordinate(px - left, py - y);
     for (const at of [here, here - 1]) {
       const found = at < upTo ? linkAt(spans, at) : null;
-      if (found && paragraph.getRectsForRange(found.start, Math.min(found.end, upTo)).some(r => px - MARGIN >= r.x - 8 && px - MARGIN <= r.x + r.width + 8 && py - y >= r.y - 8 && py - y <= r.y + r.height + 8)) return found.href;
+      if (found && paragraph.getRectsForRange(found.start, Math.min(found.end, upTo)).some(r => px - left >= r.x - 8 && px - left <= r.x + r.width + 8 && py - y >= r.y - 8 && py - y <= r.y + r.height + 8)) return found.href;
+    }
+    // On a line that opens a block, anywhere on it: the block folds or opens.
+    if (folding && finished && px >= MARGIN - 20 && py - y >= 0 && py - y <= height) {
+      let row = 0;
+      for (let lo = 0, hi = folding.shown.starts.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; if (folding.shown.starts[mid] <= here) { row = mid; lo = mid + 1; } else hi = mid - 1; }
+      const r = folding.shown.rows[row];
+      if (r && r.fold >= 0) { folding.toggle(r.line); return true; }
     }
     return undefined;
   };
@@ -414,10 +442,19 @@ function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scrol
     <>
       {back ? <Path path={back} color={BACK} /> : <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />}
       <Group clip={ink ?? Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
-        <Paragraph paragraph={paragraph} x={MARGIN} y={y} width={width} />
+        <Paragraph paragraph={paragraph} x={left} y={y} width={width} />
+        {folding && folding.shown.rows.map((r, i) => {
+          if (r.fold < 0) return null;
+          const at = folding.shown.starts[i], k = lines.findIndex(l => at >= l.startIndex && at < l.endIncludingNewline), m = lines[k < 0 ? lines.length - 1 : k];
+          return (
+            <Group key={i} transform={[{ translateX: MARGIN + GUTTER / 2 - 4 }, { translateY: y + m.baseline - m.ascent * 0.45 }, { scale: size / 176 }]}>
+              <Path path={folding.closed.has(r.line) ? CHEVRONS.right : CHEVRONS.down} style="stroke" strokeWidth={13} strokeCap="round" strokeJoin="round" color={INK} opacity={0.75} />
+            </Group>
+          );
+        })}
         {paragraph.getRectsForPlaceholders().flatMap(({ rect }, k) =>
           Array.from({ length: Math.max(1, Math.round(rect.height / (size * LINE))) }, (_, row) => (
-            <RoundedRect key={`${k}-${row}`} x={MARGIN + rect.x} y={y + rect.y + row * size * LINE + size * 0.35} width={rect.width * BAR_WIDTHS[row % BAR_WIDTHS.length]}
+            <RoundedRect key={`${k}-${row}`} x={left + rect.x} y={y + rect.y + row * size * LINE + size * 0.35} width={rect.width * BAR_WIDTHS[row % BAR_WIDTHS.length]}
               height={size * 0.4} r={size * 0.2} color={INK} opacity={0.14} />
           )))}
       </Group>
