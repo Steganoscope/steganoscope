@@ -24,6 +24,7 @@ import { nearestReady } from '../lib/playorder.ts';
 import { soundClarity, soundHoles, soundView } from '../lib/soundrungs.ts';
 import { videoMs } from '../lib/videorungs.ts';
 import { GROUP_MS } from '../lib/videoplay.ts';
+import { waveShape } from '../lib/wavecolumns.ts';
 import { shown, type Span } from '../lib/markup.ts';
 import { linkAt } from '../lib/links.ts';
 import { sheetSpans, spoken } from '../lib/sheet.ts';
@@ -527,24 +528,42 @@ function label(text: string, align: TextAlign) {
   return p;
 }
 
-// A clip: its picture, in the middle of the code's square and as large as fits, and under it a strip with a cell for each second: the ones
-// that have arrived, the ones played, and an amber dot for one missing between seconds that have come. Before a picture has been decoded
-// it is the poster from the header.
+// A clip: its picture, in the middle of the code's square and as large as fits, and under it a strip. When the clip has sound, the strip is
+// the sound's wave, drawn like the sound view's (the seconds that have arrived, the ones played, an amber dot for one missing between seconds
+// that have come); when it has none, a cell for each second. Before a picture has been decoded it is the poster from the header.
 function Clip({ item: raw, at, image }: { item: Item; at: number; image: SkImage | null }) {
-  const item = soundView(raw), holes = new Set(soundHoles(raw)), n = item.parts.length || 1;
+  const item = soundView(raw), holes = soundHoles(raw), n = item.parts.length || 1, wave = raw.header.wave;
   const poster = useMemo(() => (raw.header.content.length ? Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(raw.header.content)) : null), [raw.id, raw.header.content.length]);
   const pic = image ?? poster, now = Math.floor(at / GROUP_MS);
   const room = SIDE - 150, cell = FULL / n;
   const scale = pic ? Math.min(SIDE / pic.width(), room / pic.height()) : 0;
   const w = pic ? pic.width() * scale : 0, h = pic ? pic.height() * scale : 0;
+  const bars = wave.length, column = FULL / (bars || 1), share = Math.min(1, at / (n * GROUP_MS));
+  const shape = bars ? waveShape(item.parts.map(Boolean), bars, n * GROUP_MS, GROUP_MS, holes, soundClarity(raw)) : null;
+  const centre = SIDE - 70, faint = (c: number) => 0.35 + 0.65 * c, thin = (c: number) => 0.42 + 0.58 * c;
+  const picture = pic && <Image image={pic} x={(SIDE - w) / 2} y={(room - h) / 2 + 20} width={w} height={h} fit="fill" />;
+  if (shape) return (
+    <>
+      <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+      {picture}
+      {shape.columns.map(i => {
+        const tall = 14 + ((wave[i] ?? 0) / 255) * 96, wide = column * 0.64 * thin(shape.clear[i]);
+        return <Rect key={i} x={-EDGE + i * column + (column - wide) / 2} y={centre - tall / 2} width={wide} height={tall}
+          opacity={faint(shape.clear[i])} color={(i + 0.5) / bars <= share ? MARK : '#EEF3F6AA'} />;
+      })}
+      {shape.dots.map(i => <Circle key={`h${i}`} cx={-EDGE + (i + 0.5) * column} cy={centre} r={Math.max(5, column * 0.5)} color={AMBER_DOT} />)}
+      {at > 0 && <Rect x={-EDGE + share * FULL - 4} y={centre - 60} width={8} height={120} color={MARK} />}
+    </>
+  );
+  const dotted = new Set(holes);
   return (
     <>
       <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
-      {pic && <Image image={pic} x={(SIDE - w) / 2} y={(room - h) / 2 + 20} width={w} height={h} fit="fill" />}
+      {picture}
       {item.parts.map((part, i) => {
         const x = -EDGE + i * cell + 1, y = SIDE - 90;
         if (part) return <RoundedRect key={i} x={x} y={y} width={Math.max(2, cell - 2)} height={30} r={4} color={i === now ? INK : i < now ? MARK : '#EEF3F666'} />;
-        return holes.has(i)
+        return dotted.has(i)
           ? <Circle key={i} cx={x + cell / 2} cy={y + 15} r={Math.min(12, Math.max(4, cell * 0.3))} color={AMBER_DOT} />
           : <RoundedRect key={i} x={x} y={y + 12} width={Math.max(2, cell - 2)} height={6} r={3} color="#EEF3F622" />;
       })}
@@ -558,18 +577,11 @@ function Heard({ item: raw, at }: { item: Item; at: number }) {
   const bars = wave.length || 1, column = FULL / bars;
   const share = length ? Math.min(1, at / length) : 0;
   // What has arrived is drawn, whether or not it has been played: the columns of every piece that is here.
-  const columns: number[] = [], clear: number[] = []; // `clear`: how clear the second of each column is
   // Faint and thin where only the plainest version has come, full and solid where the best has.
   const faint = (c: number) => 0.35 + 0.65 * c, thin = (c: number) => 0.42 + 0.58 * c;
-  const per = length && piece ? (piece / length) * bars : bars; // columns in one piece
-  item.parts.forEach((part, k) => {
-    if (!part) return;
-    const from = Math.floor(k * per), to = k === item.parts.length - 1 ? bars : Math.min(bars, Math.floor((k + 1) * per));
-    for (let i = from; i < to; i++) { columns.push(i); clear[i] = clarity[k] ?? 1; }
-  });
-  const here = new Set(columns);
   // A second missing between seconds that have come: an empty slot with an amber dot, on the column that holds it.
-  const dots = [...new Set(soundHoles(raw).map(k => Math.min(bars - 1, Math.floor((k + 0.5) * per))))];
+  const { columns, clear, dots } = waveShape(item.parts.map(Boolean), bars, length, piece, soundHoles(raw), clarity);
+  const here = new Set(columns);
   const time = useMemo(() => label(clock(at), TextAlign.Left), [clock(at)]);
   const total = useMemo(() => label(clock(length), TextAlign.Right), [length]);
   return (
