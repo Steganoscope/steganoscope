@@ -4,10 +4,11 @@
 // readable as they are, because a build without them sends unsealed and says nothing. No key is ever
 // printed.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtApps } from './built-apps.mjs';
 import { checkKeys } from './check-keys.mjs';
 import { runUntilLogs } from './detach.mjs';
 
@@ -31,10 +32,7 @@ const ran = await runUntilLogs('npx', ['expo', 'run:ios', '--configuration', 'Re
 });
 
 const derived = join(homedir(), 'Library/Developer/Xcode/DerivedData');
-const built = readdirSync(derived)
-  .filter(name => name.startsWith('Steganoscope-'))
-  .map(name => join(derived, name, 'Build/Products/Release-iphoneos/Steganoscope.app'))
-  .filter(dir => existsSync(join(dir, 'Steganoscope')) && statSync(join(dir, 'Steganoscope')).mtimeMs >= started);
+const built = builtApps(derived, started);
 if (!built.length) fail('could not find the app just built, so its keys are unchecked.');
 for (const dir of built) {
   const wrong = checkKeys(dir);
