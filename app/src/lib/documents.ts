@@ -79,9 +79,15 @@ export const fileBytes = (item: Item): Uint8Array | null => (canSave(item) ? joi
 // marker. This and a size limit are what is asked before the system's renderer is given a received file.
 export function looksLikePdf(bytes: Uint8Array): boolean {
   if (bytes.length < 32 || bytes.length > MAX_RENDER_BYTES) return false;
-  if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') return false;
-  return new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 1024))).includes('%%EOF');
+  if (!has(bytes, 0, START)) return false;
+  for (let at = Math.max(0, bytes.length - 1024); at + END.length <= bytes.length; at++) if (has(bytes, at, END)) return true;
+  return false;
 }
+
+// Compared as bytes: the engine on the phone decodes UTF-8 only, so the text is never decoded.
+const ascii = (text: string) => Uint8Array.from(text, c => c.charCodeAt(0));
+const START = ascii('%PDF-'), END = ascii('%%EOF');
+const has = (bytes: Uint8Array, at: number, mark: Uint8Array) => mark.every((b, i) => bytes[at + i] === b);
 
 // The name a received document is saved under: the sender's, kept to letters, digits and a few signs, with the ending its type has.
 export function documentFileName(name: string, mime: string): string {
