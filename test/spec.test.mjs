@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { canonical, protocolId, spec } from './helpers/spec.mjs';
 
@@ -47,4 +48,17 @@ test('the densest notch of the broadcast slider is the most a code may hold', ()
   assert.ok(notches && notches.length >= 2, 'BLOCKS in app/src/lib/notches.ts');
   assert.deepEqual(notches, [...notches].sort((a, b) => a - b), 'in order, thinnest first');
   assert.equal(notches.at(-1), Number(stream.match(/MAX_B = (\d+);/)?.[1]));
+});
+
+test('the greeting stream of the vectors is HMAC-SHA-256 under a key derived from the app key', () => {
+  const key = Buffer.from(spec.vectors.key, 'hex'), stream = createHmac('sha256', key).update('steganoscope greeting').digest();
+  for (const v of spec.vectors.hush) {
+    const nonce = Buffer.from(v.nonce, 'hex'), blocks = [];
+    for (let i = 0; blocks.length * 32 < v.n; i++) {
+      const m = Buffer.alloc(4 + 1 + nonce.length + 4);
+      m.writeUInt32BE(v.minute, 0); m[4] = nonce.length; nonce.copy(m, 5); m.writeUInt32BE(i, 5 + nonce.length);
+      blocks.push(createHmac('sha256', stream).update(m).digest());
+    }
+    assert.ok(Buffer.concat(blocks).subarray(0, v.n).toString('hex').toUpperCase().startsWith(v.bytes), `minute ${v.minute}`);
+  }
 });

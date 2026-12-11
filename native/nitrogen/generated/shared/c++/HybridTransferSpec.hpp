@@ -23,9 +23,9 @@ namespace margelo::nitro::steganoscopenative { class HybridTransferSenderSpec; }
 #include <memory>
 #include "HybridTransferReceiverSpec.hpp"
 #include "HybridTransferSigningSpec.hpp"
+#include <NitroModules/ArrayBuffer.hpp>
 #include "HybridTransferSenderSpec.hpp"
 #include <string>
-#include <NitroModules/ArrayBuffer.hpp>
 #include <vector>
 #include <optional>
 
@@ -62,6 +62,8 @@ namespace margelo::nitro::steganoscopenative {
       // Methods
       virtual std::shared_ptr<HybridTransferReceiverSpec> createReceiver() = 0;
       virtual std::shared_ptr<HybridTransferSigningSpec> createSigning() = 0;
+      virtual double hushKeys() = 0;
+      virtual std::shared_ptr<ArrayBuffer> hush(double key, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double n) = 0;
       virtual std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height, const std::string& levels, const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview, const std::vector<std::shared_ptr<ArrayBuffer>>& segments, const std::vector<double>& order, double repair, const std::optional<std::shared_ptr<HybridTransferSigningSpec>>& signing) = 0;
 
     protected:

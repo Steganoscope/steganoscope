@@ -17,3 +17,9 @@ export function useVouch(item: Item): Vouch | null {
   }, [id, header]);
   return vouch && vouch.id === id ? vouch.vouch : null;
 }
+
+// Who vouches for a received transfer, found now rather than by a screen that shows it (for noting a save).
+export const vouchFor = (item: Item): Promise<Vouch> => {
+  const module = keys;
+  return vouchOf(item.id, item.header, module ? (k, m, sig) => module.verify(k, m, sig) : null);
+};

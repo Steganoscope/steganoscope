@@ -2,6 +2,7 @@
 // it the app does not start (_layout.tsx). Sealing and the keys stay in C++.
 import { loadTransfer } from '@steganoscope/native';
 import type { TransferSigning } from '@steganoscope/native';
+import type { Hush } from './chirp.ts';
 import type { Signing } from './signing.ts';
 
 // What was picked, shared, typed or recorded.
@@ -72,6 +73,11 @@ export const engine = {
       },
       forget: () => rx.forget(),
     };
+  },
+  // The keyed streams of the greeting (lib/chirp.ts), one for each app key this build holds, the current one first.
+  hushes(): Hush[] {
+    const t = need();
+    return Array.from({ length: t.hushKeys() }, (_, k): Hush => (minute, nonce, n) => new Uint8Array(t.hush(k, minute, buffer(nonce), n)));
   },
   // The key of a transfer still to be made, which the phone's key vouches for (lib/signing.ts).
   signing(): EngineSigning {

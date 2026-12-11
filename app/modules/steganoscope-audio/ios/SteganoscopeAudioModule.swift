@@ -3,6 +3,7 @@ import ExpoModulesCore
 
 public class SteganoscopeAudioModule: Module {
   private var player: Player?
+  private var greeting: Greeting?
   private var muted = false
 
   public func definition() -> ModuleDefinition {
@@ -30,6 +31,23 @@ public class SteganoscopeAudioModule: Module {
       self.player?.close()
       self.player = nil
     }
-    OnDestroy { self.player?.close() }
+    // The greeting (src/lib/chirp.ts): samples out and samples in, nothing more.
+    Function("greetRate") { () throws -> Int in try self.greet().outputRate() }
+    Function("greetPlay") { (pcm: Data, rate: Int) throws in try self.greet().play(pcm, rate) }
+    Function("greetListen") { () throws in try self.greet().startListening() }
+    Function("greetHeard") { () -> [String: Any] in self.greeting?.heard() ?? ["rate": 0, "samples": Data()] }
+    Function("greetStop") {
+      self.greeting?.close()
+      self.greeting = nil
+    }
+    OnDestroy {
+      self.player?.close()
+      self.greeting?.close()
+    }
+  }
+
+  private func greet() -> Greeting {
+    if greeting == nil { greeting = Greeting() }
+    return greeting!
   }
 }

@@ -63,6 +63,10 @@ export interface TransferSigning extends HybridObject<Native> {
 export interface Transfer extends HybridObject<Native> {
   createReceiver(): TransferReceiver
   createSigning(): TransferSigning
+  // The keyed stream of the ultrasound greeting (docs/protocol.md, Greeting) under app key number `key` (0 is the current
+  // one, as many as `hushKeys()`): `n` bytes (at most 2048) that depend on the key, the minute and a nonce of at most 16 bytes.
+  hushKeys(): number
+  hush(key: number, minute: number, nonce: ArrayBuffer, n: number): ArrayBuffer
   // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
   // With `signing`, vouched for, every unit is signed and the header names the phone's key; the transfer then has the signing's identity. Without it nothing is signed.
   // `levels` is how a picture's rungs are cut, and `preview` the small picture that travels in the header with it (both empty for what has none). `order` names the segments, from 0, in the order of a loop, a segment named twice being sent twice; empty: each once, in turn.

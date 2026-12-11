@@ -31,8 +31,15 @@
   broadcast and signs every piece with it; its own key, kept in the phone's secure hardware and never leaving
   it, vouches for that key once. A piece that was changed, moved to another broadcast or made by someone without
   the key is dropped like a damaged one, and a broadcast that says it is signed is refused if its pieces are not. The
-  receiving phone checks that vouching and shows a small badge with a creature drawn from the sender's key,
-  or a dashed grey badge when there is nothing to check. Nothing about the sender is stored.
+  receiving phone checks that vouching and shows a small shield on the code with three marks: a creature drawn from the sender's
+  key (in colour if a phone with that key greeted), a padlock (closed if signed) and a tick (if content from that key was saved
+  here before). The only thing kept about a sender is its key, and only after you save content from it: at most 500 keys, in
+  the app's own storage.
+- **The greeting uses the microphone, and keeps nothing.** While a screen that shows the creatures is open, the phone plays a
+  public key as sound above the range most people hear, and listens for those of other phones. The last sixteen seconds of
+  what it hears are held in memory, read for greetings, and dropped; no sound is stored or sent. A greeting that does not check
+  is ignored, and the work spent on one recording is bounded. A phone that was heard greeting is only a creature on the
+  screen: it opens nothing and is asked for nothing.
 
 ## What is not protected
 
@@ -43,7 +50,9 @@
   made with a key that a phone vouches for, not who holds the phone: anyone with the app has a key and a
   creature, and someone can make keys until one looks like another's. A recording of a signed broadcast, shown
   again, is signed as the original was. A broadcast from a phone without secure hardware, or from a build
-  that does not sign, has no signature, and is drawn the same way with a different badge.
+  that does not sign, has no signature, and is drawn the same way with an open padlock.
+- **The greeting is not secret and not proof.** Anyone holding the app key reads every greeting, and anyone with the app can
+  greet with a key of their own. That a sender greeted shows that a phone with the app was near, not who holds it.
 - **Size and timing** of a broadcast are visible to anyone who sees the screen.
 
 Report vulnerabilities privately, as described in `SECURITY.md`.

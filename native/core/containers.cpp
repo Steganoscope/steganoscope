@@ -229,6 +229,25 @@ Bytes openUnit(const Bytes &c, const std::vector<Key> &keys, const TransferId &t
   throw std::runtime_error("damaged, or sealed with a key this build does not have");
 }
 
+Bytes hush(const Key &key, uint32_t minute, const Bytes &nonce, size_t n) {
+  if (n > MAX_HUSH) throw std::runtime_error("too long a stream");
+  if (nonce.size() > MAX_HUSH_NONCE) throw std::runtime_error("too long a nonce");
+  auto stream = derive(key, "steganoscope greeting");
+  Bytes message(4 + 1 + nonce.size() + 4), out;
+  out.reserve(n + 32);
+  for (int i = 0; i < 4; i++) message[i] = uint8_t(minute >> (24 - 8 * i));
+  message[4] = uint8_t(nonce.size());
+  std::copy(nonce.begin(), nonce.end(), message.begin() + 5);
+  for (uint32_t block = 0; out.size() < n; block++) {
+    for (int i = 0; i < 4; i++) message[5 + nonce.size() + i] = uint8_t(block >> (24 - 8 * i));
+    const auto h = hmacSha256(stream.data(), stream.size(), message.data(), message.size());
+    out.insert(out.end(), h.begin(), h.end());
+  }
+  crypto_wipe(stream.data(), stream.size());
+  out.resize(n);
+  return out;
+}
+
 TransferSecret transferSecretOf(const std::array<uint8_t, 32> &seed) {
   TransferSecret secret;
   TransferKey key;

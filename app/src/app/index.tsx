@@ -14,10 +14,14 @@ import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
 import { CloseButton, SaveButton } from '../components/Controls.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { Hint, type Hinting } from '../components/Hint.tsx';
+import { Greeters } from '../components/Greeters.tsx';
 import { Overlay } from '../components/Overlay.tsx';
 import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
+import { useHello } from '../components/useHello.ts';
+import { saved, useKnown } from '../components/useKnown.ts';
+import { vouchFor } from '../components/useVouch.ts';
 import { useSound } from '../components/useSound.ts';
 import { useVideo } from '../components/useVideo.ts';
 import { statsEnabled } from '../lib/config.ts';
@@ -136,9 +140,12 @@ export default function Camera() {
   const save = async () => {
     if (!item) return;
     try {
-      const saved = prepareSave(item);
-      setSticker(saved.sticker ?? null);
-      await saved.share();
+      const prepared = prepareSave(item);
+      setSticker(prepared.sticker ?? null);
+      await prepared.share();
+      // Content from this sender was saved: the shield will show a tick for it from now on.
+      const who = await vouchFor(item);
+      if (who.signed) saved(who.sender);
     } catch (e) {
       Alert.alert('Cannot save this', (e as Error).message);
     } finally {
@@ -172,6 +179,9 @@ export default function Camera() {
   };
 
   const asking = !!permission && !permission.granted;
+  // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played.
+  const known = useKnown();
+  const hello = useHello(asking || /^(audio|video)\//.test(item?.header.mime ?? ''));
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
       {focused && !asking && <StatusBar style="light" />}
@@ -180,7 +190,7 @@ export default function Camera() {
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onCode} />
       )}
       {!asking && <ZoomBadge zoom={zoom} visible={zooming} top={inset.top + 8 + (130 * 84) / 216 + 12} />}
-      {item && <Overlay item={item} target={target} visible={visible} sound={sound} muted={muted} paused={stopped} onMute={() => setMuted(!muted)} onPause={() => setStopped(!stopped)} />}
+      {item && <Overlay item={item} target={target} visible={visible} sound={sound} muted={muted} paused={stopped} onMute={() => setMuted(!muted)} onPause={() => setStopped(!stopped)} greeted={hello.greeted} known={known} />}
       {!asking && <>
         <View style={[styles.shade, styles.shadeTop]} pointerEvents="none" />
         <View style={[styles.shade, styles.shadeBottom]} pointerEvents="none" />
@@ -223,6 +233,8 @@ export default function Camera() {
           <Image source={{ uri: sticker }} style={{ width: 300, height: 260, transform: [{ rotate: '-4deg' }] }} resizeMode="contain" accessibilityLabel="Your sticker" />
         </View>
       )}
+      {/* Roaming anywhere, before anyone sends or receives; none while something is arriving. */}
+      {!asking && !item && <Greeters roster={hello.roster} place={{ width: screen.width, height: screen.height, avoid: null, top: inset.top }} />}
       {choosing && <ChooseSheet choices={choices} onClose={close} />}
     </View>
   );

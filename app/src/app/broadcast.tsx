@@ -7,12 +7,15 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import { View, useWindowDimensions } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkImage } from '@shopify/react-native-skia';
+import { Greeters } from '../components/Greeters.tsx';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Slider } from '../components/Slider.tsx';
+import { useHello } from '../components/useHello.ts';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import keys from '../../modules/steganoscope-keys';
 import { engine, type EngineSigning, type Sender } from '../lib/engine.ts';
@@ -133,11 +136,20 @@ export default function Broadcast() {
   // As wide as fits, leaving room below for the sliders and Stop. The sliders hug the code and are
   // about as wide as its squares, which leave a white margin around themselves.
   const size = Math.min(width - 16, height - inset.top - inset.bottom - 270), track = size * 0.9;
+  // The creatures of the phones that greeted walk in the free ground, never over the code, its sliders or Stop (which would
+  // disturb the transfer); where those are measured.
+  const hello = useHello(false);
+  const [free, setFree] = useState<{ stack: { x: number; y: number; w: number; h: number }; bottom: number } | null>(null);
+  const measured = useRef({ stack: null as { x: number; y: number; w: number; h: number } | null, bottom: 0 });
+  const measure = () => { if (measured.current.stack) setFree({ stack: measured.current.stack, bottom: measured.current.bottom }); };
+  const onStack = (e: LayoutChangeEvent) => { const l = e.nativeEvent.layout; measured.current.stack = { x: 8 + l.x, y: inset.top + l.y, w: l.width, h: l.height }; measure(); };
+  const onArea = (e: LayoutChangeEvent) => { measured.current.bottom = inset.top + e.nativeEvent.layout.height; measure(); };
 
   return (
     <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8 }}>
       <StatusBar style="dark" />
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} onLayout={onArea}>
+        <View style={{ alignItems: 'center' }} onLayout={onStack}>
         <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           {side > 0 && <QrCode image={current} side={side} size={size} />}
         </View>
@@ -169,7 +181,9 @@ export default function Broadcast() {
         ) : error ? (
           <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>
         ) : null}
+        </View>
       </View>
+      <Greeters roster={hello.roster} place={free ? { width, height: free.bottom, avoid: free.stack, top: inset.top } : null} />
       <RoundButton icon="stop" title="Stop" onPress={stop} />
     </View>
   );

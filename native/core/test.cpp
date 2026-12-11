@@ -183,6 +183,15 @@ static void runFile(const char *path) {
       const Key key = keyOf(k);
       CHECK(sealUnit(k.empty() ? nullptr : &key, id, position, plain) == sealed, "unit " + std::to_string(position) + ": sealing");
       CHECK(openUnit(sealed, {Key{}, key}, id, position) == plain, "unit " + std::to_string(position) + ": opening");
+    } else if (kind == "hush") {  // key, minute, nonce, n, the first bytes of the stream
+      checked++;
+      const Key key = keyOf(field(ls));
+      uint32_t minute; size_t n;
+      ls >> minute;
+      const Bytes nonce = field(ls);
+      ls >> n;
+      const Bytes expect = field(ls), got = hush(key, minute, nonce, n);
+      CHECK(got.size() == n && std::equal(expect.begin(), expect.end(), got.begin()), "hush of minute " + std::to_string(minute));
     } else if (kind == "signed") {  // seed, transfer, position, sealed unit, signed unit
       checked++;
       const Bytes sd = field(ls), t = field(ls);
@@ -1099,6 +1108,24 @@ static void signing() {
   }
 }
 
+// The greeting's keyed stream: the same for the same (key, minute, nonce), unrelated otherwise, and bounded.
+static void greeting() {
+  const Key a{1}, b{2};
+  const Bytes n1{1, 2}, n2{1, 3};
+  const Bytes base = hush(a, 100, n1, 1085);
+  CHECK(base.size() == 1085 && hush(a, 100, n1, 1085) == base, "hush: repeatable");
+  CHECK(hush(a, 100, n1, 40) == Bytes(base.begin(), base.begin() + 40), "hush: a shorter stream is the start of a longer one");
+  CHECK(hush(b, 100, n1, 1085) != base && hush(a, 101, n1, 1085) != base && hush(a, 100, n2, 1085) != base, "hush: key, minute and nonce each change it");
+  CHECK(hush(a, 100, {}, 2) != Bytes(base.begin(), base.begin() + 2), "hush: no nonce is not a nonce of zeros");
+  CHECK(hush(a, 100, n1, 0).empty(), "hush: nothing asked, nothing given");
+  CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH); }).size() && hush(a, 100, n1, MAX_HUSH).size() == MAX_HUSH, "hush: the most is given");
+  CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH + 1); }).empty(), "bounds: a stream longer than the most is refused");
+  CHECK(!error([&] { hush(a, 100, Bytes(MAX_HUSH_NONCE + 1, 1), 8); }).empty(), "bounds: a nonce longer than the most is refused");
+  size_t ones = 0;
+  for (const uint8_t x : base) for (int i = 0; i < 8; i++) ones += (x >> i) & 1;
+  CHECK(ones > base.size() * 8 * 0.47 && ones < base.size() * 8 * 0.53, "hush: about half the bits are set");
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "no vectors file\n"); return 2; }
   for (int i = 1; i < argc; i++) runFile(argv[i]);
@@ -1110,6 +1137,7 @@ int main(int argc, char **argv) {
   senderBounds();
   streaming();
   signing();
+  greeting();
   smallPieces();
   sameGrid();
 

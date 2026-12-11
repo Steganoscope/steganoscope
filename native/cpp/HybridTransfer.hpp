@@ -14,6 +14,8 @@ class HybridTransfer : public HybridTransferSpec {
   HybridTransfer() : HybridObject(TAG) {}
   std::shared_ptr<HybridTransferReceiverSpec> createReceiver() override;
   std::shared_ptr<HybridTransferSigningSpec> createSigning() override;
+  double hushKeys() override;
+  std::shared_ptr<ArrayBuffer> hush(double key, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double n) override;
   std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height,
                                                          const std::string& levels,
                                                          const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview,

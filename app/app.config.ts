@@ -16,7 +16,7 @@ const release = process.env.STEGANOSCOPE_RELEASE === '1' || process.env.EAS_BUIL
 
 // What iOS says when it asks. Several plugins set these, so they share one wording.
 const camera = 'Steganoscope reads QR codes on another screen, and takes the pictures you choose to broadcast.';
-const microphone = 'Steganoscope records sound when you record something to broadcast.';
+const microphone = 'Steganoscope records sound when you record something to broadcast, and listens for the greetings of other phones nearby.';
 
 // The iOS share sheet offers the app for exactly one picture, audio file, piece of text or web link. A file's
 // address counts as a link too, so other kinds of file are ruled out there.

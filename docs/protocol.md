@@ -185,6 +185,54 @@ A receiver MUST treat a type that is not valid as `application/octet-stream`, an
 seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
 is not compressed, because pictures and sound already are.
 
+## Greeting
+
+Phones nearby that have the app open say hello to each other as sound, so that each can show the others. This is
+separate from the codes and is not needed to send or receive. A greeting carries one thing, the public key of the
+sender's phone (the 33 bytes of `sender` in a signed header), so that a receiver of a signed broadcast can tell
+whether the phone behind it has greeted.
+
+**On the air.** A greeting is a sweep and then 74 tones, each 80 ms long with soft edges (the tone's amplitude follows
+a raised cosine to the power of a quarter, so that no click is heard when the pitch changes), at most 0.8 of the full
+scale. The tones are sixteen, 100 Hz apart: tone *v* is 17,600 + 100 *v* Hz, so that a symbol carries four bits and the
+band is 17.6 to 19.1 kHz. The sweep is 60 ms long and 2,100 Hz wide, under a raised cosine, from `from` up to `from` +
+2,100 or the other way round. A recording rate under 40 kHz or over 192 kHz cannot carry the band and is refused.
+
+**Frame.** The sweep; then two bytes of nonce, sent as they are as four tones (each nibble, high first, on the tone of
+that number); then the key followed by its check, CRC-16 with polynomial 0x1021 and start value 0xFFFF over the 33
+bytes of the key, big-endian: 35 bytes, 70 nibbles, high first. Each of the 35 bytes is first exclusive-ored with the
+byte of the keyed stream at its position. The tone of the *k*th of those nibbles, from 0, is not its value but the value's
+place in a shuffle of 0 to 15 made for that *k* by the stream. The shuffle is made by starting with 0 to 15 in order and,
+for *i* from 15 down to 1, taking one byte *b* of the stream and swapping the entry *i* with the entry *b* mod (*i* + 1);
+the bytes are taken from after the first 35, fifteen for each *k*, in order.
+
+**The keyed stream.** `hush(appKey, minute, nonce, n)`: let *K* be HMAC-SHA-256 under the app key of the text
+`steganoscope greeting`. Block *j*, from 0, is HMAC-SHA-256 under *K* of the minute (4 bytes, big-endian), the
+length of the nonce (1 byte), the nonce, and *j* (4 bytes, big-endian). The stream is the blocks one after another, cut
+to *n* bytes; *n* is at most 2,048 and the nonce at most 16 bytes. The minute is the Unix time in minutes. The stream's
+first two bytes, for the empty nonce, also fix the sweep: the lowest bit of the first is set for a sweep going up, and
+`from` is 17,500 + 200 times the second byte mod 3. The frame uses 1,085 bytes of it, for the nonce it carries. Vectors
+are in `spec/steganoscope.yaml`.
+
+**Reading.** A receiver looks at no more than the last 40 seconds of a recording. It looks for a sweep where the band is
+loud, for each sweep that the minutes before, of and after its own, under each app key it holds, may have made, and
+reads the 74 tones at the times that follow. It accepts a greeting only if the check at the end is right, which a wrong
+app key or a minute further off leaves at about one in 65,536. It gives up after a fixed number of tries in one
+recording, so that a steady noise in the band cannot keep it busy.
+
+**What it is.** The keyed stream makes a greeting look unlike a pattern; it is not secrecy. Anyone who holds the app key
+can read every greeting, a greeting is a public key and says nothing that was not already public, and a recording of one
+played again is heard as the original was. A greeting says that a phone with the app open was near, and nothing about who
+holds it.
+
+**What the app does.** A phone greets 1.5 to 3 seconds after it begins, then every 12 to 24 seconds, the wait chosen at
+random each time, and answers 2 to 6 seconds after hearing a phone it had not heard before. With each greeting the phone
+takes how far the tone of each symbol stood above the other tones of the same symbol, in decibels, averaged over the greeting
+and kept between 0 and 60; it only sets how long a phone is shown, and is not part of the greeting. A phone it has heard is
+shown until 30 seconds (heard faintly, at 25 or less) to 75 seconds (heard loudly, at 45 or more) pass without hearing it
+again. It listens while it is not playing sound or video, and keeps only the last
+16 seconds of what the microphone hears, in memory.
+
 ## Sending
 
 These are what the app does; none of it is needed for a receiver to work.

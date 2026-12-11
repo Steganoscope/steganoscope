@@ -1,0 +1,82 @@
+// One greeting for the whole app (lib/hello.ts): it runs while a screen that shows the creatures is open, the app is in
+// front and nothing else is using the sound, and stops otherwise. A phone with no key of its own (no secure hardware),
+// a build with no sound for it (Android, for now) or a microphone that may not be used has no greeting. The phone's
+// own creature is never shown.
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import audio from '../../modules/steganoscope-audio';
+import keys from '../../modules/steganoscope-keys';
+import { engine } from '../lib/engine.ts';
+import { emptyRoster, greeted as isGreeted, type Roster } from '../lib/greeters.ts';
+import { Hello, type Ears } from '../lib/hello.ts';
+
+type State = { own: Uint8Array | null; version: number };
+
+let hello: Hello | null = null;
+let state: State = { own: null, version: 0 };
+let users = 0, holds = 0, active = AppState.currentState === 'active';
+let building = false, gaveUp = false;
+const listeners = new Set<() => void>();
+
+const publish = (own = state.own) => {
+  state = { own, version: state.version + 1 };
+  listeners.forEach(l => l());
+};
+
+function ears(): Ears | null {
+  const a = audio as typeof audio | null;
+  if (!a?.greetRate || !a.greetPlay || !a.greetListen || !a.greetHeard || !a.greetStop) return null;
+  return { rate: () => a.greetRate!(), play: (pcm, rate) => a.greetPlay!(pcm, rate), listen: () => a.greetListen!(), heard: () => a.greetHeard!(), stop: () => a.greetStop!() };
+}
+
+async function build() {
+  if (building || gaveUp || hello) return;
+  building = true;
+  try {
+    if (!keys) { gaveUp = true; return; }
+    const own = await keys.publicKey(); // makes the phone's key on first use; rejects where there is no secure hardware
+    publish(own);
+    const sound = ears();
+    if (!sound || !engine.hushes().length) { gaveUp = true; return; }
+    let allowed = (await getRecordingPermissionsAsync()).granted;
+    if (!allowed) allowed = (await requestRecordingPermissionsAsync()).granted;
+    if (!allowed) { gaveUp = true; return; }
+    hello = new Hello({
+      own, ears: sound, hushes: engine.hushes(), now: Date.now, random: Math.random,
+      after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+      changed: () => publish(),
+      failed: () => { gaveUp = true; hello = null; publish(); },
+    });
+  } catch {
+    gaveUp = true;
+  } finally {
+    building = false;
+  }
+  sync();
+}
+
+function sync() {
+  const want = users > 0 && holds === 0 && active;
+  if (!want) hello?.stop();
+  else if (hello) hello.start();
+  else build();
+}
+
+AppState.addEventListener('change', s => { active = s === 'active'; sync(); });
+
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+const snapshot = () => state;
+
+// The greeting while a screen is open: a way to read who is there, and whether a phone with a given key greeted. `hold` stands it down, for a screen that is playing sound or video.
+export function useHello(hold = false): { roster: () => Roster; greeted: (key: Uint8Array) => boolean } {
+  const s = useSyncExternalStore(subscribe, snapshot);
+  useEffect(() => { users++; sync(); return () => { users--; sync(); }; }, []);
+  useEffect(() => {
+    if (!hold) return;
+    holds++; sync();
+    return () => { holds--; sync(); };
+  }, [hold]);
+  const roster = () => hello?.roster ?? emptyRoster(s.own);
+  return { roster, greeted: key => isGreeted(roster(), key) };
+}

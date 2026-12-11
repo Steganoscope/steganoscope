@@ -20,6 +20,19 @@ type Audio = {
   setMuted(muted: boolean): void;
   setPaused(paused: boolean): void;
   stop(): void;
+  // The greeting (src/lib/chirp.ts, src/lib/hello.ts): samples out and samples in. Where a build has no such sound
+  // (Android, for now) these are missing, and there is no greeting.
+  // The rate the speaker runs at, in Hz.
+  greetRate?(): number;
+  // Plays 16-bit little-endian mono samples at `rate` Hz, at most twenty seconds of them.
+  greetPlay?(pcm: Uint8Array, rate: number): void;
+  // Starts keeping the last sixteen seconds the microphone hears, without the phone's voice processing; throws when the
+  // microphone may not be used.
+  greetListen?(): void;
+  // What was kept, as 16-bit little-endian mono samples, and the rate it was recorded at.
+  greetHeard?(): { rate: number; samples: Uint8Array };
+  // Stops listening and playing, and lets go of the sound.
+  greetStop?(): void;
 };
 
 export default requireNativeModule<Audio>('SteganoscopeAudio');

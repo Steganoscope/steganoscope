@@ -45,6 +45,15 @@ void HybridTransferSigning::vouch(const std::shared_ptr<ArrayBuffer>& sender, co
 
 std::shared_ptr<HybridTransferSigningSpec> HybridTransfer::createSigning() { return std::make_shared<HybridTransferSigning>(); }
 
+double HybridTransfer::hushKeys() { return double(appKeys().size()); }
+
+std::shared_ptr<ArrayBuffer> HybridTransfer::hush(double key, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double n) {
+  const auto keys = appKeys();
+  const uint32_t k = whole(key, 0, double(keys.size()) - 1, "key"), m = whole(minute, 0, 4294967295.0, "minute");
+  const uint32_t count = whole(n, 0, double(::steganoscope::MAX_HUSH), "stream");
+  return ArrayBuffer::copy(::steganoscope::hush(keys[k], m, copy(nonce), count));
+}
+
 std::shared_ptr<HybridTransferReceiverSpec> HybridTransfer::createReceiver() { return std::make_shared<HybridTransferReceiver>(); }
 
 std::shared_ptr<HybridTransferSenderSpec> HybridTransfer::createSender(const std::string& name, const std::string& mime, double width,

@@ -51,6 +51,12 @@ struct Signing {
 TransferKey transferKeyOf(const std::array<uint8_t, 32> &seed);
 using TransferSecret = std::array<uint8_t, 64>;
 TransferSecret transferSecretOf(const std::array<uint8_t, 32> &seed);
+
+// The keyed stream of the ultrasound greeting (docs/protocol.md, Greeting): `n` bytes that are the same for the same app
+// key, minute and nonce, and unrelated to those of any other. Throws for more than MAX_HUSH bytes or a longer nonce.
+inline constexpr size_t MAX_HUSH = 2048, MAX_HUSH_NONCE = 16;
+Bytes hush(const Key &key, uint32_t minute, const Bytes &nonce, size_t n);
+
 // What the sender's key signs: that this key is the one for this transfer.
 Bytes certificateMessage(const TransferId &transfer, const TransferKey &key);
 // A sealed unit with the transfer's signature on it, which also ties it to its transfer and position.

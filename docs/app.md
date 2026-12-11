@@ -23,12 +23,30 @@ are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `*
 backticks (or between lines of three backticks, which may name a language) in a fixed-width type, and a
 blank line between paragraphs as a small gap. Anything else is shown as written.
 
-A small round badge sits on the lower-right corner of what is drawn. A broadcast whose pieces are signed shows a
-creature, a small pixel figure drawn from the sender's key, in a blue ring with a closed gold padlock: every piece was
-checked against the key that the sender's phone vouches for, and the same phone always shows the same creature. One that
-is not signed, or whose proof does not check, shows a dashed grey ring with a question mark and an open padlock. What is
-drawn is the same in both cases, and nothing about senders is kept between uses. The creature is a look, not a name:
-it does not say who holds the phone.
+A small shield is drawn on the lower-right corner of the code, in the code's own perspective, as if it were printed there; it is
+not part of the code and is drawn on the receiving phone alone. It is covered by what is drawn over the code, so it is seen only
+until the content arrives. Its three marks each answer one question about the sender. The creature, a pixel figure drawn from the
+sender's key, is in colour if a phone with that key greeted (below) and only an outline if not. The padlock is closed and gold if
+the pieces of the broadcast were checked against a key the sender's phone vouches for, and open and grey if the broadcast is not
+signed or its proof does not check. The mark is a green tick if you have saved content from a phone with that key before, and a
+question mark if not. The edge of the shield is blue when all three are yes. What is drawn is the same in every case. The creature
+is a look, not a name: it does not say who holds the phone, and a tick says only that something from that key was saved here
+before.
+
+Saving content from a signed broadcast keeps the sender's key, and nothing else about it, in a small file in the app's own
+storage: at most 500 keys, the oldest dropped first, gone when the app is removed. Nothing is kept about senders otherwise.
+
+When other phones nearby have the app open, each shows their creatures, small pixel figures, on the main screen, where they walk
+about, over everything, and sniff when they arrive. They greet by sound, a sound too high for most people to hear, which the phone plays and
+listens for while it is not playing sound itself; the first time, the phone asks to use the microphone for this. On the screen
+of a phone that is broadcasting they walk only in the free ground, never over the code, its sliders or the Stop button, so
+that they cannot disturb the transfer; where there is none, none are seen. While something is arriving none are shown. With
+reduced motion they stand where they are. A phone's own creature is not shown to it. How loudly a greeting came in, set against
+the noise of the room, is a rough sign of how near the phone is. A creature whose greeting came in loudly stays on the screen;
+one heard faintly comes in from the side now and then, sniffs, and goes out again, and is away for most of the time. A phone that
+is not heard again leaves for good: after about 30 seconds if it was heard faintly, up to 75 if it was heard loudly. It is
+only a rough sign, because a phone's speaker, its case and the way it lies also change how loud it is heard. Where a phone has no secure hardware, or the microphone is refused, or the build has no sound for it, it
+shows no others. Nothing about the phones that greeted is kept after the app closes.
 
 The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
 code is drawn in a fixed-width type with its keywords, text in quotes, comments and numbers in their own colours, as far as it

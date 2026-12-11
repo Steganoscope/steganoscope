@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture, type Part } from '../lib/pictures.ts';
-import { Badge } from './Badge.tsx';
+import { Shield } from './Shield.tsx';
 import { MuteButton, PauseButton } from './Controls.tsx';
 import { useVouch } from './useVouch.ts';
 import { LinkSheet } from './LinkSheet.tsx';
@@ -31,9 +31,9 @@ const BAR = bar(SIDE, EDGE); // the bar of a long text, at its right edge
 const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8', AMBER_DOT = '#F5A524';
 
 type Sound = { at: number; waiting: boolean; seek: (piece: number) => void; image?: SkImage | null };
-type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void };
+type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void; greeted: (key: Uint8Array) => boolean; known: (key: Uint8Array) => boolean };
 
-export function Overlay({ item, target, visible, sound, muted, paused, onMute, onPause }: Props) {
+export function Overlay({ item, target, visible, sound, muted, paused, onMute, onPause, greeted, known }: Props) {
   const [quad, setQuad] = useState<Quad | null>(null);
   const shown = useRef<Quad | null>(null);
 
@@ -148,6 +148,8 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       <Canvas style={StyleSheet.absoluteFill}>
         {quad && (
           <Group matrix={homography(SIDE, quad)}>
+            {/* On the code's corner, under the content: the content covers it as soon as it is drawn. */}
+            {vouch && <Shield vouch={vouch} greeted={greeted} known={known} side={SIDE} />}
             <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
                 : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
@@ -156,16 +158,11 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
             </Group>
           </Group>
         )}
-        {/* Upright, inside the lower-right corner of what is drawn (which reaches EDGE past the code). */}
-        {quad && vouch && (() => {
-          const k = EDGE / SIDE, x = quad[2].x + k * (quad[2].x - quad[0].x), y = quad[2].y + k * (quad[2].y - quad[0].y);
-          return <Group transform={[{ translateX: x - 26 }, { translateY: y - 8 }]}><Badge vouch={vouch} /></Group>;
-        })()}
       </Canvas>
       {/* What a screen reader says of it. */}
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
         : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : clip ? `Video, ${clock(videoMs(item.header.levels, item.header.segments))} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
-      {vouch && <View accessible accessibilityLabel={vouch.signed ? "The sender's phone vouches for these pieces" : 'The sender has not vouched for these pieces'} style={{ width: 1, height: 1 }} />}
+      {vouch && <View accessible accessibilityLabel={vouch.signed ? (greeted(vouch.sender) ? "The sender's phone vouches for these pieces, and it greeted" : "The sender's phone vouches for these pieces") : 'The sender has not vouched for these pieces'} style={{ width: 1, height: 1 }} />}
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
       {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
       {(mime.startsWith('audio/') || clip) && under && (
