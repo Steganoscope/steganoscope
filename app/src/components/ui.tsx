@@ -47,6 +47,8 @@ export const icons = {
   waveform: { ios: 'waveform', android: 'graphic_eq' },
   video: { ios: 'video.fill', android: 'videocam' },
   clip: { ios: 'play.rectangle.fill', android: 'smart_display' },
+  fold: { ios: 'arrow.down.right.and.arrow.up.left', android: 'unfold_less' },
+  unfold: { ios: 'arrow.up.left.and.arrow.down.right', android: 'unfold_more' },
   text: { ios: 'text.alignleft', android: 'notes' },
   bolt: { ios: 'bolt.fill', android: 'bolt' },
   sharp: { ios: 'sparkles', android: 'auto_awesome' },
