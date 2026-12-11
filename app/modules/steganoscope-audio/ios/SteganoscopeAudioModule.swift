@@ -34,6 +34,7 @@ public class SteganoscopeAudioModule: Module {
     // The greeting (src/lib/chirp.ts): samples out and samples in, nothing more.
     Function("greetRate") { () throws -> Int in try self.greet().outputRate() }
     Function("greetPlay") { (pcm: Data, rate: Int) throws in try self.greet().play(pcm, rate) }
+    Function("greetPlayAudible") { (pcm: Data, rate: Int) throws in try self.greet().playAudible(pcm, rate) }
     Function("greetListen") { () throws in try self.greet().startListening() }
     Function("greetHeard") { () -> [String: Any] in self.greeting?.heard() ?? ["rate": 0, "samples": Data()] }
     Function("greetStop") {

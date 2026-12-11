@@ -1,7 +1,10 @@
 // Who has greeted, and where their creatures are on the screen. A phone nearby that greets (lib/chirp.ts) shows up as
 // its creature, which walks in the free ground of the screen and sniffs when it arrives, or, with reduced motion, stands
 // where it is. This holds no sound and draws nothing; it only says who is on the screen and where. The phone's own
-// creature is never shown. No React Native imports, so it is tested in Node (test/greeters.test.ts).
+// creature is never shown. A greeting carries the fingerprint of a phone's key (lib/fingerprint.ts), so the roster is of
+// fingerprints, and a key is looked up through its own. No React Native imports, so it is tested in Node (test/greeters.test.ts).
+
+import { FINGERPRINT_BYTES, fingerprintOf } from './fingerprint.ts';
 
 export const CAP = 5; // creatures on the screen at once, the first to come first
 export const REMEMBER = 64; // greeters kept for the crest while the app is open, the least recently heard going first
@@ -14,15 +17,16 @@ const MIN_ON = 0.4, MIN_OFF_MS = 5000; // the least share of a round a heard cre
 export const EXIT_MS = 2500; // the walk off the screen at the end of a visit
 export const SPRITE = 40; // the side of a creature on the screen, in points
 
-const KEY_BYTES = 33;
-const LEG_MS = 4500, WALK = 0.75, SNIFF_MS = 1000, LANE = 200;
+const LEG_MS = 4500, SNIFF_MS = 1000, LANE = 200;
+export const REPLAY_FAINT = 0.12, REPLAY_LOUD = 0.95; // the gain of a replayed chirp: of a phone heard barely, and of one close
 
-export type Greeter = { id: string; key: Uint8Array; first: number; last: number; heard: number; level: number };
+export type Greeter = { id: string; print: Uint8Array; first: number; last: number; heard: number; level: number };
 export type Roster = { own: string | null; greeters: Greeter[] };
 
-const idOf = (key: Uint8Array) => Array.from(key, b => b.toString(16).padStart(2, '0')).join('');
+const idOf = (print: Uint8Array) => Array.from(print, b => b.toString(16).padStart(2, '0')).join('');
 
-export const emptyRoster = (own: Uint8Array | null): Roster => ({ own: own ? idOf(own) : null, greeters: [] });
+// `own` is the phone's own key (33 bytes), or null for a phone with none.
+export const emptyRoster = (own: Uint8Array | null): Roster => ({ own: own ? idOf(fingerprintOf(own)) : null, greeters: [] });
 
 // How present a creature is, from 0 (barely heard) to 1 (close), from how loud its greeting came in.
 export const presence = (level: number) => (Number.isFinite(level) ? Math.min(1, Math.max(0, (level - QUIET_DB) / (CLOSE_DB - QUIET_DB))) : 0);
@@ -30,18 +34,18 @@ export const presence = (level: number) => (Number.isFinite(level) ? Math.min(1,
 // How long a phone may go unheard before its creature leaves for good: less for a quieter one.
 export const leaveMs = (p: number) => QUIET_LEAVE_MS + (LEAVE_MS - QUIET_LEAVE_MS) * p;
 
-// A greeting heard at `now` (milliseconds), at `level` decibels (see lib/chirp.ts; one given none is taken as close). Keys
+// A greeting heard at `now` (milliseconds), at `level` decibels (see lib/chirp.ts; one given none is taken as close). Fingerprints
 // of the wrong size, and the phone's own, are left out. A level is blended with the one before it, so that a single odd
 // greeting does not change a creature's ways. A phone heard again after its creature left comes in as new.
-export function hear(r: Roster, key: Uint8Array, now: number, level = CLOSE_DB): Roster {
-  if (key.length !== KEY_BYTES) return r;
-  const id = idOf(key);
+export function hear(r: Roster, print: Uint8Array, now: number, level = CLOSE_DB): Roster {
+  if (print.length !== FINGERPRINT_BYTES) return r;
+  const id = idOf(print);
   if (id === r.own) return r;
   const known = r.greeters.find(g => g.id === id);
   const gone = known && now - known.last > leaveMs(presence(known.level)) + FADE_MS;
   let greeters = known
     ? r.greeters.map(g => (g === known ? (gone ? { ...g, first: now, last: now, heard: g.heard + 1, level } : { ...g, last: now, heard: g.heard + 1, level: (g.level + level) / 2 }) : g))
-    : [...r.greeters, { id, key: key.slice(), first: now, last: now, heard: 1, level }];
+    : [...r.greeters, { id, print: print.slice(), first: now, last: now, heard: 1, level }];
   if (greeters.length > REMEMBER) {
     const oldest = greeters.reduce((a, b) => (b.last < a.last ? b : a));
     greeters = greeters.filter(g => g !== oldest);
@@ -49,8 +53,19 @@ export function hear(r: Roster, key: Uint8Array, now: number, level = CLOSE_DB):
   return { ...r, greeters };
 }
 
-// Whether a phone with this key has greeted while the app has been open.
-export const greeted = (r: Roster, key: Uint8Array) => key.length === KEY_BYTES && r.greeters.some(g => g.id === idOf(key));
+// How loud the replay of a chirp is, from 0 to 1 of the full scale, for a greeting heard at `level` decibels: faint when it came in
+// barely, loud when close, in steps between.
+export const replayGain = (level: number) => REPLAY_FAINT + (REPLAY_LOUD - REPLAY_FAINT) * presence(level);
+
+// Whether a phone with this key (33 bytes, as a signed broadcast shows it) has greeted while the app has been open.
+export function greeted(r: Roster, key: Uint8Array): boolean {
+  try {
+    const id = idOf(fingerprintOf(key));
+    return r.greeters.some(g => g.id === id);
+  } catch {
+    return false; // not a key of the size the phones make
+  }
+}
 
 export type Shown = Greeter & { alpha: number; presence: number };
 
@@ -71,6 +86,12 @@ export type Area = { width: number; height: number; avoid: Rect | null; gap: num
 
 // The four poses of a sniff, a quarter of a second each, from its first moment; null before and after.
 export const sniffFrame = (elapsed: number): number | null => (elapsed >= 0 && elapsed < SNIFF_MS ? Math.floor((elapsed * 4) / SNIFF_MS) : null);
+
+// The arcs a sniff shows at pose `pose` (0 to 3) for a phone of this presence (0 to 1): from one to three at most, fainter or stronger.
+export function sniffArcs(pose: number, presence: number): { count: number; strength: number } {
+  const p = Number.isFinite(presence) ? Math.min(1, Math.max(0, presence)) : 0;
+  return { count: Math.max(0, Math.min(Math.floor(pose), 1 + Math.round(2 * p))), strength: 0.35 + 0.65 * p };
+}
 
 // A small generator that gives the same numbers for the same seed on every phone.
 function random(seed: number) {
@@ -104,10 +125,10 @@ function lanes(a: Area): { top: number; bottom: number }[] {
 const ease = (p: number) => p * p * (3 - 2 * p);
 
 // Where the creature of a phone stands, `t` milliseconds after it was first heard, or null when the screen has no free
-// ground for it. It walks in from a side, sniffs where it arrives, and then wanders from place to place in one strip of
-// free ground, never over what is to be kept clear. The same name gives the
+// ground for it. It walks in from a side and then wanders from place to place in one strip of free ground, never at rest and never over
+// what is to be kept clear. It sniffs for a second at each chirp heard (`chirpAgo` is how long ago, in milliseconds, or null) and goes on walking. The same name gives the
 // same walk, wherever and whenever.
-export function walk(name: string, t: number, a: Area, remaining = Infinity): { x: number; y: number; facing: 1 | -1; sniff: number | null } | null {
+export function walk(name: string, t: number, a: Area, remaining = Infinity, chirpAgo: number | null = null): { x: number; y: number; facing: 1 | -1; sniff: number | null } | null {
   if (remaining < EXIT_MS) {
     // The last moments of a visit: from where it was when they began, straight out by the nearer side.
     const from = walk(name, t + remaining - EXIT_MS, a);
@@ -119,21 +140,23 @@ export function walk(name: string, t: number, a: Area, remaining = Infinity): { 
   if (!strips.length) return null;
   const strip = strips[seedOf(name) % strips.length];
   const left = a.gap, right = a.width - a.gap - SPRITE;
+  // The points go from side to side: the even ones in the left two fifths of the ground, the odd ones in the right two fifths, so that
+  // every leg is a good way long and a creature is never near where it has just been.
   const point = (n: number) => {
-    const r = random(seedOf(name, n + 1));
-    return { x: left + r() * Math.max(0, right - left), y: strip.top + r() * Math.max(0, strip.bottom - SPRITE - strip.top) };
+    const r = random(seedOf(name, n + 1)), span = Math.max(0, right - left);
+    return { x: left + (n % 2 ? 0.6 : 0) * span + r() * 0.4 * span, y: strip.top + r() * Math.max(0, strip.bottom - SPRITE - strip.top) };
   };
   const first = point(0);
   const fromLeft = random(seedOf(name, 0))() < 0.5;
   const start = { x: fromLeft ? -SPRITE : a.width, y: first.y };
   const leg = Math.max(0, Math.floor(t / LEG_MS)), into = t - leg * LEG_MS;
   const from = leg === 0 ? start : point(leg - 1), to = point(leg);
-  const p = ease(Math.min(1, into / (LEG_MS * WALK)));
+  const u = into / LEG_MS, p = 0.35 * u + 0.65 * ease(u); // never at rest: it only slows to a third of its pace at each point
   return {
     x: from.x + (to.x - from.x) * p,
     y: from.y + (to.y - from.y) * p,
     facing: to.x >= from.x ? 1 : -1,
-    sniff: leg === 0 ? sniffFrame(into - LEG_MS * WALK) : null,
+    sniff: chirpAgo === null ? null : sniffFrame(chirpAgo),
   };
 }
 
@@ -160,9 +183,9 @@ export function visit(p: number, since: number): { k: number; into: number; left
 
 // Where the creature of a phone stands `since` milliseconds after it came, or null while it is away or there is no room.
 // Every visit begins with a walk in from a side and a sniff, and ends with a walk out; each takes its own way.
-export function appear(name: string, since: number, p: number, a: Area) {
+export function appear(name: string, since: number, p: number, a: Area, chirpAgo: number | null = null) {
   const v = visit(p, since);
-  return v ? walk(`${name}:${v.k}`, v.into, a, v.left) : null;
+  return v ? walk(`${name}:${v.k}`, v.into, a, v.left, chirpAgo) : null;
 }
 
 // The same with reduced motion: it stands in one place for the length of a visit.

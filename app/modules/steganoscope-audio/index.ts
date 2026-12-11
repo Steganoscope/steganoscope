@@ -27,6 +27,9 @@ type Audio = {
   greetRate?(): number;
   // Plays 16-bit little-endian mono samples at `rate` Hz, at most twenty seconds of them.
   greetPlay?(pcm: Uint8Array, rate: number): void;
+  // Plays 16-bit little-endian mono samples that are meant to be heard (the replay of a chirp, lowered into the range of hearing), at
+  // most ten seconds of them, as a system sound: it follows the silent switch and the ringer's volume.
+  greetPlayAudible?(pcm: Uint8Array, rate: number): void;
   // Starts keeping the last sixteen seconds the microphone hears, without the phone's voice processing; throws when the
   // microphone may not be used.
   greetListen?(): void;

@@ -4,17 +4,17 @@
 // through. See lib/crest.ts for what its three marks say.
 import { Group, Path, Skia, type SkPath } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
-import { creatureOf } from '../lib/creature.ts';
+import { creatureOf, creatureOfKey } from '../lib/creature.ts';
 import { crestPixels, CREST_W } from '../lib/crest.ts';
 import type { Vouch } from '../lib/vouch.ts';
 
-const NONE = creatureOf(new Uint8Array(33)); // what an empty shield ghosts when there is no sender key to take a creature from
+const NONE = creatureOf(new Uint8Array(8)); // what an empty shield ghosts when there is no sender key to take a creature from
 
 export function Shield({ vouch, greeted, known, side }: { vouch: Vouch; greeted: (key: Uint8Array) => boolean; known: (key: Uint8Array) => boolean; side: number }) {
   const marks = { signed: vouch.signed, greeted: vouch.signed && greeted(vouch.sender), known: vouch.signed && known(vouch.sender) };
   const paths = useMemo(() => {
     const by = new Map<string, SkPath>();
-    for (const p of crestPixels(marks, vouch.signed ? creatureOf(vouch.sender) : NONE)) {
+    for (const p of crestPixels(marks, vouch.signed ? creatureOfKey(vouch.sender) : NONE)) {
       let path = by.get(p.colour);
       if (!path) by.set(p.colour, (path = Skia.Path.Make()));
       path.addRect({ x: p.x, y: p.y, width: 1.03, height: 1.03 });

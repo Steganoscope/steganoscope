@@ -1,22 +1,22 @@
 // The creatures of the phones that have greeted (lib/greeters.ts), drawn over the screen, upright and on top of
-// everything, without catching a touch. They walk in the free ground of the screen and sniff when they arrive; a creature
+// everything, without catching a touch. They keep walking in the free ground of the screen and sniff each time their phone chirps; a creature
 // heard loudly stays, and one heard faintly comes in and goes out again now and then. With reduced motion they stand
 // where they are while they are there. Where there is no free ground there are none to see. The phone's own
-// creature is never shown. Each is the sprite made from its phone's key (lib/creature.ts).
+// creature is never shown. Each is the sprite made from its phone's fingerprint (lib/creature.ts).
 import { Canvas, Group, Path, Skia, type SkPath } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { creatureOf } from '../lib/creature.ts';
-import { SPRITE, appear, present, standing, type Area, type Rect, type Roster } from '../lib/greeters.ts';
+import { SPRITE, appear, present, sniffArcs, standing, type Area, type Rect, type Roster } from '../lib/greeters.ts';
 
 const RING = '#7FC0E8', NOSE = '#F8A5C2', WHITE = '#FFFFFF';
 
 type Sprite = { body: SkPath; eyes: SkPath; colour: string };
 const sprites = new Map<string, Sprite>();
-function spriteOf(id: string, key: Uint8Array): Sprite {
+function spriteOf(id: string, print: Uint8Array): Sprite {
   let s = sprites.get(id);
   if (!s) {
-    const c = creatureOf(key), body = Skia.Path.Make(), eyes = Skia.Path.Make();
+    const c = creatureOf(print), body = Skia.Path.Make(), eyes = Skia.Path.Make();
     const eye = new Set(c.eyes.map(([x, y]) => `${x},${y}`));
     for (const [x, y] of c.cells) (eye.has(`${x},${y}`) ? eyes : body).addRect({ x, y, width: 1.02, height: 1.02 });
     if (sprites.size > 80) sprites.clear();
@@ -27,7 +27,7 @@ function spriteOf(id: string, key: Uint8Array): Sprite {
 
 // A creature in unit cells (8 by 8), with its nose to the right, which a mirrored group turns to the left. `pose` is the
 // stage of a sniff, 0 to 3, or null.
-function Creature({ sprite, pose }: { sprite: Sprite; pose: number | null }) {
+function Creature({ sprite, pose, presence }: { sprite: Sprite; pose: number | null; presence: number }) {
   const nose = useMemo(() => Skia.Path.MakeFromSVGString('M 8 4 h 1.4 v 1 h -1.4 z')!, []);
   const arcs = useMemo(() => [1, 2, 3].map(n => Skia.Path.MakeFromSVGString(`M ${9.4 + n * 0.9} ${4 - n * 0.55} Q ${10.2 + n * 0.9} 4.5 ${9.4 + n * 0.9} ${5 + n * 0.55}`)!), []);
   return (
@@ -35,7 +35,7 @@ function Creature({ sprite, pose }: { sprite: Sprite; pose: number | null }) {
       <Path path={sprite.body} color={sprite.colour} />
       <Path path={sprite.eyes} color={WHITE} />
       {pose !== null && <Group transform={[{ translateX: pose % 2 ? 0.4 : 0 }]}><Path path={nose} color={NOSE} /></Group>}
-      {pose !== null && arcs.slice(0, pose).map((a, i) => <Path key={i} path={a} color={RING} style="stroke" strokeWidth={0.35} strokeCap="round" />)}
+      {pose !== null && arcs.slice(0, sniffArcs(pose, presence).count).map((a, i) => <Path key={i} path={a} color={RING} opacity={sniffArcs(pose, presence).strength} style="stroke" strokeWidth={0.35} strokeCap="round" />)}
     </>
   );
 }
@@ -66,12 +66,12 @@ export function Greeters({ roster, place }: { roster: () => Roster; place: Place
       <Canvas style={StyleSheet.absoluteFill}>
         {shown.map(g => {
           const at = standing(g.id, now - g.first, g.presence, area);
-          const spot = still ? at && { ...at, facing: 1 as const, sniff: null } : appear(g.id, now - g.first, g.presence, area);
+          const spot = still ? at && { ...at, facing: 1 as const, sniff: null } : appear(g.id, now - g.first, g.presence, area, now - g.last);
           if (!spot) return null;
           const left = spot.facing < 0;
           return (
             <Group key={g.id} opacity={g.alpha} transform={[{ translateX: spot.x + (left ? SPRITE : 0) }, { translateY: spot.y }, { scaleX: (left ? -1 : 1) * (SPRITE / 8) }, { scaleY: SPRITE / 8 }]}>
-              <Creature sprite={spriteOf(g.id, g.key)} pose={spot.sniff} />
+              <Creature sprite={spriteOf(g.id, g.print)} pose={spot.sniff} presence={g.presence} />
             </Group>
           );
         })}

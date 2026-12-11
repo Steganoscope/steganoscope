@@ -1,22 +1,24 @@
-// The greeting, running: a phone listens for the ultrasound greetings of others (lib/chirp.ts), sends its own key now
+// The greeting, running: a phone listens for the ultrasound greetings of others (lib/chirp.ts), sends its own fingerprint now
 // and then, and answers a phone it has just heard for the first time, so that a newcomer sees the others soon. Who is
 // there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the keyed stream are given
 // to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). No React Native
 // imports.
-import { decodeLevels, encode, fromPcm16, minutesAround, pauseBefore, toPcm16, type Hush } from './chirp.ts';
-import { emptyRoster, hear, type Roster } from './greeters.ts';
+import { MAX_SECONDS, decodeLevels, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Hush } from './chirp.ts';
+import { fingerprintOf } from './fingerprint.ts';
+import { emptyRoster, hear, replayGain, type Roster } from './greeters.ts';
 
 // What the phone's sound side offers (modules/steganoscope-audio).
 export type Ears = {
   rate(): number; // what the speaker runs at
   play(pcm: Uint8Array, rate: number): void; // 16-bit mono, queued and played
+  playAudible?(pcm: Uint8Array, rate: number): void; // the same, for sound meant to be heard: it follows the silent switch
   listen(): void; // starts keeping the last seconds the microphone hears; throws when it may not
   heard(): { rate: number; samples: Uint8Array };
   stop(): void;
 };
 
 export type Deps = {
-  own: Uint8Array; // this phone's key, 33 bytes
+  own: Uint8Array; // this phone's key, 33 bytes; what it greets with is its fingerprint
   ears: Ears;
   hushes: Hush[]; // the keyed streams of the app keys this build holds
   now(): number; // milliseconds since 1970
@@ -29,8 +31,7 @@ export type Deps = {
 const FIRST_MS = 1500, FIRST_SPREAD = 1500; // the first greeting, after starting
 const REPLY_MS = 2000, REPLY_SPREAD = 4000; // an answer to a phone just heard
 const POLL_MS = 3000; // how often the recording is looked through
-const ON_AIR_MS = 6500; // a greeting lasts about this long
-const SAME_MS = 10_000; // hearing the same phone again within this is the same greeting, heard twice
+const ON_AIR_MS = 2300; // a greeting lasts about two seconds
 
 export class Hello {
   roster: Roster;
@@ -39,10 +40,13 @@ export class Hello {
   private chirpAt = 0; // when the next greeting is due
   private busyUntil = 0; // until when ours is on the air
   private chirpTimer: (() => void) | null = null;
+  private seen = new Map<string, number>(); // chirps already taken in (a phone's fingerprint and the nonce it sent), and when
 
   private d: Deps;
+  private print: Uint8Array; // the fingerprint of the phone's key, which is what it greets with
   constructor(d: Deps) {
     this.d = d;
+    this.print = fingerprintOf(d.own);
     this.roster = emptyRoster(d.own);
   }
 
@@ -87,7 +91,7 @@ export class Hello {
     if (!this.running) return;
     try {
       const now = this.d.now(), rate = this.d.ears.rate(), nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
-      const sound = encode(this.d.own, Math.floor(now / 60000), nonce, this.d.hushes[0], rate);
+      const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate);
       this.busyUntil = now + ON_AIR_MS;
       this.d.ears.play(toPcm16(sound), rate);
     } catch (e) {
@@ -103,11 +107,23 @@ export class Hello {
     try {
       const { rate, samples } = this.d.ears.heard();
       const heard = decodeLevels(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes);
-      for (const { key, level } of heard) {
-        const now = this.d.now(), before = this.roster.greeters.find(g => g.key.length === key.length && g.key.every((v, i) => v === key[i]));
-        if (before && now - before.last < SAME_MS) continue;
-        this.roster = hear(this.roster, key, now, level);
-        if (!before && this.roster.greeters.some(g => g.key.every((v, i) => v === key[i]))) news = true;
+      for (const h of heard) {
+        const now = this.d.now(), name = `${h.id.join(',')}:${h.nonce[0]},${h.nonce[1]}`;
+        // The same chirp is in the recording for as long as it is kept, and is looked at again at each poll: it counts once.
+        for (const [k, at] of this.seen) if (now - at > MAX_SECONDS * 1000) this.seen.delete(k);
+        if (this.seen.has(name)) continue;
+        this.seen.set(name, now);
+        if (h.id.every((v, i) => v === this.print[i])) continue; // the phone's own, heard by its own microphone
+        const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
+        this.roster = hear(this.roster, h.id, now, h.level);
+        if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
+        // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes.
+        try {
+          const rate = this.d.ears.rate();
+          this.d.ears.playAudible?.(toPcm16(replay(h.id, h.minute, h.nonce, this.d.hushes[h.hush], rate, replayGain(h.level))), rate);
+        } catch {
+          // a replay that cannot be played is left out; the greeting goes on
+        }
       }
     } catch {
       // what the microphone gave could not be read: left, and tried again with the next

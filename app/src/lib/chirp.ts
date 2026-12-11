@@ -1,4 +1,5 @@
-// The greeting as sound: a phone's public key sent as near-ultrasound (17.6 to 19.1 kHz) and read back from a recording.
+// The greeting as sound: a phone's fingerprint (eight bytes, lib/fingerprint.ts) sent as near-ultrasound (17.6 to 19.1 kHz) and read
+// back from a recording.
 // A short sweep marks the start, then one tone from sixteen for every four bits, 80 ms each, with soft edges. The
 // signal is made and read here, as samples; the phone only plays and records them (modules/steganoscope-audio).
 //
@@ -8,14 +9,15 @@
 // than one off, reads nothing, because the check at the end fails.
 // No React Native imports, so it is tested in Node (test/chirp.test.ts).
 
-export const KEY_BYTES = 33;
+export const ID_BYTES = 8; // the fingerprint of a phone's key, which is what a greeting carries
 export const NONCE_BYTES = 2;
+export const REPLAY_SHIFT = 16000; // Hz: what a heard greeting is lowered by to be played back where it can be heard
 export const MAX_SECONDS = 40; // of recording looked at, counted back from its end
 export const MIN_RATE = 40000, MAX_RATE = 192000; // the band reaches 20 kHz, so the rate must be well over 40 kHz
 
 const FIRST = 17600, STEP = 100, TONES = 16, SYMBOL = 0.08, CHIRP = 0.06, LEVEL = 0.8;
 const CHIRP_BASE = 17500, CHIRP_SPAN = 2100;
-const PAYLOAD = KEY_BYTES + 2; // the key and its check
+const PAYLOAD = ID_BYTES + 2; // the fingerprint and its check
 const SYMBOLS = NONCE_BYTES * 2 + PAYLOAD * 2;
 const STREAM = PAYLOAD + (PAYLOAD * 2) * (TONES - 1); // bytes of mask, then fifteen for each tone shuffle
 const GATE_TONES = [17700, 18300, 18900, 19500];
@@ -45,12 +47,12 @@ function sweepOf(hush: Hush, minute: number): Sweep {
   const h = hush(minute, EMPTY, 2);
   return { up: (h[0] & 1) === 1, from: CHIRP_BASE + (h[1] % 3) * 200 };
 }
-function chirpSamples(s: Sweep, rate: number): Float32Array {
-  const n = Math.round(rate * CHIRP), T = n / rate, a = s.up ? s.from : s.from + CHIRP_SPAN, b = s.up ? s.from + CHIRP_SPAN : s.from;
+function chirpSamples(s: Sweep, rate: number, shift = 0, scale = 1): Float32Array {
+  const n = Math.round(rate * CHIRP), T = n / rate, from = s.from - shift, a = s.up ? from : from + CHIRP_SPAN, b = s.up ? from + CHIRP_SPAN : from;
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const t = i / rate;
-    out[i] = Math.sin(2 * Math.PI * (a * t + ((b - a) * t * t) / (2 * T))) * hann(i, n) * LEVEL;
+    out[i] = Math.sin(2 * Math.PI * (a * t + ((b - a) * t * t) / (2 * T))) * hann(i, n) * LEVEL * scale;
   }
   return out;
 }
@@ -70,45 +72,58 @@ function stream(hush: Hush, minute: number, nonce: Uint8Array): Uint8Array {
   return s;
 }
 
-// The sound of a greeting: `key` (33 bytes, the phone's compressed public key), for the minute, with a fresh two-byte nonce.
-export function encode(key: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number): Float32Array {
-  if (key.length !== KEY_BYTES) throw new Error(`a key is ${KEY_BYTES} bytes`);
+// The sound of a greeting: `id` (8 bytes, the fingerprint of the phone's public key), for the minute, with a fresh two-byte nonce.
+export function encode(id: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number): Float32Array {
+  return make(id, minute, nonce, hush, rate, 0, 1);
+}
+
+// A greeting as it was heard, played back where people can hear it: the very same sound (the same sweep and tones in the same order),
+// lowered by REPLAY_SHIFT, so that the band of 17.6 to 19.1 kHz becomes 1.6 to 3.1 kHz, and at most `gain` (0 to 1) of the full scale. The
+// phones' own readers do not take it for a greeting, as it is far below the band they listen in.
+export function replay(id: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, gain: number): Float32Array {
+  return make(id, minute, nonce, hush, rate, REPLAY_SHIFT, Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0);
+}
+
+function make(id: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, shift: number, scale: number): Float32Array {
+  if (id.length !== ID_BYTES) throw new Error(`a greeting carries ${ID_BYTES} bytes`);
   if (nonce.length !== NONCE_BYTES) throw new Error(`a nonce is ${NONCE_BYTES} bytes`);
   if (!check(rate)) throw new Error('this sample rate cannot carry the band');
   const s = stream(hush, minute, nonce);
-  const bytes = new Uint8Array(PAYLOAD), crc = crc16(key, KEY_BYTES);
-  bytes.set(key);
-  bytes[KEY_BYTES] = crc >> 8; bytes[KEY_BYTES + 1] = crc & 255;
+  const bytes = new Uint8Array(PAYLOAD), crc = crc16(id, ID_BYTES);
+  bytes.set(id);
+  bytes[ID_BYTES] = crc >> 8; bytes[ID_BYTES + 1] = crc & 255;
   const nibbles: number[] = [];
   for (const b of nonce) nibbles.push(b >> 4, b & 15);
   for (let i = 0; i < PAYLOAD; i++) {
     const m = bytes[i] ^ s[i];
     nibbles.push(m >> 4, m & 15);
   }
-  const sweep = chirpSamples(sweepOf(hush, minute), rate), n = Math.round(rate * SYMBOL);
+  const sweep = chirpSamples(sweepOf(hush, minute), rate, shift, scale), n = Math.round(rate * SYMBOL);
   const out = new Float32Array(sweep.length + SYMBOLS * n);
   out.set(sweep);
   for (let k = 0; k < SYMBOLS; k++) {
     // the nonce goes out as it is, since the reader has nothing to undo it with; the rest, shuffled
     const tone = k < NONCE_BYTES * 2 ? nibbles[k] : shuffle(s, k - NONCE_BYTES * 2)[nibbles[k]];
-    const f = FIRST + tone * STEP;
-    for (let i = 0; i < n; i++) out[sweep.length + k * n + i] = Math.sin((2 * Math.PI * f * i) / rate) * hann(i, n) ** 0.25 * LEVEL;
+    const f = FIRST + tone * STEP - shift;
+    for (let i = 0; i < n; i++) out[sweep.length + k * n + i] = Math.sin((2 * Math.PI * f * i) / rate) * hann(i, n) ** 0.25 * LEVEL * scale;
   }
   return out;
 }
 
-// The keys of the greetings heard in `pcm` (mono, -1 to 1, recorded at `rate`), each once, in the order heard. `minutes`
+// The fingerprints of the greetings heard in `pcm` (mono, -1 to 1, recorded at `rate`), each once, in the order heard. `minutes`
 // are those a sender's clock may have been at, and `hushes` the keyed streams of every app key this build holds.
 // Looks only at the last MAX_SECONDS, and gives up after a fixed number of tries, so noise cannot keep it busy.
 export const decode = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[]): Uint8Array[] =>
-  decodeLevels(pcm, rate, minutes, hushes).map(h => h.key);
+  decodeLevels(pcm, rate, minutes, hushes).map(h => h.id);
 
-// The same, and with each key how loud its greeting came in: how far the tone of each symbol stood above the other
+// The same, and with each fingerprint how loud its greeting came in: how far the tone of each symbol stood above the other
 // tones of the same symbol (the room's noise in the same band), averaged over the greeting, in decibels from 0 to 60.
 // It does not depend on how loud the recording is overall, only on the greeting against its room, so it is a rough
 // guide to distance, which a phone's speaker, its case and the way it lies also change.
 export const MAX_LEVEL = 60;
-export type Heard = { key: Uint8Array; level: number };
+// `minute` and `nonce` are what the greeting was sent with, so that the same sound can be made again (`encode`).
+// `hush` is which of the keyed streams given read it (its place in `hushes`).
+export type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number };
 export function decodeLevels(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[]): Heard[] {
   if (!check(rate) || !hushes.length || !minutes.length) return [];
   const x0 = pcm.length > MAX_SECONDS * rate ? pcm.subarray(pcm.length - Math.floor(MAX_SECONDS * rate)) : pcm;
@@ -206,15 +221,16 @@ export function decodeLevels(pcm: Float32Array, rate: number, minutes: number[],
         }
         const level = Math.min(MAX_LEVEL, Math.max(0, decibels / SYMBOLS));
         const nonce = Uint8Array.of((read[0] << 4) | read[1], (read[2] << 4) | read[3]);
-        let key: Uint8Array | null = null;
+        let got: { id: Uint8Array; minute: number; hush: number } | null = null;
         for (const t of p.tries) {
           const s = stream(hushes[t.hush], t.minute, nonce), bytes = new Uint8Array(PAYLOAD);
           const nib = read.slice(NONCE_BYTES * 2).map((tone, k) => shuffle(s, k).indexOf(tone));
           for (let i = 0; i < PAYLOAD; i++) bytes[i] = ((nib[2 * i] << 4) | nib[2 * i + 1]) ^ s[i];
-          if (crc16(bytes, KEY_BYTES) === ((bytes[KEY_BYTES] << 8) | bytes[KEY_BYTES + 1])) { key = bytes.slice(0, KEY_BYTES); break; }
+          if (crc16(bytes, ID_BYTES) === ((bytes[ID_BYTES] << 8) | bytes[ID_BYTES + 1])) { got = { id: bytes.slice(0, ID_BYTES), minute: t.minute, hush: t.hush }; break; }
         }
-        if (key) {
-          if (!found.some(f => f.key.every((v, i) => v === key![i]))) found.push({ key, level });
+        if (got) {
+          const id = got.id;
+          if (!found.some(f => f.id.every((v, i) => v === id[i]) && f.nonce[0] === nonce[0] && f.nonce[1] === nonce[1])) found.push({ id, level, minute: got.minute, nonce, hush: got.hush });
           next = Math.floor((at + frameN) / hop); // past this greeting
           break;
         }
