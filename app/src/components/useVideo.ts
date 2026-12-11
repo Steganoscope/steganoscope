@@ -8,6 +8,7 @@ import audio from '../../modules/steganoscope-audio';
 import video from '../../modules/steganoscope-video';
 import { nearestReady } from '../lib/playorder.ts';
 import { ScanLog } from '../lib/scanlog.ts';
+import { SendLog } from '../lib/sendlog.ts';
 import { soundView } from '../lib/soundrungs.ts';
 import type { Item } from '../lib/receive.ts';
 import { parseGroup, type Group } from '../lib/videogroup.ts';
@@ -61,7 +62,13 @@ export function useVideo(item: Item | null, active: boolean, paused: boolean) {
         decoded.set(k, images);
       }).catch(() => { ScanLog.note('undecodable', k); if (!dead && decoded.get(k) === 'pending') decoded.set(k, []); });  // never thrown: it would close the app
     };
-    const put = (piece: Uint8Array, at: number) => { try { audio.play(piece, at); } catch { ScanLog.note('unplayable', at); } };
+    let unnoted = true; // the first piece is played, and how the phone's sound is set up then is noted, in a build made for measuring
+    const put = (piece: Uint8Array, at: number) => {
+      try {
+        audio.play(piece, at);
+        if (unnoted && SendLog.active) { unnoted = false; SendLog.note('session', 'playing', audio.sessionInfo?.() ?? ''); }
+      } catch { ScanLog.note('unplayable', at); }
+    };
 
     const tick = () => {
       const raw = latest.current;

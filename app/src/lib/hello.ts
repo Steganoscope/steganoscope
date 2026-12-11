@@ -3,7 +3,7 @@
 // there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the keyed stream are given
 // to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). No React Native
 // imports.
-import { MAX_SECONDS, decodeLevels, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Hush } from './chirp.ts';
+import { MAX_SECONDS, decodeLevels, dropsOf, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Hush, type Tune } from './chirp.ts';
 import { fingerprintOf } from './fingerprint.ts';
 import { emptyRoster, hear, replayGain, type Roster } from './greeters.ts';
 
@@ -15,6 +15,7 @@ export type Ears = {
   listen(): void; // starts keeping the last seconds the microphone hears; throws when it may not
   heard(): { rate: number; samples: Uint8Array };
   stop(): void;
+  info?(): string; // how the phone's sound is set up (category, mode, rate, volume, route), for the notes
 };
 
 export type Deps = {
@@ -27,12 +28,21 @@ export type Deps = {
   changed(roster: Roster): void; // a phone was heard for the first time
   failed(why: string): void; // it cannot run, and has stopped
   note?(what: string, detail: string): void; // what it is doing, step by step, for a build made for measuring
+  // A trial, for a build made for measuring: each greeting goes out in the next of these tunes (a band and a level), the reader listens in all of
+  // their bands, and the notes say which was sent and which heard. The greetings come every 3 to 6 seconds, and nothing is replayed (the replay
+  // is made for the plain band).
+  trial?: Tune[];
+  // Keeps what was sent (`sent`, each greeting) and what was heard (`heard`, the recording, every fourth look), as 16-bit mono samples, in one of
+  // `slot` files used in turn (12 for what is sent, 3 for what is heard), so that it can be read afterwards on a computer. A failure is ignored.
+  dump?(what: 'sent' | 'heard', slot: number, pcm: Uint8Array, rate: number): void;
 };
 
 const FIRST_MS = 1500, FIRST_SPREAD = 1500; // the first greeting, after starting
 const REPLY_MS = 2000, REPLY_SPREAD = 4000; // an answer to a phone just heard
 const POLL_MS = 3000; // how often the recording is looked through
 const ON_AIR_MS = 2300; // a greeting lasts about two seconds
+const SENT_SLOTS = 12, HEARD_SLOTS = 3, DUMP_EVERY = 4; // files kept for what was sent and heard, and how often the recording is kept
+const TRIAL_PAUSE = 3000, TRIAL_SPREAD = 3000;
 
 export class Hello {
   roster: Roster;
@@ -42,6 +52,8 @@ export class Hello {
   private busyUntil = 0; // until when ours is on the air
   private chirpTimer: (() => void) | null = null;
   private seen = new Map<string, number>(); // chirps already taken in (a phone's fingerprint and the nonce it sent), and when
+  private sent = 0; // greetings sent
+  private looks = 0; // looks through the recording
 
   private d: Deps;
   private print: Uint8Array; // the fingerprint of the phone's key, which is what it greets with
@@ -61,6 +73,7 @@ export class Hello {
     }
     this.running = true;
     this.d.note?.('started', '');
+    this.noteSession();
     this.chirpLater(FIRST_MS + this.d.random() * FIRST_SPREAD);
     this.cancels.push(this.d.after(POLL_MS, () => this.poll()));
   }
@@ -73,6 +86,23 @@ export class Hello {
     this.chirpTimer?.();
     this.chirpTimer = null;
     this.d.ears.stop();
+  }
+
+  private noteSession() {
+    try {
+      const info = this.d.ears.info?.();
+      if (info) this.d.note?.('session', info);
+    } catch {
+      // not worth stopping for
+    }
+  }
+
+  private dump(what: 'sent' | 'heard', slot: number, pcm: Uint8Array, rate: number) {
+    try {
+      this.d.dump?.(what, slot, pcm, rate);
+    } catch {
+      // what cannot be kept is left out
+    }
   }
 
   private fail(e: unknown) {
@@ -98,14 +128,17 @@ export class Hello {
     if (!this.running) return;
     try {
       const now = this.d.now(), rate = this.d.ears.rate(), nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
-      const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate);
+      const tune = this.d.trial?.length ? this.d.trial[this.sent % this.d.trial.length] : undefined;
+      const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate, tune), pcm = toPcm16(sound);
       this.busyUntil = now + ON_AIR_MS;
-      this.d.ears.play(toPcm16(sound), rate);
-      this.d.note?.('chirped', `${rate} Hz`);
+      this.d.ears.play(pcm, rate);
+      this.d.note?.('chirped', tune ? `${rate} Hz, drop ${tune.drop} Hz, level ${tune.level}` : `${rate} Hz`);
+      this.dump('sent', this.sent % SENT_SLOTS, pcm, rate);
+      if (++this.sent === 1) this.noteSession();
     } catch (e) {
       return this.fail(e);
     }
-    this.chirpLater(pauseBefore(this.d.random()));
+    this.chirpLater(this.d.trial?.length ? TRIAL_PAUSE + this.d.random() * TRIAL_SPREAD : pauseBefore(this.d.random()));
   }
 
   private poll() {
@@ -115,7 +148,8 @@ export class Hello {
     let news = false;
     try {
       const { rate, samples } = this.d.ears.heard();
-      const heard = decodeLevels(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes);
+      if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, samples, rate);
+      const heard = decodeLevels(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
       this.d.note?.('listened', `${samples.length / 2} samples at ${rate} Hz, ${heard.length} ${heard.length === 1 ? 'chirp' : 'chirps'}`);
       for (const h of heard) {
         const now = this.d.now(), name = `${h.id.join(',')}:${h.nonce[0]},${h.nonce[1]}`;
@@ -124,12 +158,13 @@ export class Hello {
         if (this.seen.has(name)) continue;
         this.seen.set(name, now);
         const own = h.id.every((v, i) => v === this.print[i]);
-        this.d.note?.('heard', own ? 'itself' : `${Array.from(h.id.slice(0, 4), b => b.toString(16).padStart(2, '0')).join('')} at level ${h.level}`);
+        this.d.note?.('heard', own ? 'itself' : `${Array.from(h.id.slice(0, 4), b => b.toString(16).padStart(2, '0')).join('')} at level ${h.level}${this.d.trial?.length ? `, drop ${h.drop} Hz` : ''}`);
         if (own) continue; // the phone's own, heard by its own microphone
         const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
         this.roster = hear(this.roster, h.id, now, h.level);
         if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
-        // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes.
+        // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes (not in a trial: see `trial`).
+        if (this.d.trial?.length) continue;
         try {
           const rate = this.d.ears.rate();
           this.d.ears.playAudible?.(toPcm16(replay(h.id, h.minute, h.nonce, this.d.hushes[h.hush], rate, replayGain(h.level))), rate);

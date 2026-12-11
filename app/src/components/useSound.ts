@@ -10,6 +10,7 @@ import { Arrivals, enough, pastHole } from '../lib/buffering.ts';
 import { nextPiece } from '../lib/playorder.ts';
 import { soundView } from '../lib/soundrungs.ts';
 import { ScanLog } from '../lib/scanlog.ts';
+import { SendLog } from '../lib/sendlog.ts';
 import type { Item } from '../lib/receive.ts';
 
 export function useSound(item: Item | null, muted: boolean, active: boolean, paused: boolean) {
@@ -30,7 +31,13 @@ export function useSound(item: Item | null, muted: boolean, active: boolean, pau
     let queued: number | null = null, at = 0, waitingSince = 0, played = 0, missingSince = 0; // `played`: pieces queued since the start
     const arrivals = new Arrivals();
     // A piece the player cannot play is left out and noted, never thrown: an error here would close the app.
-    const put = (piece: Uint8Array, at: number) => { try { audio.play(piece, at); } catch { ScanLog.note('unplayable', at); } };
+    let unnoted = true; // the first piece is played, and how the phone's sound is set up then is noted, in a build made for measuring
+    const put = (piece: Uint8Array, at: number) => {
+      try {
+        audio.play(piece, at);
+        if (unnoted && SendLog.active) { unnoted = false; SendLog.note('session', 'playing', audio.sessionInfo?.() ?? ''); }
+      } catch { ScanLog.note('unplayable', at); }
+    };
     const tick = () => {
       const raw = latest.current;
       if (raw?.id !== id) return;

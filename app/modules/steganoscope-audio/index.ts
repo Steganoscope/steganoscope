@@ -21,6 +21,9 @@ type Audio = {
   setMuted(muted: boolean): void;
   setPaused(paused: boolean): void;
   stop(): void;
+  // How the phone's sound is set up (category, mode, rate, volume, route), as one line of text for the notes of a build made for measuring;
+  // missing on Android.
+  sessionInfo?(): string;
   // The greeting (src/lib/chirp.ts, src/lib/hello.ts): samples out and samples in. Where a build has no such sound
   // (Android, for now) these are missing, and there is no greeting.
   // The rate the speaker runs at, in Hz.
