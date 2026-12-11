@@ -1,7 +1,8 @@
 // The phone's signing key and the checks around it, with no dependency on the Expo runtime.
 // The key is an ECDSA P-256 key. Where it lives is a small replaceable part (`KeySource`), and how its opaque
-// handle is kept between runs is another (`KeyStore`). The device uses a Secure Enclave key whose handle sits in the
-// Keychain. Public keys are 33-byte compressed SEC1 points, signatures are raw r||s (64 bytes), and the signed
+// handle is kept between runs is another (`KeyStore`). A phone uses a Secure Enclave key whose handle sits in the
+// Keychain; the Simulator, which has no Secure Enclave, uses a software key kept in the Keychain, so that what needs
+// a key can be tried there. A phone never falls back to a software key. Public keys are 33-byte compressed SEC1 points, signatures are raw r||s (64 bytes), and the signed
 // digest is SHA-256 of the message.
 import CryptoKit
 import Foundation
@@ -77,6 +78,27 @@ struct SecureEnclaveSource: KeySource {
   }
 }
 
+// A P-256 key in software, for the Simulator only. Its handle is the key itself, so whoever can read the Keychain item
+// has the key: it proves nothing about who holds it, and `isHardware` says so.
+struct SoftwareSource: KeySource {
+  var isHardware: Bool { false }
+
+  func create() throws -> (signer: Signer, handle: Data) {
+    let key = P256.Signing.PrivateKey()
+    return (Self.signer(key), key.rawRepresentation)
+  }
+
+  func restore(_ handle: Data) throws -> Signer {
+    do { return Self.signer(try P256.Signing.PrivateKey(rawRepresentation: handle)) }
+    catch { throw SigningKeyError.unusable }
+  }
+
+  private static func signer(_ key: P256.Signing.PrivateKey) -> Signer {
+    CryptoKitSigner(
+      publicKey: key.publicKey.compressedRepresentation, signWith: { try key.signature(for: $0) })
+  }
+}
+
 // One generic-password Keychain item, readable after the first unlock, never backed up, moved to another device or
 // synchronized.
 struct KeychainStore: KeyStore {
@@ -119,8 +141,20 @@ final class SigningKey {
   static let maxMessage = 1 << 20
   static let signatureSize = 64
 
-  // The device's key: Secure Enclave, handle in the Keychain.
-  static let device = SigningKey(source: SecureEnclaveSource(), store: KeychainStore())
+  // The key of the Simulator is in software and the key of a phone is in the Secure Enclave, never in software.
+  static func source(simulator: Bool) -> KeySource {
+    simulator ? SoftwareSource() : SecureEnclaveSource()
+  }
+
+  // The device's key, its handle in the Keychain.
+  static let device: SigningKey = {
+    #if targetEnvironment(simulator)
+    let simulator = true
+    #else
+    let simulator = false
+    #endif
+    return SigningKey(source: source(simulator: simulator), store: KeychainStore())
+  }()
 
   private let source: KeySource
   private let store: KeyStore
@@ -150,7 +184,6 @@ final class SigningKey {
     lock.lock()
     defer { lock.unlock() }
     if let signer = signer { return signer }
-    guard source.isHardware else { throw SigningKeyError.noHardware }
     let found: Signer
     if let handle = try store.read() {
       found = try source.restore(handle)

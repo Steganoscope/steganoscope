@@ -52,7 +52,7 @@ the noise of the room, is a rough sign of how near the phone is. A creature whos
 one heard faintly comes in from the side now and then, sniffs, and goes out again, and is away for most of the time. A phone that
 is not heard again leaves for good: after about 30 seconds if it was heard faintly, up to 75 if it was heard loudly. It is
 only a rough sign, because a phone's speaker, its case and the way it lies also change how loud it is heard. Where a phone has no secure hardware, or the microphone is refused, or the build has no sound for it, it
-shows no others. Nothing about the phones that greeted is kept after the app closes. The greeting sits just above the range of hearing, between 17.6 and 19.1 kHz, so some people, most often children and young
+shows no others. The iOS Simulator has no secure hardware and uses a software key, so that it can take part. Nothing about the phones that greeted is kept after the app closes. The greeting sits just above the range of hearing, between 17.6 and 19.1 kHz, so some people, most often children and young
 adults, can hear it as a faint whistle or click, and animals such as dogs, cats and small pets hear it clearly. It lasts a few
 seconds and is repeated every 9 to 18 seconds, only while a screen that shows the creatures is open.
 
