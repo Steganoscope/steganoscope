@@ -1,7 +1,8 @@
 // Any sound the phone can read, written anew as mono AAC in ADTS at `kbps` kbit/s (32 unless asked for less), which the
 // codes can carry faster than it plays, at `want` Hz, or at the rate of the source if that is 0. Its loudness is noted on
 // the way, for the picture of it. With `seconds` above 0 only that much of the sound is made, for a sample of it, and `total`
-// says how long the whole is.
+// says how long the whole is. A sound the sound-file reader cannot open (a clip recorded on the phone is one) is read through
+// the video framework instead, which opens everything the phone plays.
 import AVFoundation
 
 // The step that failed and the system's code are in the message, which is all the send log gets to see of it.
@@ -15,9 +16,16 @@ private func pcm(_ rate: Double, _ channels: UInt32) -> AudioStreamBasicDescript
     mFramesPerPacket: 1, mBytesPerFrame: 2 * channels, mChannelsPerFrame: channels, mBitsPerChannel: 16, mReserved: 0)
 }
 
+// A source of samples: `read` fills a buffer of whole frames at the rate and channels it was asked for and says how many it gave.
+private typealias Read = (UnsafeMutablePointer<Int16>, Int) throws -> Int
+
 func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int, _ seconds: Int = 0) throws -> [String: Any] {
   var input: ExtAudioFileRef?
-  try check(ExtAudioFileOpenURL(source as CFURL, &input), "opening it")
+  let opened = ExtAudioFileOpenURL(source as CFURL, &input)
+  if opened != noErr {
+    if let clip = try? shrinkClip(source, target, bars, kbps, want, seconds) { return clip }
+    try check(opened, "opening it")
+  }
   defer { ExtAudioFileDispose(input!) }
   var found = AudioStreamBasicDescription()
   var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
@@ -26,11 +34,71 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int,
   var framesSize = UInt32(MemoryLayout<Int64>.size)
   try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames), "reading its length")
   let whole = found.mSampleRate > 0 ? Double(frames) / found.mSampleRate : 0
+  return try encode(target, bars, kbps, want, seconds, whole: whole, found: found.mSampleRate, channels: found.mChannelsPerFrame) { rate, channels in
+    var read = pcm(rate, channels)
+    try check(ExtAudioFileSetProperty(input!, kExtAudioFileProperty_ClientDataFormat, size, &read), "setting the format it is read as")
+    return { buffer, room in
+      var count = UInt32(room)
+      var list = AudioBufferList(mNumberBuffers: 1,
+        mBuffers: AudioBuffer(mNumberChannels: channels, mDataByteSize: UInt32(room) * 2 * channels, mData: buffer))
+      try check(ExtAudioFileRead(input!, &count, &list), "reading its samples")
+      return Int(count)
+    }
+  }
+}
 
-  let rate: Double = want > 0 ? Double(want) : [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found.mSampleRate) ? found.mSampleRate : 44100
-  let channels = min(2, max(1, found.mChannelsPerFrame))
-  var read = pcm(rate, channels)
-  try check(ExtAudioFileSetProperty(input!, kExtAudioFileProperty_ClientDataFormat, size, &read), "setting the format it is read as")
+// The same through the video framework: the sound track of a clip (or of any sound it can play), as 16-bit samples.
+func shrinkClip(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int, _ seconds: Int = 0) throws -> [String: Any] {
+  let asset = AVURLAsset(url: source)
+  guard let track = asset.tracks(withMediaType: .audio).first else {
+    throw NSError(domain: NSOSStatusErrorDomain, code: -1, userInfo: [NSLocalizedDescriptionKey: "There is no sound in this file."])
+  }
+  var found = 0.0, channels: UInt32 = 1
+  if let described = (track.formatDescriptions.first).flatMap({ $0 as! CMFormatDescription }),
+     let basic = CMAudioFormatDescriptionGetStreamBasicDescription(described)?.pointee {
+    found = basic.mSampleRate
+    channels = basic.mChannelsPerFrame
+  }
+  let whole = CMTimeGetSeconds(track.timeRange.duration)
+  return try encode(target, bars, kbps, want, seconds, whole: whole.isFinite ? whole : 0, found: found, channels: channels) { rate, channels in
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+      AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: Int(channels), AVLinearPCMBitDepthKey: 16,
+      AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+    reader.add(output)
+    if !reader.startReading() {
+      throw NSError(domain: NSOSStatusErrorDomain, code: (reader.error as NSError?)?.code ?? -1,
+        userInfo: [NSLocalizedDescriptionKey: "This sound could not be read (starting to read the clip's sound, \(reader.error?.localizedDescription ?? "no reason given"))."])
+    }
+    var pending: [Int16] = []
+    return { buffer, room in
+      let wanted = room * Int(channels)
+      while pending.count < wanted, let next = output.copyNextSampleBuffer() {
+        guard let block = CMSampleBufferGetDataBuffer(next) else { continue }
+        let bytes = CMBlockBufferGetDataLength(block)
+        var more = [Int16](repeating: 0, count: bytes / 2)
+        more.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes / 2 * 2, destination: $0.baseAddress!) }
+        pending += more
+      }
+      let given = min(wanted, pending.count) / Int(channels)
+      for i in 0 ..< given * Int(channels) { buffer[i] = pending[i] }
+      pending.removeFirst(given * Int(channels))
+      if given == 0 && reader.status == .failed {
+        throw NSError(domain: NSOSStatusErrorDomain, code: (reader.error as NSError?)?.code ?? -1,
+          userInfo: [NSLocalizedDescriptionKey: "This sound could not be read (reading the clip's samples, \(reader.error?.localizedDescription ?? "no reason given"))."])
+      }
+      return given
+    }
+  }
+}
+
+// Writes `read`'s samples as mono AAC, noting their loudness. `open` is told the rate and channels the samples are wanted at.
+private func encode(_ target: URL, _ bars: Int, _ kbps: Int, _ want: Int, _ seconds: Int, whole: Double, found: Double, channels found_channels: UInt32,
+                    open: (Double, UInt32) throws -> Read) throws -> [String: Any] {
+  let rate: Double = want > 0 ? Double(want) : [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found) ? found : 44100
+  let channels = min(2, max(1, found_channels))
+  let read = try open(rate, channels)
+  var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
 
   var aac = AudioStreamBasicDescription()
   aac.mSampleRate = rate
@@ -55,14 +123,9 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int,
   var loud: [Double] = [], sum = 0.0, counted = 0, total = 0
   let limit = seconds > 0 ? Int(rate) * seconds : Int.max
   while total < limit {
-    var count = UInt32(min(room, limit - total))
-    try samples.withUnsafeMutableBytes { raw in
-      var list = AudioBufferList(mNumberBuffers: 1,
-        mBuffers: AudioBuffer(mNumberChannels: channels, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress))
-      try check(ExtAudioFileRead(input!, &count, &list), "reading its samples")
-    }
+    let count = try samples.withUnsafeMutableBufferPointer { try read($0.baseAddress!, min(room, limit - total)) }
     if count == 0 { break }
-    for i in 0 ..< Int(count) {
+    for i in 0 ..< count {
       var v = 0
       for c in 0 ..< Int(channels) { v += Int(samples[i * Int(channels) + c]) }
       mono[i] = Int16(v / Int(channels))
@@ -74,11 +137,11 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int,
         counted = 0
       }
     }
-    total += Int(count)
+    total += count
     try mono.withUnsafeMutableBytes { raw in
       var list = AudioBufferList(mNumberBuffers: 1,
-        mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: count * 2, mData: raw.baseAddress))
-      try check(ExtAudioFileWrite(output!, count, &list), "writing its samples")
+        mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(count) * 2, mData: raw.baseAddress))
+      try check(ExtAudioFileWrite(output!, UInt32(count), &list), "writing its samples")
     }
   }
   if total == 0 { throw NSError(domain: NSOSStatusErrorDomain, code: -1, userInfo: [NSLocalizedDescriptionKey: "There is no sound in this file."]) }
