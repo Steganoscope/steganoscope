@@ -189,13 +189,15 @@ const clip = (content: Content, level = VIDEO_START, sample?: Sampling) => scrat
   const encoded = asEncoded(await video.encode(source.uri, poster.uri, side, frames, kbps, MAX_GROUPS, sample ? SAMPLE_GROUPS : undefined));
   if (sample) sample.told({ total: encoded.seconds, poster: await poster.bytes() });
   // A clip with no sound, or whose sound cannot be read, is sent without; the send log says why.
+  let wave = none;
   const pieces = await clipSound(async () => {
     const shrunk = await audio.shrink(source.uri, target.uri, BARS, rate, SAMPLE_RATE[rate], sample ? SAMPLE_SECONDS + 1 : undefined);
     sample?.told({ total: 0, wave: shrunk.wave });
+    wave = Uint8Array.from(shrunk.wave);
     return soundPieces(await target.bytes(), true).pieces;
   }, reason => SendLog.note('nosound', reason));
   const still = await ImageManipulator.manipulate(poster.uri).renderAsync();
-  return videoParcel(content.name, encoded, pieces, await headerPreview(drop, still));
+  return videoParcel(content.name, encoded, pieces, await headerPreview(drop, still), wave);
 });
 
 // A text that fits the header goes whole in it. A longer one goes in pieces, and the header says how long it is all in

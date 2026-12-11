@@ -36,14 +36,15 @@ export const MAX_GROUPS = 64;
 export const CLIP_SIDE = 96, CLIP_FRAMES = 6, CLIP_KBPS = 12;
 
 // `audio` is the sound cut in pieces of 1.024 seconds (soundPieces with `aligned`); a clip with less of it is made up with
-// silence, and what it has beyond the picture is left out.
-export function videoParcel(name: string, e: Encoded, audio: Uint8Array[], poster: Uint8Array): Parcel {
+// silence, and what it has beyond the picture is left out. `wave` is the loudness of that sound, for the strip under the picture;
+// a clip without sound has none.
+export function videoParcel(name: string, e: Encoded, audio: Uint8Array[], poster: Uint8Array, wave: Uint8Array = new Uint8Array(0)): Parcel {
   if (!e.groups.length) throw new Error('There is no picture in this video.');
   if (e.groups.length > MAX_GROUPS) throw new Error('This video is longer than about a minute.');
   const frames = e.groups[0].length;
   return {
     name: name.replace(/(\.[^.]*)?$/, '.mp4'), mime: 'video/mp4', width: e.width, height: e.height,
-    levels: levelsOfVideo([{ width: e.width, height: e.height, frames }]), wave: new Uint8Array(0), preview: poster, order: [],
+    levels: levelsOfVideo([{ width: e.width, height: e.height, frames }]), wave: audio.length ? wave : new Uint8Array(0), preview: poster, order: [],
     segments: e.groups.map((g, i) => packGroup({ sps: e.sps, pps: e.pps, frames: g, audio: audio[i] ?? new Uint8Array(0) })),
   };
 }
