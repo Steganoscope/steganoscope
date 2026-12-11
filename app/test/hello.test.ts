@@ -100,7 +100,7 @@ test('a phone greets soon after it starts, listens from the start, and never has
   room.run(2000);
   assert.equal(a.played, 1);
   room.run(60_000);
-  assert.ok(a.played >= 3 && a.played <= 6, `${a.played} greetings in a minute`);
+  assert.ok(a.played >= 4 && a.played <= 8, `${a.played} greetings in a minute`);
 });
 
 test('a phone that comes in late is greeted back at once, not at the next round', () => {

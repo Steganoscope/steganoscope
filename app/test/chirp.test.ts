@@ -211,11 +211,12 @@ test('the clock of a sender may be a minute off either way', () => {
 
 test('a phone greets again after a while that is never the same twice, so that two phones do not keep talking over each other', () => {
   const seen = new Set<number>();
-  for (const r of [0, 0.25, 0.5, 0.999999]) { const s = pauseBefore(r); seen.add(s); assert.ok(s >= 12_000 && s < 24_000, `${s}`); }
+  for (const r of [0, 0.25, 0.5, 0.999999]) { const s = pauseBefore(r); seen.add(s); assert.ok(s >= 9000 && s < 18_000, `${s}`); }
   assert.equal(seen.size, 4);
-  assert.equal(pauseBefore(-5), 12_000);
-  assert.ok(pauseBefore(7) < 24_000);
-  assert.ok(pauseBefore(Number.NaN) >= 12_000);
+  assert.equal(pauseBefore(-5), 9000);
+  assert.ok(pauseBefore(7) < 18_000);
+  assert.ok(pauseBefore(Number.NaN) >= 9000);
+  assert.ok(9000 > 6500 + 500, 'a greeting is over before the next may begin');
 });
 
 // What a microphone hears at a fixed room noise (not scaled with the greeting), the greeting at `gain`.

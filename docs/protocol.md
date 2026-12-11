@@ -225,7 +225,7 @@ can read every greeting, a greeting is a public key and says nothing that was no
 played again is heard as the original was. A greeting says that a phone with the app open was near, and nothing about who
 holds it.
 
-**What the app does.** A phone greets 1.5 to 3 seconds after it begins, then every 12 to 24 seconds, the wait chosen at
+**What the app does.** A phone greets 1.5 to 3 seconds after it begins, then every 9 to 18 seconds, the wait chosen at
 random each time, and answers 2 to 6 seconds after hearing a phone it had not heard before. With each greeting the phone
 takes how far the tone of each symbol stood above the other tones of the same symbol, in decibels, averaged over the greeting
 and kept between 0 and 60; it only sets how long a phone is shown, and is not part of the greeting. A phone it has heard is
