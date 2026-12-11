@@ -15,7 +15,7 @@ current identifier is `STG7A8B7F`.
 A broadcast is a *transfer*: content cut into *units* that are each usable as soon as they are
 complete, so that a picture can be drawn and a song played while the rest is still coming. Unit 0 is
 the *header*, which says what the content is. Units 1 and up are *segments*: a tile of a picture, a
-second of sound, a part of a text of about a code. Content short enough to fit in the header has no
+second of sound or of video, a part of a text of about a code. Content short enough to fit in the header has no
 segments.
 
 Every unit is sealed or checksummed (below), cut into blocks, and sent as *symbols*. Each symbol is the
@@ -95,6 +95,7 @@ name, the number of segments, two sizes, the *levels*, the three fields of the s
 |---|---|---|---|---|
 | Picture | its width | its height | the rungs, below | – |
 | Sound | length in milliseconds | length of each segment in milliseconds | – or the rungs, below | loudness from start to end |
+| Video | width of the picture | height of the picture | the rungs, below | – |
 
 `levels` is `-` for content that has none. Otherwise it is at most 200 characters of letters, digits, colons,
 commas and dots, and what is in it depends on the type; the core checks the characters and nothing more. With
@@ -119,6 +120,40 @@ segments are the pieces of the lowest rung in order, then those of the next and 
 segment *r* times the pieces in a rung plus *t*. A receiver plays, for each piece, the best rung that has arrived for it,
 and MUST refuse levels that are not in that form, that do not rise from rung to rung, that name more than 4 rungs or a
 rate above 320, or whose segments do not divide among the rungs. A sound without levels is one rung.
+
+**Video.** A short clip is sent as groups of one second, each a segment that stands alone: the picture of that second
+and the sound that goes with it. A group is 1.024 seconds long, as long as a piece of sound in rungs, so
+that picture and sound of one segment cannot drift apart. `levels` is `video:` and one `WxHxF` for each rung, smallest
+first, separated by commas (for instance `video:96x72x6`): the width and height of the picture and the number of frames
+in each group. *F is frames to a group of 1.024 seconds, not a rate in frames a second.* As with sound, every rung has
+the same number of groups, and the segments are the groups of the first rung in time order, then those of the next and
+so on, so group *t* of rung *r* is segment *r* times the groups in a rung plus *t*. A receiver shows, for each second,
+the best rung that has arrived for it, and MUST refuse levels that are not in that form, whose sides are not from 1 to
+640 or whose frames are not from 1 to 30, whose pictures do not grow in area from rung to rung, that name more than 4
+rungs, or whose segments do not divide among the rungs. The header's `width` and `height` are those of the largest rung,
+its name ends in `.mp4`, its type is `video/mp4`, and its content is a preview: the first picture of the clip as a small
+WebP image, as for a picture. The length of a clip is the groups in a rung times 1.024 seconds. The app sends one rung,
+96 by 72 with 6 frames to a group, and at most 64 groups, a little over a minute; the format allows up to 4 rungs.
+
+A group is laid out as follows, every length being checked against what is there before anything is made of it:
+
+| Bytes | Content |
+|---|---|
+| 1 | version, 1 |
+| 1, then that many | length of the sequence parameter set (SPS), 1 to 255, and the SPS |
+| 1, then that many | length of the picture parameter set (PPS), 1 to 255, and the PPS |
+| 1 | number of frames, 1 to 30 |
+| 2 for each frame | length of the frame, 1 to 65535, most significant byte first |
+| 2 | length of the sound, 0 to 65535 |
+| the lengths summed | the frames, in order, then the sound |
+
+A group is at most 60,000 bytes, so that it and its seal fit a unit, and a receiver MUST read nothing that is not exactly
+this: the lengths must add up to the bytes there are. The group carries both parameter sets, so a receiver that joins
+anywhere starts at the next group and decodes each one on its own. The frames are H.264, baseline profile, with no
+reordering: the first is a key frame and the rest follow it in order, each as the encoder wrote it into an mp4, every NAL
+unit behind four bytes of its length. The sound is that second of audio in AAC, as a piece of sound is, and may be empty:
+a clip with no sound is sent without. The app lets the picture decide how long a clip is, making up the sound with
+silence or leaving out what is beyond the picture.
 
 **Text in pieces.** A text too long for the header is cut into pieces of about a code each, at the end of a line where it
 can be, and `levels` is `text:` and the number of bytes of the whole. The header's content is its first lines, up to
@@ -157,7 +192,7 @@ These are what the app does; none of it is needed for a receiver to work.
 - A single segment of up to 4096 bytes travels inside the header, and when the whole header fits in one
   code, that code is the whole transfer and is held still. A header with levels is never the whole transfer.
 - Segments go out in groups of about a hundred codes' worth (about twenty-four for content with levels, whose tiles or
-  pieces are drawn as they land and so should land one after another, but about eight for sound, in rungs or not), one code of each in turn, group after group,
+  pieces are drawn as they land and so should land one after another, but about eight for sound and video, in rungs or not), one code of each in turn, group after group,
   and round again. For each unit, the blocks themselves come first, then symbols never sent before on this
   pass and every later one. The spare is 40 in 100 of a unit's size. It is not sent in a lump: a code of
   spare, for the unit furthest behind its share, comes at a fixed rate among the others, so that the codes of
@@ -171,6 +206,10 @@ These are what the app does; none of it is needed for a receiver to work.
   playback), but no larger than the channel has room for beyond the sound itself: the spare is changed while sending, as
   the speed and the size of a code are, down to 25 in 100 when the channel barely carries the sound. Its round is
   short, so the spare goes to the group after, a quarter in the unit's own turn.
+- Video is sent as sound is: in groups of about eight codes, so that its seconds finish one after the other and can be
+  shown early, with the same spare (changed while sending as sound's is, by the bytes a second of the clip takes), and
+  with the plainest rung getting half as much spare again as the rest when there are two or more. The app sends the
+  groups in time order, and names no order of its own.
 - The header is sent again about every twenty codes, so that a receiver that joins late soon knows what
   it is getting. A header too long for one code of the density, which one with a preview is, goes out a few codes in
   a row, each with the symbols the density allows and different from the last, and a few times as seldom, so that

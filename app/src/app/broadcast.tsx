@@ -23,6 +23,7 @@ import { soundSpare } from '../lib/spare.ts';
 import { approx, heavy, seconds } from '../lib/leadtime.ts';
 import { Pacing } from '../lib/pacing.ts';
 import { SendLog } from '../lib/sendlog.ts';
+import { videoMs } from '../lib/videorungs.ts';
 
 // Spare sent, in per cent: about a fifth of the codes are missed by a real camera at the faster speeds. A quarter
 // of it goes in a unit's own turn and the rest among the codes of the group after (native/core/stream.hpp).
@@ -39,8 +40,10 @@ export default function Broadcast() {
   const [speed, setSpeed] = useState(SPEEDS.indexOf(START_SPEED));
   const total = useMemo(() => content?.segments.reduce((n, s) => n + s.length, 0) ?? 0, [content]);
   const [block, setBlock] = useState(() => startBlock(total));
-  // Sound is heard as it arrives: `width` is its length in milliseconds.
-  const sound = !!content?.mime.startsWith('audio/'), bytesPerSecond = content && content.width > 0 ? total / (content.width / 1000) : 0;
+  // Sound is heard as it arrives: `width` is its length in milliseconds. A clip is sent the same way, a second of picture and sound
+  // at a time, its length found from its groups.
+  const clip = !!content?.mime.startsWith('video/'), sound = !!content?.mime.startsWith('audio/') || clip;
+  const ms = !content ? 0 : clip ? videoMs(content.levels, content.segments.length) : content.width, bytesPerSecond = ms > 0 ? total / (ms / 1000) : 0;
   // The phone's key vouches for the transfer before it starts, which takes a moment; a phone that cannot (no secure
   // hardware, or no key module in this build) broadcasts unsigned. `undefined`: still deciding.
   const [signing, setSigning] = useState<EngineSigning | null | undefined>(undefined);
@@ -151,7 +154,7 @@ export default function Broadcast() {
         )}
         {content && sender ? (
           <View style={[row, { gap: 6 }]} accessible accessibilityLabel={`${content.name}, ${kb(total)}${long ? `, about ${takes} to send` : ''}`}>
-            <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : 'text']} size={22} tintColor={grey} />
+            <SymbolView name={icons[content.mime.startsWith('image/') ? 'photo' : content.mime.startsWith('audio/') ? 'waveform' : clip ? 'video' : 'text']} size={22} tintColor={grey} />
             <Caption color={grey} size={15}>{kb(total)}</Caption>
             {marks(tooMuch, long).map((name, i) => (
               <SymbolView key={name} name={icons[name]} size={20} tintColor={amber} style={i === 0 ? { marginLeft: 4 } : undefined} />

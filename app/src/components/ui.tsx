@@ -45,6 +45,7 @@ export const icons = {
   clock: { ios: 'clock', android: 'schedule' },
   code: { ios: 'qrcode', android: 'qr_code' },
   waveform: { ios: 'waveform', android: 'graphic_eq' },
+  video: { ios: 'video.fill', android: 'videocam' },
   text: { ios: 'text.alignleft', android: 'notes' },
   bolt: { ios: 'bolt.fill', android: 'bolt' },
   sharp: { ios: 'sparkles', android: 'auto_awesome' },

@@ -2,7 +2,7 @@
 // the broadcast being received. Nothing is saved. No React Native imports, so it is tested in Node
 // (test/receive.test.ts).
 import type { Arrival, Header, StreamReceiver } from './engine.ts';
-import { parseKbps } from './soundrungs.ts';
+import { rungsOf } from './soundrungs.ts';
 
 export type Item = {
   id: string;
@@ -75,7 +75,7 @@ export class Reception {
     if (index < 0 || index >= item.parts.length || item.parts[index]) return;
     item.parts[index] = data;
     if (item.got === 0) item.first = index;
-    if (item.low === undefined) { const r = parseKbps(item.header.levels, item.parts.length); if (r && index < r.count) item.low = index; }
+    if (item.low === undefined) { const r = rungsOf(item.header.levels, item.parts.length); if (r && index < r.count) item.low = index; }
     item.latest = index;
     item.got++;
   }

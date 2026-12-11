@@ -21,7 +21,7 @@ const microphone = 'Steganoscope records sound when you record something to broa
 // The iOS share sheet offers the app for exactly one picture, audio file, piece of text or web link. A file's
 // address counts as a link too, so other kinds of file are ruled out there.
 const conforms = (type: string) => `ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "${type}"`;
-const shareRule = `SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $a, ${conforms('public.image')} OR ${conforms('public.audio')} OR ${conforms('public.plain-text')} OR (${conforms('public.url')} AND NOT ${conforms('public.file-url')})).@count == 1).@count == 1`;
+const shareRule = `SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $a, ${conforms('public.image')} OR ${conforms('public.audio')} OR ${conforms('public.movie')} OR ${conforms('public.plain-text')} OR (${conforms('public.url')} AND NOT ${conforms('public.file-url')})).@count == 1).@count == 1`;
 
 if (release && !process.env.APP_KEYS?.trim()) throw new Error('release builds need APP_KEYS');
 
@@ -69,7 +69,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-image-picker', { photosPermission: 'Steganoscope sends photos you choose as QR codes.', cameraPermission: camera, microphonePermission: microphone }],
     // Recording only: nothing plays in the background.
     ['expo-audio', { microphonePermission: microphone, enableBackgroundPlayback: false }],
-    // Other apps can share a picture, an audio file, text or a link to Steganoscope, to broadcast it.
+    // Other apps can share a picture, an audio file, a video (iPhone only), text or a link to Steganoscope, to broadcast it.
     ['expo-sharing', {
       ios: { enabled: iosSharing, activationRule: shareRule },
       android: { enabled: true, singleShareMimeTypes: ['image/*', 'audio/*', 'text/plain'] },

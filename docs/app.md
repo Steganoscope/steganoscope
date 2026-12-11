@@ -50,24 +50,33 @@ follows the typing, and a finger moving over the code scrolls it, and a flick ke
 go anywhere in the text, or tap the arrow at either end to jump to the head or the foot. Once you scroll, the
 window stays where you put it until you double-tap the text, which sets it following the typing again; when
 everything is there it rests at the top.
-When the code leaves the view, the content goes with it and sound pauses; point back to carry on.
+A short video (iPhone only, for now) plays over the code as it arrives, a second of picture and its sound at a time, and
+starts again at the beginning when it reaches the end. It can be paused and muted. Under it is a strip with one slot for
+each second of the clip: slots fill as their seconds arrive, and a second missing between seconds that have come shows as
+an amber dot until it arrives. A clip is small and its pictures few (see Broadcast), so it is for a moment, not for a
+film. Each second is decoded on its own.
+When the code leaves the view, the content goes with it and sound and video pause; point back to carry on.
 
 **Save**, beside Broadcast, is greyed out while the ring around it fills. A picture can be saved as soon as it
-shows, as sharp as it is by then, and the ring goes on filling until it is whole; sound and text wait until everything is there. It
+shows, as sharp as it is by then, and the ring goes on filling until it is whole; sound, video and text wait until everything is there. A video is saved as an mp4 only when
+every second of it has arrived. It
 opens your phone's share menu: a picture is handed over as a sticker (small, with rounded corners and
-a soft shadow, on a clear background), sound and text as they are. Nothing is saved unless you tap it. **✕** throws away what
+a soft shadow, on a clear background), sound, video and text as they are. Nothing is saved unless you tap it. **✕** throws away what
 arrived.
 
 ## Broadcast
 
-Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
-Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
-from another app. Only pictures, audio and text (including code, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
+Tap **Broadcast** and take a picture, choose a picture or a short video from your photos, take a picture,
+audio file or video from Files, record sound, or type a message. Or share a picture, audio file, video, text or link to
+Steganoscope from another app. Only pictures, audio, video and text (including code, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
 current sliders is marked with a warning and about how long it takes; nothing stops it, and faster or
 denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
 Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
-loses some quality; on iPhone, a clip of more than a few seconds is sent in three qualities, the plainest ahead of the rest. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
+loses some quality; on iPhone, a clip of more than a few seconds is sent in three qualities, the plainest ahead of the rest. A video can be broadcast from an iPhone only, for now; on Android it is refused with a message. It is made small
+again by the phone's own encoder, to at most 96 points on its long side and about six pictures a second, and is sent
+with its sound at the plainest quality, a second of each at a time, so that it plays as it arrives. A clip can be about a
+minute long; a longer one is refused. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
 songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
 camera, 20 to 40 cm away, and tap **Stop** when done. On a phone with secure hardware, a broadcast is signed with a key
 the phone made for it and vouched for by the phone's own key, which never leaves the hardware; a phone without it

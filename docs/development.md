@@ -103,6 +103,32 @@ use a small stand-in.
 
 After changing the Nitro spec, run the code generator; CI fails if the generated files are out of date.
 
+## Video
+
+A short clip is sent as groups of one second, each with its sound (see [Protocol](protocol.md#header)). The
+parts that are plain data are in `app/src/lib` and run in Node, so `npm test` covers them:
+
+| Test | What it checks |
+|---|---|
+| `app/test/videogroup.test.ts` | The layout of a group, packed and read back; sizes that are zero, too many or larger than what is there are refused before anything is made; bytes of any kind never make the reader throw |
+| `app/test/videorungs.test.ts` | The rungs in the header (`video:WxHxF,...`) read back and anything else refused; the best rung held for each second; how long a clip plays |
+| `app/test/videoparcel.test.ts` | A clip made into one segment for each second with its sound, sound made to fit the picture, what cannot be sent refused, and what the native module hands back checked |
+| `app/test/videoplay.test.ts` | The clock of a clip: starting only once enough is in hand, which second and frame show at any moment, waiting for a second that has not arrived, skipping a short hole, standing still while held, jumping to a second, going round to the beginning, and which seconds are to be decoded ahead |
+| `app/test/videosave.test.ts` | A clip is kept only when every second has arrived, each is a whole group and they share one set of stream parameters |
+
+`native/core/test.cpp` checks that video is sent like sound: its first second opens within two short groups, and with two
+rungs the plainest gets more spare than the other.
+
+The encoding and decoding of H.264 are in a native module of the app, `app/modules/steganoscope-video`, written for iOS
+only (`ios/VideoCodec.swift`); on Android the module is absent and the app refuses video. Node cannot load it, so none
+of the tests above runs it. It has no dependency on the app and has been exercised on a Mac only, not on a device.
+
+Keeping a clip as a file is `ios/Mux.swift`, which needs only `ios/VideoCodec.swift`. It has its own test, built with plain
+`swiftc` from those two files and a small program of its own: the groups of an encoded clip and tones in each sound rate are
+written as an `.mp4` and read back, and the readback must hold every frame byte for byte, the right length, one picture and one
+sound track, sound in step with the picture and true silence for a second with none. Out-of-bounds and malformed input (sizes,
+frame counts, H.264 and ADTS forms, files that cannot be written) must be refused with an error and leave no file behind.
+
 ## Protocol changes
 
 Change `parameters` in `spec/steganoscope.yaml`, set `STREAM` in `native/core/stream.hpp` to

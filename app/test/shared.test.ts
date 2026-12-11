@@ -25,8 +25,8 @@ test('an empty file is an error that keeps the underlying reason', async () => {
 });
 
 test('only pictures, audio and text may be broadcast', () => {
-  for (const mime of ['image/jpeg', 'image/gif', 'audio/mpeg', 'audio/mp4', 'text/plain', 'text/plain;charset=utf-8', 'text/html', 'text/csv', 'application/json']) checkSendable('x', mime);
-  for (const mime of ['video/mp4', 'application/octet-stream', 'application/pdf', 'application/zip']) assert.throws(() => checkSendable('report', mime), /report is not a picture, audio or text/);
+  for (const mime of ['image/jpeg', 'image/gif', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'video/quicktime', 'text/plain', 'text/plain;charset=utf-8', 'text/html', 'text/csv', 'application/json']) checkSendable('x', mime);
+  for (const mime of ['application/octet-stream', 'application/pdf', 'application/zip']) assert.throws(() => checkSendable('report', mime), /report is not a picture, audio, video or text/);
 });
 
 test('a file with a text name is text, whatever type the phone gave it', () => {
@@ -35,7 +35,8 @@ test('a file with a text name is text, whatever type the phone gave it', () => {
   for (const [name, mime] of [['movie.mp4', 'video/mp4'], ['a.zip', 'application/zip'], ['noname', 'application/octet-stream'], ['x.exe', 'application/octet-stream']])
     assert.ok(!textual(name, mime), name);
   checkSendable('app.ts', 'video/mp2t');
-  assert.throws(() => checkSendable('movie.ts', 'video/mp4'), /not a picture, audio or text/, 'a video named like code is not code when it says it is a video');
+  checkSendable('movie.ts', 'video/mp4'); // a video named like code is sent as a video: what it says it is
+  assert.throws(() => checkSendable('movie.bin', 'application/octet-stream'), /not a picture, audio, video or text/);
 });
 
 test('still pictures are saved anew before broadcast, moving ones are not', () => {
