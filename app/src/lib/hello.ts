@@ -111,6 +111,7 @@ export class Hello {
   private poll() {
     if (!this.running) return;
     this.cancels = [];
+    const began = this.d.now();
     let news = false;
     try {
       const { rate, samples } = this.d.ears.heard();
@@ -139,6 +140,7 @@ export class Hello {
     } catch {
       // what the microphone gave could not be read: left, and tried again with the next
     }
+    this.d.note?.('worked', `${this.d.now() - began} ms`);
     if (news) {
       this.d.changed(this.roster);
       const soon = REPLY_MS + this.d.random() * REPLY_SPREAD;

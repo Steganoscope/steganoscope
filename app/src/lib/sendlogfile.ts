@@ -2,6 +2,7 @@
 // builds made for measuring. The file starts afresh each time the app is opened.
 import { File, Paths } from 'expo-file-system';
 import { statsEnabled } from './config.ts';
+import { watchLag } from './lag.ts';
 import { SendLog } from './sendlog.ts';
 
 export function keepSendLog() {
@@ -15,4 +16,6 @@ export function keepSendLog() {
     } catch {}
   };
   SendLog.active = log;
+  // Every stretch the JavaScript thread was held up is a line, so that what was slow can be read next to what was going on.
+  watchLag({ now: Date.now, after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); }, note: late => SendLog.note('stall', late) });
 }
