@@ -7,10 +7,10 @@ import { MAX_HOLE } from './buffering.ts';
 import type { Item } from './receive.ts';
 import { parseVideo } from './videorungs.ts';
 
-// The rungs made, and the rate each is encoded at (the encoder takes 8 kbit/s only at 8 or 11 kHz, 16 at 24 kHz and
-// 32 at 32 kHz; all in whole kilohertz, so that every piece is 1.024 seconds).
+// The rungs made, and the rate each is encoded at (the encoder takes 8 kbit/s only at 8 or 11 kHz, 16 at 24 kHz,
+// 32 at 32 kHz and 64 at 48 kHz; all in whole kilohertz, so that every piece is 1.024 seconds).
 export const KBPS = [8, 16, 32];
-export const SAMPLE_RATE: Record<number, number> = { 8: 8000, 16: 24000, 32: 32000 };
+export const SAMPLE_RATE: Record<number, number> = { 8: 8000, 16: 24000, 32: 32000, 64: 48000 };
 // A sound of fewer pieces than this is sent as one rung.
 export const MIN_PIECES = 8;
 // How many times in a loop the lowest rung goes round: measured with the benchmark's `rungs` mode (native/core/bench.cpp),
