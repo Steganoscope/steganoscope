@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkKeys } from './check-keys.mjs';
+import { runUntilLogs } from './detach.mjs';
 
 const app = fileURLToPath(new URL('..', import.meta.url));
 const fail = message => { console.error(`ios:device: ${message}`); process.exit(1); };
@@ -24,7 +25,10 @@ const run = (...command) => spawnSync('npx', command, { cwd: app, env, stdio: 'i
 const started = Date.now();
 if (!run('expo', 'prebuild', '--platform', 'ios', '--clean')) process.exit(1); // clean: the project differs with the kind of Apple account
 // Installing can work and opening fail (the phone does not trust the profile yet): check the keys anyway.
-const ran = run('expo', 'run:ios', '--configuration', 'Release', ...args);
+// Once the app is open, expo stays on its log stream for ever: let it go there, so the keys check and the next phone follow.
+const ran = await runUntilLogs('npx', ['expo', 'run:ios', '--configuration', 'Release', ...args], {
+  cwd: app, env, marker: 'Logs for your project will appear below', out: text => process.stdout.write(text), err: text => process.stderr.write(text),
+});
 
 const derived = join(homedir(), 'Library/Developer/Xcode/DerivedData');
 const built = readdirSync(derived)
