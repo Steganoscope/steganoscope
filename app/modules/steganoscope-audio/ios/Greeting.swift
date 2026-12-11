@@ -19,6 +19,8 @@ final class Greeting {
   private func prepare() throws {
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
+    // The band reaches 20 kHz, so the speaker has to run well over 40 kHz; ask for 48 kHz, which a phone's own speaker and microphone do.
+    try? session.setPreferredSampleRate(48000)
     try session.setActive(true)
     // A system sound is otherwise silent while the microphone is in use, and the replay of a chirp (playAudible) is one.
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
