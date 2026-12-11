@@ -108,7 +108,7 @@ parameters:
 
 
 vectors:
-  # What the transfer is built from. These came from the JavaScript implementation that the C++ replaced.
+  # Known answers from outside the C++ core: the base45 pairs are those of RFC 9285.
   mask:
     seed: 12345
     n: 64
@@ -126,8 +126,8 @@ vectors:
     plain: "03746578742F706C61696E2068656C6C6F2E7478740A48656C6C6F2C20526573515221"
     sealed: "27E4256AE4D2060F5102E173C262729317B28561A9E7432F90F283E1B1356EC62FE92D78CFF712880841E31414A1C73474736D"
 
-  # What follows was produced by the C++ core itself. It pins the format down, so that it cannot change
-  # unnoticed and another implementation can be checked against it; it is not an independent check.
+  # What follows pins the format down, so that it cannot change unnoticed and another implementation can be
+  # checked against it. It does not show that the core agrees with anything else.
   key: "4242424242424242424242424242424242424242424242424242424242424242"       # the key of every vector that is sealed
   transfer: "0102030405060708"      # the transfer of every vector that has one
   systematic: # the masks of three blocks
