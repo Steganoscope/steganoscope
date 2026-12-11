@@ -302,3 +302,14 @@ test('a greeting that is not noted leaves the phone as it was', () => {
   room.run(60_000);
   assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
 });
+
+test('the greeting notes how long each look through the recording took', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  const slow = a.ears.heard;
+  a.ears.heard = () => { room.t += 60; return slow(); }; // reading and decoding what was heard costs 60 ms of the clock
+  hello(room, a, key(1), [], [], notes).start();
+  room.run(10_000);
+  const took = notes.filter(([w]) => w === 'worked');
+  assert.ok(took.length >= 2, 'each look is timed');
+  assert.ok(took.every(([, d]) => d === '60 ms'), JSON.stringify(took));
+});
