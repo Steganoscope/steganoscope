@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sheet, sheetSpans, spoken, GAP_MARK } from '../src/lib/sheet.ts';
+import { shown } from '../src/lib/markup.ts';
 import type { Item } from '../src/lib/receive.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -51,4 +52,35 @@ test('the spans: each stretch of text is formatted by itself and a gap is one ma
 test('what a screen reader says: the text that is here, in order, and nothing for a gap', () => {
   assert.equal(spoken(item(['one\n', undefined, 'three'], 3000)), 'one\n three');
   assert.equal(spoken(item([undefined, undefined], 3000)), '');
+});
+
+const typed = (mime: string, pieces: (string | undefined)[], total = pieces.join('').length): Item => {
+  const it = item(pieces, total);
+  it.header.mime = mime;
+  return it;
+};
+
+test('a whole text is drawn the way its type says', () => {
+  assert.equal(shown(sheetSpans(typed('text/html', ['<h1>A</h1><p>b</p>']))), 'A\nb');
+  assert.equal(shown(sheetSpans(typed('text/x-json', ['{"a":1}']))), '{\n  "a": 1\n}');
+  assert.equal(shown(sheetSpans(typed('text/csv', ['name,age\nAda,36\nGrace,45']))), 'name   │  age\nAda    │  36\nGrace  │  45');
+  const code = sheetSpans(typed('text/x-py', ['def f(x):\n    return x # c']));
+  assert.equal(shown(code), 'def f(x):\n    return x # c');
+  assert.ok(code.some(s => s.tone === 'keyword' && s.text === 'def') && code.every(s => s.mono));
+  assert.equal(shown(sheetSpans(typed('text/x-unknown', ['# Title\nwords']))), 'Title\nwords', 'a type not known is plain text, its marks drawn');
+});
+
+test('html, json and tables wait for the whole text, drawn as they are until it is here; code does not need to', () => {
+  const half = sheetSpans(typed('text/html', ['<h1>A</h1>', undefined], 40));
+  assert.ok(shown(half).includes('<h1>A</h1>'), 'not read as html while a piece is missing');
+  assert.ok(half.some(s => s.gap !== undefined));
+  const code = sheetSpans(typed('text/x-js', ['const a = 1;\n', undefined], 40));
+  assert.ok(code.some(s => s.tone === 'keyword'), 'code is coloured as far as it has come');
+});
+
+test('addresses in plain text are links, in code and html they are not', () => {
+  const plain = sheetSpans(typed('text/plain', ['see https://example.com/a now']));
+  assert.deepEqual(plain.filter(s => s.link).map(s => s.link), ['https://example.com/a']);
+  assert.equal(sheetSpans(typed('text/x-js', ['// https://example.com/a\nlet a = 1;'])).some(s => s.link), false);
+  assert.equal(sheetSpans(typed('text/html', ['<p>https://example.com/a</p>'])).some(s => s.link), false);
 });

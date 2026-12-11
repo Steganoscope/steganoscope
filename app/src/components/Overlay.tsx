@@ -2,12 +2,13 @@
 // A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
 // sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
 // plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
-import { Canvas, Circle, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { Canvas, Circle, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, TextDecoration, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture, type Part } from '../lib/pictures.ts';
 import { MuteButton, PauseButton } from './Controls.tsx';
+import { LinkSheet } from './LinkSheet.tsx';
 import { glide } from '../lib/glide.ts';
 import { between, homography, locate, type Quad } from '../lib/quad.ts';
 import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
@@ -15,6 +16,7 @@ import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
 import { soundClarity, soundHoles, soundView } from '../lib/soundrungs.ts';
 import { shown, type Span } from '../lib/markup.ts';
+import { linkAt } from '../lib/links.ts';
 import { sheetSpans, spoken } from '../lib/sheet.ts';
 import { LAG, TICK, typedStep } from '../lib/typing.ts';
 import { join } from '../lib/segments.ts';
@@ -48,6 +50,9 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
   const fade = useAnimatedStyle(() => ({ opacity: withTiming(visible ? 1 : 0, { duration: 250 }) }), [visible]);
   const { mime, width } = item.header;
   const scroller = useRef<Scroll | null>(null); // set by a text that scrolls
+  const taps = useRef<Tap | null>(null);         // set by a text, to find a link under a tap
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => setOpened(null), [item.id]);
   const scrolls = mime.startsWith('text/');
   const here = useRef<Quad | null>(null);
   here.current = quad;
@@ -82,6 +87,10 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       onPanResponderRelease: (_, g) => {
         const scroll = scroller.current, s = side();
         scroll?.grab(false);
+        if (on === 'text' && Math.hypot(g.dx, g.dy) < 8 && Date.now() - began < 300) { // a tap: on a link it asks to open it
+          const p = onCode(from.x, from.y), href = p && taps.current?.(p.x, p.y);
+          if (href) { setOpened(href); return; }
+        }
         if (on === 'bar' || !scroll) return;
         if (Math.hypot(g.dx, g.dy) < 8 && Date.now() - began < 300) { // a tap
           if (start?.kind === 'up') scroll.to(0);
@@ -133,7 +142,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
             <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
                 : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
-                : <Words key={item.id} item={item} scroller={scroller} />}
+                : <Words key={item.id} item={item} scroller={scroller} taps={taps} />}
             </Group>
           </Group>
         )}
@@ -150,6 +159,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
         </View>
       )}
       {/* Over the code the spinner needs something dark behind it to be seen. */}
+      {opened && visible && <LinkSheet href={opened} onClose={() => setOpened(null)} />}
       {sound.waiting && middle && (
         <View pointerEvents="none" style={[styles.spinner, { left: middle.x - 28, top: middle.y - 28 }]}>
           <ActivityIndicator size="large" color="#FFFFFF" />
@@ -233,6 +243,9 @@ function useMoving(item: Item): SkImage | null {
 // ---- Text -------------------------------------------------------------------------------------
 
 const FONT = Platform.select({ ios: ['Helvetica Neue'], default: ['sans-serif'] });
+const MONO = Platform.select({ ios: ['Menlo'], default: ['monospace'] });
+// The colours of code: a keyword, text in quotes, a comment, a number.
+const TONES = { keyword: '#E58FB8', string: '#9BD38A', comment: '#7C93A3', number: '#E8B77A' };
 const SIZES = [150, 128, 110, 96, 84, 74, 66, 60]; // the largest that fits the code's square
 const SCROLL_SIZE = 66, MARGIN = 40;               // a longer text is set in this and scrolls
 const WIDTH = SIDE - 2 * MARGIN, SCROLL_WIDTH = BAR.strip - MARGIN - 20; // a scrolling text leaves the bar free
@@ -254,7 +267,8 @@ function lay(spans: Span[], size: number, width: number) {
     }
     builder
       .pushStyle({
-        color: Skia.Color(s.accent ? MARK : s.bold ? INK : BODY), fontSize: size * s.scale, fontFamilies: FONT, heightMultiplier: 1.35,
+        color: Skia.Color(s.link ? MARK : s.tone ? TONES[s.tone] : s.accent ? MARK : s.bold ? INK : BODY), fontSize: size * s.scale, fontFamilies: s.mono ? MONO : FONT, heightMultiplier: 1.35,
+        decoration: s.link ? TextDecoration.Underline : TextDecoration.NoDecoration, decorationColor: Skia.Color(MARK),
         fontStyle: { weight: s.bold ? FontWeight.Bold : FontWeight.Normal, slant: s.italic ? FontSlant.Italic : FontSlant.Upright },
       })
       .addText(s.text)
@@ -277,6 +291,7 @@ function fit(spans: Span[]) {
 
 // What the touch handling can ask of a long text: move it, put it at a place, let it glide on, stop it, set it following
 // the typing again, say how far it can go, and say that the bar is being held.
+type Tap = (x: number, y: number) => string | undefined; // the address of the link under a point of the code, if any
 type Scroll = { by: (units: number) => void; to: (offset: number) => void; fling: (velocity: number) => void; stop: () => void; follow: () => void; max: () => number; grab: (on: boolean) => void };
 
 const chevron = (up: boolean) => {
@@ -297,7 +312,7 @@ function lineOf(paragraph: SkParagraph, upTo: number) {
 // sheet seen through the square and scrolled with a finger: the window follows the typing, until you scroll it yourself
 // (a double tap sets it going again), and when it is all here it rests at the top. What the sender cut into pieces
 // is laid out as it has arrived from the beginning on.
-function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | null> }) {
+function Words({ item, scroller, taps }: { item: Item; scroller: RefObject<Scroll | null>; taps: RefObject<Tap | null> }) {
   const spans = useMemo(() => sheetSpans(item), [item]);
   const plain = useMemo(() => shown(spans), [spans]);
   const { paragraph, scrolls, width, size } = useMemo(() => fit(spans), [spans]);
@@ -358,11 +373,21 @@ function Words({ item, scroller }: { item: Item; scroller: RefObject<Scroll | nu
     return () => clearInterval(timer);
   }, []);
 
+  taps.current = null;
   if (!plain || run.typed <= 0) return null;
   const typing = run.typed < plain.length || !finished, upTo = Math.min(run.typed, plain.length);
   const { lines, last, line } = lineOf(paragraph, upTo);
   const end = paragraph.getRectsForRange(line.startIndex, Math.max(line.startIndex, upTo)).reduce((x, r) => Math.max(x, r.x + r.width), 0);
   const y = scrolls ? -EDGE + MARGIN - run.offset : (SIDE - height) / 2;
+  // The link, if any, under a point of the code: one of the typed text, and on the words themselves.
+  taps.current = (px, py) => {
+    const here = paragraph.getGlyphPositionAtCoordinate(px - MARGIN, py - y);
+    for (const at of [here, here - 1]) {
+      const found = at < upTo ? linkAt(spans, at) : null;
+      if (found && paragraph.getRectsForRange(found.start, Math.min(found.end, upTo)).some(r => px - MARGIN >= r.x - 8 && px - MARGIN <= r.x + r.width + 8 && py - y >= r.y - 8 && py - y <= r.y + r.height + 8)) return found.href;
+    }
+    return undefined;
+  };
   // Where each line's band begins: the bands meet exactly, so that nothing shows between them.
   const edge = (i: number) => i <= 0 ? -EDGE : i >= lines.length ? y + lines[lines.length - 1].baseline + lines[lines.length - 1].descent + 10
     : (y + lines[i - 1].baseline + lines[i - 1].descent + y + lines[i].baseline - lines[i].ascent) / 2;

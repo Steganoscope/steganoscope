@@ -19,8 +19,25 @@ arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one
 each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
 begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
 and give way to the text when it does. A few marks
-are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, and a
-blank line between paragraphs as a small gap. Anything else is shown as written. A message that fits the code's
+are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, text between
+backticks (or between lines of three backticks, which may name a language) in a fixed-width type, and a
+blank line between paragraphs as a small gap. Anything else is shown as written.
+
+The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
+code (JavaScript and TypeScript, Python, C and its relatives, shell) is drawn in a fixed-width type with keywords, text in
+quotes, comments and numbers in their own colours, as far as it has arrived; JSON is laid out with its indentation and
+coloured the same way; a table of comma- or tab-separated values is drawn as aligned columns with a bold first row; and a
+page of HTML is drawn as text from a short list of what it may hold (headings, paragraphs, bold and italic, lists, simple tables,
+preformatted and code text, line breaks), with nothing run, no styles, no pictures and no addresses fetched; every attribute is
+dropped, a tag that is not in the list is ignored and its text shown, and a script, style, frame, form, picture or similar
+element is left out with what is inside it. A page, a table or JSON is drawn
+once all of it is here, and shown as written until then. A kind the app does not know is drawn as plain text. The kind
+decides only how the text is drawn.
+
+An address that starts with `http://` or `https://` is drawn as a link, in blue and underlined. Tapping it opens a sheet that
+shows the whole address, marks one with letters from another alphabet, and has **Open** and **Cancel**; **Open** hands it to the
+phone's browser. Nothing is opened without that tap, no other kind of address is a link, and the app needs no network to
+show a text. A message that fits the code's
 square is set in the largest type that fits; a longer one is a tall sheet seen through the square: the window
 follows the typing, and a finger moving over the code scrolls it, and a flick keeps it gliding. A bar at the right edge shows where the window is: drag it to
 go anywhere in the text, or tap the arrow at either end to jump to the head or the foot. Once you scroll, the
@@ -38,7 +55,7 @@ arrived.
 
 Tap **Broadcast** and take a picture, choose one from your photos, take a picture or audio file from
 Files, record sound, or type a message. Or share a picture, audio file, text or link to Steganoscope
-from another app. Only pictures, audio and text can be broadcast. A broadcast that would take over two minutes at the
+from another app. Only pictures, audio and text (including code, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
 current sliders is marked with a warning and about how long it takes; nothing stops it, and faster or
 denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.

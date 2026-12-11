@@ -3,6 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
 import { Alert } from 'react-native';
 import { kb } from '../components/ui.tsx';
+import { typeOf } from './detect.ts';
 import { engine, type Content, type Parcel } from './engine.ts';
 import { offer } from './levels.ts';
 import { ScanLog } from './scanlog.ts';
@@ -46,6 +47,7 @@ const sizeOf = (p: Parcel) => p.segments.reduce((n, s) => n + s.length, 0);
 
 export async function send(content: Content) {
   checkSendable(content.name, content.mime);
+  content = { ...content, mime: typeOf(content.name, content.mime, content.bytes) };
   const mine = ++latest;
   preparing(true);
   let choosing = false, kind = 'prepare';

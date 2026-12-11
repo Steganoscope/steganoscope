@@ -18,13 +18,15 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
   throw new Error(`The file could not be read: ${[...new Set(why)].join('; ') || 'nothing to read'}.`);
 }
 
+import { textual } from './detect.ts';
+
 // What the file chooser offers.
-export const FILES = ['image/*', 'audio/*'];
+export const FILES = ['image/*', 'audio/*', 'text/*', 'application/json'];
 
 // The still pictures that are saved anew before they are broadcast (lib/prepare.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
 
-// What may be broadcast: pictures, sound, and plain text that was typed or shared.
+// What may be broadcast: pictures, sound, and text: typed or shared, or a file of it (a page, a table, code).
 export function checkSendable(name: string, mime: string) {
-  if (!/^(image|audio)\/|^text\/plain\b/.test(mime)) throw new Error(`${name} is not a picture, audio or text.`);
+  if (!/^(image|audio)\//.test(mime) && !textual(name, mime)) throw new Error(`${name} is not a picture, audio or text.`);
 }
