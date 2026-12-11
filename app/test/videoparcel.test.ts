@@ -39,6 +39,13 @@ test('sound that is shorter or longer than the picture is made to fit it', () =>
   assert.ok(none.segments.every(s => parseGroup(s)!.audio.length === 0), 'a clip without sound');
 });
 
+test('the loudness of the sound goes in the header, and a clip without sound has none', () => {
+  const wave = Uint8Array.from({ length: 48 }, (_, i) => (i * 5) & 255);
+  assert.deepEqual(videoParcel('a.mp4', encoded(2), [bytes(5, 1)], new Uint8Array(), wave).wave, wave);
+  assert.deepEqual(videoParcel('a.mp4', encoded(2), [bytes(5, 1)], new Uint8Array()).wave, new Uint8Array(0));
+  assert.deepEqual(videoParcel('a.mp4', encoded(2), [], new Uint8Array(), wave).wave, new Uint8Array(0), 'no sound, no wave to draw');
+});
+
 test('what cannot be sent is refused', () => {
   assert.throws(() => videoParcel('a.mp4', encoded(0), [], new Uint8Array()), /no picture|nothing/i);
   assert.throws(() => videoParcel('a.mp4', encoded(MAX_GROUPS + 1), [], new Uint8Array()), /longer/i);
