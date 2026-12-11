@@ -226,7 +226,7 @@ the bytes are taken from after the first 10, fifteen for each *k*, in order. A g
 **The keyed stream.** `hush(appKey, minute, nonce, n)`: let *K* be HMAC-SHA-256 under the app key of the text
 `steganoscope greeting`. Block *j*, from 0, is HMAC-SHA-256 under *K* of the minute (4 bytes, big-endian), the
 length of the nonce (1 byte), the nonce, and *j* (4 bytes, big-endian). The stream is the blocks one after another, cut
-to *n* bytes; *n* is at most 2,048 and the nonce at most 16 bytes. The minute is the Unix time in minutes. The stream's
+to *n* bytes; *n* is at most 2,048 and the nonce at most 64 bytes. The minute is the Unix time in minutes. The stream's
 first two bytes, for the empty nonce, also fix the sweep: the lowest bit of the first is set for a sweep going up, and
 `from` is 17,500 + 200 times the second byte mod 3. The frame uses 310 bytes of it, for the nonce it carries. Vectors
 are in `spec/steganoscope.yaml`.
@@ -255,6 +255,68 @@ again. It listens while it is not playing sound or video, and keeps only the las
 16 seconds of what the microphone hears, in memory. Each greeting it reads counts once, however often the recording is looked through
 (a phone and the nonce it sent name it), and is played back as a replay, at a share of the full scale from 0.12, for a phone heard
 barely (25 decibels or less), to 0.95, for one heard close (45 or more), in steps between.
+
+## Feedback
+
+A phone that is reading a broadcast can tell the phone that is sending it how it is going, as short sounds on the greeting's modem
+(above): it is not needed to send or receive, and a sender that hears nothing sends as it always did. There are three kinds of frame.
+
+**Shapes.** A frame is a shape: a label, the size of its nonce and the size of its data. It is made as a greeting is, with its
+sweep first, then its nonce sent as it is, then its data and the check (CRC-16 as for the greeting, over the data, big-endian),
+masked and shuffled by the keyed stream, but the nonce given to the keyed stream is the label followed by the frame's nonce. So each kind has a
+sweep and tones of its own, a reader of one kind does not read another's or a greeting, and no byte says which kind it is. The
+greeting's label is empty. The labels are the text `steganoscope feedback bind`, `steganoscope feedback word` and
+`steganoscope feedback missed`. A frame of *d* data bytes and an *m*-byte nonce is the sweep and 2*m* + 2(*d* + 2) tones, each 80 ms.
+
+| Frame | Says | Data | Nonce | Tones | On the air |
+|---|---|---|---|---|---|
+| bind | "I am reading this broadcast, and began here" | 10 bytes | 2 | 28 | about 2.3 s |
+| word | a short command | 2 bytes | 1 | 10 | about 0.9 s |
+| missed | "these pieces did not come" | 4 bytes | 1 | 14 | about 1.2 s |
+
+**Bind.** The first 4 bytes of the broadcast's identifier (its sixteen hexadecimal digits, as in every code); a nickname of 2 bytes, the
+first two of the reader's fingerprint (the greeting's); a handle of 2 bytes, made up at random by the reader for this broadcast; *fresh*,
+1 byte, the low eight bits of the number of the first symbol of a code it has just read; *started*, 1 byte, where in the loop it began
+reading, as a share of the loop from 0 to 255 (the number of the first piece it read, times 256, over the number of pieces).
+
+**Word.** A handle of 1 byte (the first byte of the bind's) and a word in the high four bits of the second byte, the low four being
+spare and ignored: 0 still here, 1 slower, 2 less dense, 3 faster, 4 more dense, 5 all received. 6 to 15 are reserved, read, and acted on by nobody.
+
+**Missed.** A handle of 1 byte, the start of a range of pieces (2 bytes, the piece's number in the broadcast from 0) and its length (1 byte, 1 to 255).
+Several ranges are several frames.
+
+**Reading.** A sender looks at the last 6 seconds of what its microphone hears, every second, with the same reader as for the greeting for each
+kind of frame, under each app key it holds. It takes a frame in only if the check is right and:
+- a bind names its own broadcast by those 4 bytes, comes from a phone whose nickname starts the fingerprint of exactly one phone that has
+  greeted, and has a *fresh* that matches a code it showed in the last 10 seconds (so a phone that is only in the room, and not reading the screen, is left out);
+- a word or a missed has a handle that is the first byte of the handle of exactly one reader that has bound itself.
+A reader that says nothing for 150 seconds is forgotten, and it binds again about every minute (50 to 70 seconds), the first time as soon as it has read a code.
+A frame that was taken in is also played back, where people can hear it, as a greeting is: the same sound lowered by 16,000 Hz, at the share of the full
+scale it came in at (see Greeting, Replay).
+
+**What a sender does.** It does nothing beyond this, and never goes past the speed and the size of a code that the person set:
+- A step down (slower, less dense) at once, at most one in ten seconds for each of speed and density, never below the lowest notch. A step
+  back up (faster, more dense) at most one in a minute, and only back to what a step down took away and never past what the person set.
+- A command counts for 30 seconds. With several readers the worst one decides: a step down when any live reader has asked for one, a step up
+  only when every live reader has asked for one or has been silent for 30 seconds.
+- The pieces a missed names are sent first in the next round, each with symbols not sent before (a list of at most 64 ranges is kept, and at most 4,096 pieces are named to the
+  sender at once).
+- *started*, from a bind that is new to it: the pieces from the start of the loop up to that share go out next, once for each reader, the latest joiner first. A loop shorter
+  than 20 seconds ignores it, since the next round is soon enough.
+
+**What a reader says.** It counts the codes it reads against the codes that were shown, from the gaps in the numbers of a unit's symbols; a gap
+of a unit it has not seen for 3 seconds is a code that left the view and not a lost one. When half or more of at least 6 expected codes were lost over
+4 seconds it says slower; if the loss goes on after that, less dense, then slower again, one after the other (the camera does not say whether
+a code was seen and not decoded, so the two are tried and not told apart). What it reads in the 3 seconds after a command is not counted. After a whole round
+of the sender, it names the pieces still missing, the first stretch first, one range at a time. When everything is here it says so once. It says at
+most one thing in 10 seconds, and nothing that another phone has just said. It says nothing while it plays sound or video.
+
+**What it is.** Nothing signs a frame and no frame is secret: the identifier is in every code on the screen, and anyone who holds the app key reads every
+frame. A bind is made by someone who has read a code of that broadcast, who need not be the phone it names. What bounds a frame is what it can change:
+the order of the pieces, and one notch of speed or density at a time, never past what the person set, for 30 seconds. A frame damaged on the air passes
+its check about once in 65,536, and then must also match a broadcast, a phone that greeted and a code just shown (a bind), or a reader that is bound (a word or a missed).
+Two senders in earshot with the first four bytes of an identifier alike is about one in four billion. Vectors for the data of each kind and their
+keyed streams are in `spec/steganoscope.yaml`.
 
 ## Sending
 
