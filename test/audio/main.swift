@@ -42,6 +42,7 @@ do {
   try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   let source = dir.appendingPathComponent("s.wav")
   try wav(source, seconds: 6)
+  try Data(repeating: 7, count: 4000).write(to: dir.appendingPathComponent("not-sound.bin"))
   var rungs: [[Data]] = []
   for (kbps, rate) in [(8, 8000), (16, 24000), (32, 32000)] {
     let target = dir.appendingPathComponent("r\(kbps).aac")
@@ -62,6 +63,19 @@ do {
   check(sampleBytes > 0 && sampleBytes * 2 < wholeBytes, "the sample is a third of the sound: \(sampleBytes) of \(wholeBytes)")
   let longer = try shrink(source, dir.appendingPathComponent("longer.aac"), 10, 32, 32000, 60)
   check(longer["samples"] as? Int == 6 * 32000, "a sample longer than the sound is the sound")
+
+  // A clip's sound is read through the video framework as well, which opens what the sound-file reader cannot on the phone;
+  // it gives what the plain route gives.
+  let viaClip = try shrinkClip(source, dir.appendingPathComponent("clip.aac"), 10, 32, 32000)
+  check(viaClip["samples"] as? Int == 6 * 32000, "a clip's sound is 6 seconds: \(String(describing: viaClip["samples"]))")
+  check(abs((viaClip["total"] as? Double ?? 0) - 6) < 0.05, "and says so: \(String(describing: viaClip["total"]))")
+  check((viaClip["wave"] as? [Int])?.count == 10 && (viaClip["wave"] as? [Int])?.max() ?? 0 > 0, "and has its wave")
+  let clipSample = try shrinkClip(source, dir.appendingPathComponent("clip-sample.aac"), 10, 32, 32000, 2)
+  check(clipSample["samples"] as? Int == 2 * 32000, "a sample of a clip's sound has 2 seconds: \(String(describing: clipSample["samples"]))")
+  let clipLow = try shrinkClip(source, dir.appendingPathComponent("clip-low.aac"), 10, 8, 8000)
+  check(pieces([UInt8](try Data(contentsOf: dir.appendingPathComponent("clip-low.aac")))).count >= 5 && clipLow["sampleRate"] as? Int == 8000, "at the plainest rung too")
+  do { _ = try shrinkClip(dir.appendingPathComponent("not-sound.bin"), dir.appendingPathComponent("never.aac"), 10, 32, 32000); check(false, "a clip file with no sound is refused") }
+  catch { check((error as NSError).localizedDescription.contains("no sound"), "a clip with no sound says so: \(error)") }
 
   // Pieces of different rungs, one after another, as the best rung that has arrived for each second.
   let order: [(Int, Int)] = [(0, 0), (2, 1), (1, 2), (0, 3), (2, 4), (2, 0), (0, 1), (1, 4)]
@@ -84,7 +98,6 @@ do {
 
   // A sound that cannot be read says which step failed and the system's code, so that the send log can tell why.
   let notSound = dir.appendingPathComponent("not-sound.bin")
-  try Data(repeating: 7, count: 4000).write(to: notSound)
   do { _ = try shrink(notSound, dir.appendingPathComponent("never.aac"), 10, 32, 32000); check(false, "a file that is not sound is refused") }
   catch {
     let said = (error as NSError).localizedDescription
