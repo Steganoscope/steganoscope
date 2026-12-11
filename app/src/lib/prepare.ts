@@ -5,16 +5,18 @@
 // it as they arrive (lib/ladder.ts). Saving it anew also leaves behind what the camera noted in it, such as where it was taken. Pictures that
 // move are left alone. Sound is saved anew too, small enough to arrive faster than it plays.
 import { File, Paths } from 'expo-file-system';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { ImageManipulator, type ImageRef, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import audio from '../../modules/steganoscope-audio';
+import video from '../../modules/steganoscope-video';
 import { busiest } from './detail.ts';
 import type { Content, Parcel } from './engine.ts';
 import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
 import { alignPieces, chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
 import { KBPS, levelsOfKbps, MIN_PIECES, SAMPLE_RATE, soundSchedule } from './soundrungs.ts';
+import { asEncoded, CLIP_FRAMES, CLIP_KBPS, CLIP_SIDE, MAX_GROUPS, videoParcel } from './videoparcel.ts';
 
 const LONG_SIDE = 1600, QUALITY = 0.7, SMALL = 6000, BARS = 48, SMALL_RUNG_QUALITY = 0.6, PREVIEW_QUALITY = 0.4;
 
@@ -110,18 +112,24 @@ export const preparePhoto = (content: Content, levels = [0, 1, 2], zoom = true):
           segments.push(await (await keep(drop, part, SaveFormat.WEBP, q)).bytes());
         }
     }
-    // The smallest picture that fits the header: the largest of the sizes that comes within PREVIEW_BYTES.
-    let preview = none;
-    for (const side of PREVIEW_SIDES) {
-      const long = Math.max(width, height), w = Math.max(1, Math.round((width * side) / long)), h = Math.max(1, Math.round((height * side) / long));
-      const little = await ImageManipulator.manipulate(image).resize({ width: w, height: h }).renderAsync();
-      preview = await (await keep(drop, little, SaveFormat.WEBP, PREVIEW_QUALITY)).bytes();
-      if (preview.length <= PREVIEW_BYTES) break;
-    }
+    const preview = await headerPreview(drop, image);
     return { ...head, levels: levelsOf(rungs), preview, segments, order: schedule(rungs, segments.map(t => t.length)) };
   });
   return { sizes: wholes.map(w => w.length), preview, zooms, make };
 });
+
+// The smallest picture that fits the header: the largest of the sizes that comes within PREVIEW_BYTES.
+async function headerPreview(drop: File[], image: ImageRef) {
+  const { width, height } = image;
+  let preview = none;
+  for (const side of PREVIEW_SIDES) {
+    const long = Math.max(width, height), w = Math.max(1, Math.round((width * side) / long)), h = Math.max(1, Math.round((height * side) / long));
+    const little = await ImageManipulator.manipulate(image).resize({ width: w, height: h }).renderAsync();
+    preview = await (await keep(drop, little, SaveFormat.WEBP, PREVIEW_QUALITY)).bytes();
+    if (preview.length <= PREVIEW_BYTES) break;
+  }
+  return preview;
+}
 
 // Saves a picture in `format` into a file that is deleted with the others of `drop`.
 async function keep(drop: File[], ref: { saveAsync(o: { format: SaveFormat; compress?: number }): Promise<{ uri: string }> }, format: SaveFormat, compress = 1) {
@@ -159,6 +167,25 @@ const sound = (content: Content) => scratch(async file => {
   };
 });
 
+// A clip is made small again by the phone's own encoder (modules/steganoscope-video) into groups of 1.024 seconds, each sent with
+// that second of sound at the plainest rung, and its first picture goes in the header. Only an iPhone can do this for now.
+const clip = (content: Content) => scratch(async (file, drop) => {
+  if (!video || Platform.OS !== 'ios') throw new Error('Video can be broadcast from an iPhone only, for now.');
+  const source = file(content.mime === 'video/quicktime' ? 'to-shrink.mov' : 'to-shrink.mp4'), poster = file('poster.png'), target = file('shrunk.aac');
+  source.create({ overwrite: true });
+  source.write(content.bytes);
+  const encoded = asEncoded(await video.encode(source.uri, poster.uri, CLIP_SIDE, CLIP_FRAMES, CLIP_KBPS, MAX_GROUPS));
+  let pieces: Uint8Array[] = [];
+  try {  // a clip with no sound is sent without
+    await audio.shrink(source.uri, target.uri, BARS, KBPS[0], SAMPLE_RATE[KBPS[0]]);
+    pieces = soundPieces(await target.bytes(), true).pieces;
+  } catch {
+    pieces = [];
+  }
+  const still = await ImageManipulator.manipulate(poster.uri).renderAsync();
+  return videoParcel(content.name, encoded, pieces, await headerPreview(drop, still));
+});
+
 // A text that fits the header goes whole in it. A longer one goes in pieces, and the header says how long it is all in
 // all (`text:` and the bytes, for the gaps of a receiver that has not all of it) and carries its first lines.
 const PREVIEW_TEXT = 800;
@@ -172,6 +199,7 @@ export async function prepare(content: Content): Promise<Parcel> {
   const { mime, bytes } = content;
   if (mime.startsWith('text/')) return text(content);
   if (mime.startsWith('audio/')) return sound(content);
+  if (mime.startsWith('video/')) return clip(content);
   if (isStill(mime, bytes)) return (await preparePhoto(content, [1], false)).make(0);
   return plain(content, chunks(bytes));
 }

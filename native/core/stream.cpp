@@ -63,13 +63,14 @@ TransferId transferOf(const std::string &hex) {
 Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair,
                const std::vector<uint32_t> &order)
     : id_(hex(transfer.data(), transfer.size())), repair_(repair) {
-  // Sound plays as it arrives, so its pieces come in short groups, which already bring each round soon; all else
-  // spreads its spare over the whole loop, so that no unit is long without a code.
-  if (header.mime.rfind("audio/", 0) == 0) group_ = SOUND_GROUP_CODES;
+  // Sound and video play as they arrive, so their pieces come in short groups, which already bring each round soon; all
+  // else spreads its spare over the whole loop, so that no unit is long without a code.
+  const bool sound = header.mime.rfind("audio/", 0) == 0, video = header.mime.rfind("video/", 0) == 0;
+  if (sound || video) group_ = SOUND_GROUP_CODES;
   else spread_ = true;
-  if (!header.levels.empty() && header.mime.rfind("audio/", 0) != 0) group_ = LADDER_GROUP_CODES;
+  if (!header.levels.empty() && !sound && !video) group_ = LADDER_GROUP_CODES;
   const bool ladder = !header.levels.empty();
-  if (ladder && header.mime.rfind("audio/", 0) == 0 && header.levels.rfind("kbps:", 0) == 0) {
+  if (ladder && ((sound && header.levels.rfind("kbps:", 0) == 0) || (video && header.levels.rfind("video:", 0) == 0))) {
     const size_t rungs = 1 + size_t(std::count(header.levels.begin(), header.levels.end(), ','));
     if (rungs >= 2 && segments.size() % rungs == 0) lowUnits_ = uint32_t(segments.size() / rungs);
   }

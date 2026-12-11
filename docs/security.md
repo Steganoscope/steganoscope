@@ -14,6 +14,15 @@
   what is inside them. The readers are linear in the size of
   the text and stop at fixed limits on size, depth, rows and parts, so a hostile text is cut short, not
   followed. The kind of text a header names only picks how it is drawn.
+- **Video is parsed with fixed bounds, and decoded by the system.** A second of video is read only if it is exactly
+  the layout the protocol gives: the version, the two parameter sets, the number and sizes of the frames and the size of
+  the sound must be within their limits and add up to the bytes that came, and a group is at most 60,000 bytes. Every length
+  is checked before anything is allocated, and what is not exactly a group is dropped, never half read. The header's list
+  of rungs is held to the same kind of limits. Nothing in a clip is run: its frames are only decoded and drawn, and its
+  sound only played. Each group is decoded on its own, with a fresh decoder, so one that is damaged or hostile does not
+  carry into the next. The decoding itself is done by the phone's own H.264 decoder, which the app relies on and does not
+  check: it reads the frames the app hands it, and a flaw in the system decoder is not something the app can prevent. Only
+  an iPhone decodes video; Android has no video.
 - **Links are shown, never followed by themselves.** Only `http` and `https` addresses are links, without
   a user name in them and without unusual characters. A tap opens a sheet with the whole address, and a
   host in letters from another alphabet is marked; the phone's browser opens it only when asked.

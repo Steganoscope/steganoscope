@@ -15,6 +15,8 @@ import { bar, hit, offsetAt, thumb } from '../lib/scrollbar.ts';
 import { complete, type Item } from '../lib/receive.ts';
 import { nearestReady } from '../lib/playorder.ts';
 import { soundClarity, soundHoles, soundView } from '../lib/soundrungs.ts';
+import { videoMs } from '../lib/videorungs.ts';
+import { GROUP_MS } from '../lib/videoplay.ts';
 import { shown, type Span } from '../lib/markup.ts';
 import { linkAt } from '../lib/links.ts';
 import { sheetSpans, spoken } from '../lib/sheet.ts';
@@ -26,7 +28,7 @@ const FULL = SIDE + 2 * EDGE;
 const BAR = bar(SIDE, EDGE); // the bar of a long text, at its right edge
 const BACK = '#12293A', INK = '#EEF3F6', MARK = '#7FC0E8', AMBER_DOT = '#F5A524';
 
-type Sound = { at: number; waiting: boolean; seek: (piece: number) => void };
+type Sound = { at: number; waiting: boolean; seek: (piece: number) => void; image?: SkImage | null };
 type Props = { item: Item; target: RefObject<Quad | null>; visible: boolean; sound: Sound; muted: boolean; paused: boolean; onMute: () => void; onPause: () => void };
 
 export function Overlay({ item, target, visible, sound, muted, paused, onMute, onPause }: Props) {
@@ -105,13 +107,17 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
   // A finger moving left or right over the code moves the sound; it lands on the start of a piece that has
   // arrived (nearest to where the finger stops).
   const [dragAt, setDragAt] = useState<number | null>(null);
+  const clip = mime.startsWith('video/');
+  // How long the whole is in milliseconds and how long a piece: for sound its header says; a clip is groups of 1.024 seconds.
+  const span = (it: Item) => clip ? { ms: videoMs(it.header.levels, it.header.segments), piece: GROUP_MS } : { ms: it.header.width, piece: it.header.height };
   const live = useRef({ item, sound, at: 0 });
   live.current = { item, sound, at: live.current.at };
   const seekPan = useMemo(() => {
     let base = 0;
     const where = (dx: number) => {
       const q = here.current, side = q ? Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) : 0, { item: it, sound: sd } = live.current;
-      return side > 20 ? Math.max(0, Math.min(it.header.width, base + dx * (SIDE / side) / FULL * it.header.width)) : sd.at;
+      const { ms } = span(it);
+      return side > 20 ? Math.max(0, Math.min(ms, base + dx * (SIDE / side) / FULL * ms)) : sd.at;
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -120,14 +126,14 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       onPanResponderMove: (_, g) => { live.current.at = where(g.dx); setDragAt(live.current.at); },
       onPanResponderRelease: (_, g) => {
         const { item: raw, sound: sd } = live.current, it = soundView(raw), ms = where(g.dx);
-        const to = nearestReady(it.parts, Math.min(it.parts.length - 1, Math.floor(ms / it.header.height)));
+        const to = nearestReady(it.parts, Math.min(it.parts.length - 1, Math.floor(ms / span(it).piece)));
         if (to !== null) sd.seek(to);
         setDragAt(null);
       },
       onPanResponderTerminate: () => setDragAt(null),
     });
   }, []);
-  const drags = mime.startsWith('audio/');
+  const drags = mime.startsWith('audio/') || clip;
   const middle = quad && { x: (quad[0].x + quad[2].x) / 2, y: (quad[0].y + quad[2].y) / 2 };
   // Pause and mute for sound: upright, just under the waveform, following the code.
   const under = quad && (() => {
@@ -142,6 +148,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
             <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
                 : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
+                : clip ? <Clip key={item.id} item={item} at={dragAt ?? sound.at} image={sound.image ?? null} />
                 : <Words key={item.id} item={item} scroller={scroller} taps={taps} />}
             </Group>
           </Group>
@@ -149,10 +156,10 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       </Canvas>
       {/* What a screen reader says of it. */}
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
-        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
+        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : clip ? `Video, ${clock(videoMs(item.header.levels, item.header.segments))} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
       {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
-      {mime.startsWith('audio/') && under && (
+      {(mime.startsWith('audio/') || clip) && under && (
         <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 49, top: under.y - 22 }]}>
           <PauseButton paused={paused} onPress={onPause} />
           <MuteButton muted={muted} onPress={onMute} />
@@ -445,6 +452,31 @@ function label(text: string, align: TextAlign) {
     .build();
   p.layout(SIDE - 2 * MARGIN);
   return p;
+}
+
+// A clip: its picture, in the middle of the code's square and as large as fits, and under it a strip with a cell for each second: the ones
+// that have arrived, the ones played, and an amber dot for one missing between seconds that have come. Before a picture has been decoded
+// it is the poster from the header.
+function Clip({ item: raw, at, image }: { item: Item; at: number; image: SkImage | null }) {
+  const item = soundView(raw), holes = new Set(soundHoles(raw)), n = item.parts.length || 1;
+  const poster = useMemo(() => (raw.header.content.length ? Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(raw.header.content)) : null), [raw.id, raw.header.content.length]);
+  const pic = image ?? poster, now = Math.floor(at / GROUP_MS);
+  const room = SIDE - 150, cell = FULL / n;
+  const scale = pic ? Math.min(SIDE / pic.width(), room / pic.height()) : 0;
+  const w = pic ? pic.width() * scale : 0, h = pic ? pic.height() * scale : 0;
+  return (
+    <>
+      <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+      {pic && <Image image={pic} x={(SIDE - w) / 2} y={(room - h) / 2 + 20} width={w} height={h} fit="fill" />}
+      {item.parts.map((part, i) => {
+        const x = -EDGE + i * cell + 1, y = SIDE - 90;
+        if (part) return <RoundedRect key={i} x={x} y={y} width={Math.max(2, cell - 2)} height={30} r={4} color={i === now ? INK : i < now ? MARK : '#EEF3F666'} />;
+        return holes.has(i)
+          ? <Circle key={i} cx={x + cell / 2} cy={y + 15} r={Math.min(12, Math.max(4, cell * 0.3))} color={AMBER_DOT} />
+          : <RoundedRect key={i} x={x} y={y + 12} width={Math.max(2, cell - 2)} height={6} r={3} color="#EEF3F622" />;
+      })}
+    </>
+  );
 }
 
 function Heard({ item: raw, at }: { item: Item; at: number }) {

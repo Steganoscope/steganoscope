@@ -717,6 +717,40 @@ static void streaming() {
       CHECK(low >= 1.1 * rest, "sound ladder: the plainest rung gets more spare, " + std::to_string(low) + " codes a piece against " + std::to_string(rest));
       CHECK(low <= 1.4 * rest, "sound ladder: and not much more than it needs, " + std::to_string(low) + " against " + std::to_string(rest));
     }
+    {  // Video plays as it arrives, like sound: its seconds come in the short groups of sound. A second is about four codes
+       // and the header comes first, so the first is in hand within two groups, where in the long groups of a picture it took 20 codes.
+      std::vector<Bytes> segs;
+      for (int i = 0; i < 10; i++) segs.push_back(noise(3000, 900 + i));
+      Header h{"c.mp4", "video/mp4", 0, 96, 72};
+      h.levels = "video:96x72x6";
+      Sender tx(id, h, segs, nullptr);
+      StreamReceiver rx({});
+      int first = -1;
+      for (int n = 0; n < 200 && first < 0; n++) {
+        const Arrived a = rx.push(tx.next(840), n * 125.0);
+        if (a.status == Arrived::Opened && !a.header) first = n;
+      }
+      CHECK(first >= 0 && first <= int(2 * SOUND_GROUP_CODES), "video: the first second opens within two short groups, at code " + std::to_string(first));
+    }
+    {  // The plainest rung of video gets more spare, as with sound: a viewer starts from it and cannot skip past.
+      std::vector<Bytes> segs;
+      for (int r = 0; r < 2; r++)
+        for (int i = 0; i < 8; i++) segs.push_back(noise(2400, 950 + r * 10 + i));
+      Header h{"c.mp4", "video/mp4", 0, 96, 72};
+      h.levels = "video:96x72x6,160x120x8";
+      Sender tx(id, h, segs, nullptr, 80);
+      std::map<uint32_t, int> codes;
+      for (int n = 0; n < 6000; n++) {
+        const std::string c = tx.next(840);
+        const size_t from = c.find('/', c.find('/') + 1) + 1;
+        codes[uint32_t(std::stoul(c.substr(from, c.find('/', from) - from)))]++;
+      }
+      double low = 0, rest = 0;
+      for (uint32_t u = 1; u <= 8; u++) low += codes[u] / 8.0;
+      for (uint32_t u = 9; u <= 16; u++) rest += codes[u] / 8.0;
+      CHECK(low >= 1.1 * rest, "video ladder: the plainest rung gets more spare, " + std::to_string(low) + " codes a piece against " + std::to_string(rest));
+      CHECK(low <= 1.4 * rest, "video ladder: and not much more than it needs, " + std::to_string(low) + " against " + std::to_string(rest));
+    }
     {  // The order is followed: what is sent first is what the order starts with.
       std::vector<uint32_t> reverse(12);
       for (uint32_t i = 0; i < 12; i++) reverse[i] = 11 - i;

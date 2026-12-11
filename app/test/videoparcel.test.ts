@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { asEncoded, videoParcel, MAX_GROUPS } from '../src/lib/videoparcel.ts';
+import { parseGroup } from '../src/lib/videogroup.ts';
+import { parseVideo } from '../src/lib/videorungs.ts';
+
+const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 5 + seed) & 255);
+const encoded = (groups: number, frames = 6) => ({
+  width: 96, height: 72, sps: bytes(11, 1), pps: bytes(4, 2),
+  groups: Array.from({ length: groups }, (_, g) => Array.from({ length: frames }, (_, f) => bytes(100 + f, g * 10 + f))),
+});
+
+test('a clip becomes a segment for each second, with that second of sound in it', () => {
+  const audio = Array.from({ length: 4 }, (_, i) => bytes(500, 40 + i));
+  const p = videoParcel('holiday.MOV', encoded(4), audio, bytes(300, 9));
+  assert.equal(p.name, 'holiday.mp4');
+  assert.equal(p.mime, 'video/mp4');
+  assert.equal(p.width, 96);
+  assert.equal(p.height, 72);
+  assert.equal(p.levels, 'video:96x72x6');
+  assert.deepEqual(p.preview, bytes(300, 9), 'the poster travels in the header');
+  assert.equal(p.segments.length, 4);
+  assert.deepEqual(p.order, [], 'one rung is sent in time order');
+  assert.deepEqual(parseVideo(p.levels, p.segments.length)?.count, 4);
+  p.segments.forEach((s, i) => {
+    const g = parseGroup(s);
+    assert.ok(g);
+    assert.equal(g.frames.length, 6);
+    assert.deepEqual(g.audio, audio[i]);
+  });
+});
+
+test('sound that is shorter or longer than the picture is made to fit it', () => {
+  const short = videoParcel('a.mp4', encoded(3), [bytes(50, 1)], new Uint8Array());
+  assert.deepEqual(short.segments.map(s => parseGroup(s)!.audio.length), [50, 0, 0]);
+  const long = videoParcel('a.mp4', encoded(2), [bytes(5, 1), bytes(5, 2), bytes(5, 3)], new Uint8Array());
+  assert.equal(long.segments.length, 2);
+  const none = videoParcel('a.mp4', encoded(2), [], new Uint8Array());
+  assert.ok(none.segments.every(s => parseGroup(s)!.audio.length === 0), 'a clip without sound');
+});
+
+test('what cannot be sent is refused', () => {
+  assert.throws(() => videoParcel('a.mp4', encoded(0), [], new Uint8Array()), /no picture|nothing/i);
+  assert.throws(() => videoParcel('a.mp4', encoded(MAX_GROUPS + 1), [], new Uint8Array()), /longer/i);
+  assert.doesNotThrow(() => videoParcel('a.mp4', encoded(MAX_GROUPS), [], new Uint8Array()));
+});
+
+test('what the native module hands back is taken as bytes, or refused', () => {
+  const raw = (v: unknown) => ({ width: 96, height: 72, sps: v, pps: v, groups: [[v, v], [v]] });
+  const want = Uint8Array.of(1, 2, 3);
+  for (const form of [want, want.buffer.slice(0), [1, 2, 3], new Uint8Array([9, 1, 2, 3, 9]).subarray(1, 4)]) {
+    const e = asEncoded(raw(form));
+    assert.deepEqual(e.sps, want);
+    assert.deepEqual(e.groups[0][1], want);
+    assert.equal(e.groups.length, 2);
+  }
+  for (const bad of [null, 'abc', 7, [1, 300], [1.5], { length: 3 }, [-1]]) assert.throws(() => asEncoded(raw(bad)), /not a video/i, String(bad));
+  for (const bad of [null, 7, 'x', {}, { ...raw(want), width: 0 }, { ...raw(want), height: 'a' }, { ...raw(want), groups: 'no' }, { ...raw(want), groups: [7] }])
+    assert.throws(() => asEncoded(bad), /not a video/i);
+});

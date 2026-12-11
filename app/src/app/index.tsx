@@ -19,6 +19,7 @@ import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
 import { useSound } from '../components/useSound.ts';
+import { useVideo } from '../components/useVideo.ts';
 import { statsEnabled } from '../lib/config.ts';
 import { engine } from '../lib/engine.ts';
 import { cannot, sendFile, watchPreparing } from '../lib/outbox.ts';
@@ -40,14 +41,14 @@ const buzz = () => (Platform.OS === 'android'
 // in the same place only twice a second, so this must be longer than that.
 const GONE_MS = 900;
 
-// A picture from the library, or one taken now with the system's camera.
+// A picture or a short video from the library, or a picture taken now with the system's camera.
 async function pickPicture(take: boolean) {
   if (take && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
   const open = take ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-  const r = await open({ mediaTypes: ['images'], quality: 1 });
+  const r = await open({ mediaTypes: take ? ['images'] : ['images', 'videos'], quality: 1 });
   if (r.canceled) return;
-  const a = r.assets[0];
-  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', true);
+  const a = r.assets[0], movie = a.type === 'video';
+  await sendFile(a.uri, a.fileName ?? (movie ? 'video.mov' : 'photo.jpg'), a.mimeType ?? (movie ? 'video/quicktime' : 'image/jpeg'), true);
 }
 
 async function pickFile() {
@@ -99,7 +100,9 @@ export default function Camera() {
   const [visible, setVisible] = useState(false);
   const [stopped, setStopped] = useState(false); // paused by the person, as opposed to the code being out of view
   useEffect(() => setStopped(false), [item?.id]);
-  const sound = useSound(item, muted, focused && !taking, !visible || stopped);
+  const heard = useSound(item, muted, focused && !taking, !visible || stopped);
+  const seen = useVideo(item, focused && !taking, !visible || stopped);
+  const sound = item?.header.mime.startsWith('video/') ? seen : heard; // a clip is played by its own clock, its sound following it
   const [sticker, setSticker] = useState<string | null>(null); // shown while it is being shared
   const [preparing, setPreparing] = useState(false);
   // The hints: from when the screen opened, ✕ was pressed or the code went out of view.
