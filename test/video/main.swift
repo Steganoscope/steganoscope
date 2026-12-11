@@ -53,6 +53,15 @@ do {
   check(made.sps.count > 0 && made.sps.count <= 255 && made.pps.count > 0 && made.pps.count <= 255, "parameter sets are present and small")
   check(FileManager.default.fileExists(atPath: poster.path), "the poster picture was written")
 
+  // A sample of a clip: only its first groups are made, and the length of the whole is told.
+  let first = try encodeVideo(source, longSide: 160, frames: 8, kbps: 60, maxGroups: 60, poster: nil, take: 1)
+  check(first.groups.count == 1, "a sample of 1 group has \(first.groups.count)")
+  check(abs(first.seconds - 3) < 0.1, "and says the clip is \(first.seconds) seconds long, wanted 3")
+  check(made.seconds > 2.9 && made.seconds < 3.1, "the whole says so too: \(made.seconds)")
+  let more = try encodeVideo(source, longSide: 160, frames: 8, kbps: 60, maxGroups: 60, poster: nil, take: 9)
+  check(more.groups.count == 2, "a sample longer than the clip is the clip: \(more.groups.count)")
+  do { _ = try encodeVideo(source, longSide: 160, frames: 8, kbps: 60, maxGroups: 1, poster: nil, take: 1); check(false, "a clip too long is refused even for a sample") } catch {}
+
   // A picture larger than asked is made smaller; one smaller is not made larger.
   let same = try encodeVideo(source, longSide: 640, frames: 8, kbps: 60, maxGroups: 60, poster: nil)
   check(same.width == 320 && same.height == 240, "a small clip stays \(same.width)x\(same.height)")

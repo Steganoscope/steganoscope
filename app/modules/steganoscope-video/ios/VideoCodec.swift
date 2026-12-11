@@ -24,6 +24,7 @@ struct EncodedVideo {
   var height: Int
   var sps: Data
   var pps: Data
+  var seconds: Double   // how long the whole clip is, whether or not all of it was made
   var groups: [[Data]]  // for each group, its frames, each as the encoder wrote it: every NAL unit behind four bytes of its length
 }
 
@@ -67,7 +68,8 @@ private func bytes(of sample: CMSampleBuffer) -> Data? {
 
 // The clip at `source` made `longSide` points on its longer side (never larger than it is), `frames` frames to each group of
 // 1.024 seconds, at about `kbps` kbit/s, a clip of more than `maxGroups` groups is refused. The first picture goes to `poster` as a PNG, if given.
-func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups: Int, poster: URL?) throws -> EncodedVideo {
+// With `take` above 0 only that many groups are made, for a sample of the clip; `seconds` says how long the whole is.
+func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups: Int, poster: URL?, take: Int = 0) throws -> EncodedVideo {
   guard frames >= 1, frames <= maxFramesInGroup, longSide >= 16, longSide <= maxSide, maxGroups >= 1 else { throw VideoError(message: "This video cannot be made that way.") }
   let asset = AVURLAsset(url: source)
   // A file that cannot be read has no tracks, and is told so in the same words.
@@ -79,8 +81,9 @@ func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups
   guard sw >= 1, sh >= 1, length.isFinite, length > 0 else { throw VideoError(message: "This video could not be read.") }
   let scale = min(1, Double(longSide) / Double(max(sw, sh)))
   let width = even(Double(sw) * scale), height = even(Double(sh) * scale)
-  let groups = max(1, Int(length / groupSeconds))
-  guard groups <= maxGroups else { throw VideoError(message: "This video is longer than about a minute.") }
+  let whole = max(1, Int(length / groupSeconds))
+  guard whole <= maxGroups else { throw VideoError(message: "This video is longer than about a minute.") }
+  let groups = take > 0 ? min(take, whole) : whole
 
   let generator = AVAssetImageGenerator(asset: asset)
   generator.appliesPreferredTrackTransform = true
@@ -146,7 +149,7 @@ func encodeVideo(_ source: URL, longSide: Int, frames: Int, kbps: Int, maxGroups
   guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: &spsPointer, parameterSetSizeOut: &spsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
     CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 1, parameterSetPointerOut: &ppsPointer, parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
     let sps = spsPointer, let pps = ppsPointer, spsSize > 0, spsSize <= 255, ppsSize > 0, ppsSize <= 255 else { throw VideoError(message: "The parameter sets of this video are not as expected.") }
-  return EncodedVideo(width: width, height: height, sps: Data(bytes: sps, count: spsSize), pps: Data(bytes: pps, count: ppsSize), groups: grouped)
+  return EncodedVideo(width: width, height: height, sps: Data(bytes: sps, count: spsSize), pps: Data(bytes: pps, count: ppsSize), seconds: length, groups: grouped)
 }
 
 // Whether `frame` is whole NAL units, each behind four bytes of its length, with nothing left over.

@@ -5,9 +5,9 @@ public class SteganoscopeVideoModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SteganoscopeVideo")
 
-    AsyncFunction("encode") { (source: URL, poster: URL, longSide: Int, frames: Int, kbps: Int, maxGroups: Int) -> [String: Any] in
-      let made = try encodeVideo(source, longSide: longSide, frames: frames, kbps: kbps, maxGroups: maxGroups, poster: poster)
-      return ["width": made.width, "height": made.height, "sps": made.sps, "pps": made.pps, "groups": made.groups]
+    AsyncFunction("encode") { (source: URL, poster: URL, longSide: Int, frames: Int, kbps: Int, maxGroups: Int, take: Int?) -> [String: Any] in
+      let made = try encodeVideo(source, longSide: longSide, frames: frames, kbps: kbps, maxGroups: maxGroups, poster: poster, take: take ?? 0)
+      return ["width": made.width, "height": made.height, "seconds": made.seconds, "sps": made.sps, "pps": made.pps, "groups": made.groups]
     }
     AsyncFunction("decode") { (sps: Data, pps: Data, frames: [Data], width: Int, height: Int) -> [Data] in
       try decodeGroup(sps: sps, pps: pps, frames: frames, width: width, height: height)

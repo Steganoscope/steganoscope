@@ -1,6 +1,7 @@
 // Any sound the phone can read, written anew as mono AAC in ADTS at `kbps` kbit/s (32 unless asked for less), which the
 // codes can carry faster than it plays, at `want` Hz, or at the rate of the source if that is 0. Its loudness is noted on
-// the way, for the picture of it.
+// the way, for the picture of it. With `seconds` above 0 only that much of the sound is made, for a sample of it, and `total`
+// says how long the whole is.
 import AVFoundation
 
 private func check(_ status: OSStatus) throws {
@@ -13,13 +14,17 @@ private func pcm(_ rate: Double, _ channels: UInt32) -> AudioStreamBasicDescript
     mFramesPerPacket: 1, mBytesPerFrame: 2 * channels, mChannelsPerFrame: channels, mBitsPerChannel: 16, mReserved: 0)
 }
 
-func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int) throws -> [String: Any] {
+func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int, _ seconds: Int = 0) throws -> [String: Any] {
   var input: ExtAudioFileRef?
   try check(ExtAudioFileOpenURL(source as CFURL, &input))
   defer { ExtAudioFileDispose(input!) }
   var found = AudioStreamBasicDescription()
   var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
   try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileDataFormat, &size, &found))
+  var frames: Int64 = 0
+  var framesSize = UInt32(MemoryLayout<Int64>.size)
+  try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames))
+  let whole = found.mSampleRate > 0 ? Double(frames) / found.mSampleRate : 0
 
   let rate: Double = want > 0 ? Double(want) : [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found.mSampleRate) ? found.mSampleRate : 44100
   let channels = min(2, max(1, found.mChannelsPerFrame))
@@ -47,8 +52,9 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int)
   var samples = [Int16](repeating: 0, count: room * Int(channels))
   var mono = [Int16](repeating: 0, count: room)
   var loud: [Double] = [], sum = 0.0, counted = 0, total = 0
-  while true {
-    var count = UInt32(room)
+  let limit = seconds > 0 ? Int(rate) * seconds : Int.max
+  while total < limit {
+    var count = UInt32(min(room, limit - total))
     try samples.withUnsafeMutableBytes { raw in
       var list = AudioBufferList(mNumberBuffers: 1,
         mBuffers: AudioBuffer(mNumberChannels: channels, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress))
@@ -83,5 +89,5 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int)
     let to = min(loud.count, max(from + 1, (bar + 1) * loud.count / bars))
     return from < to ? Int(loud[from ..< to].max()! / peak * 255) : 0
   }
-  return ["sampleRate": Int(rate), "samples": total, "wave": wave]
+  return ["sampleRate": Int(rate), "samples": total, "wave": wave, "total": whole]
 }
