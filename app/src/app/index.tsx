@@ -20,6 +20,7 @@ import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
 import { useHello } from '../components/useHello.ts';
+import { standsDown } from '../lib/standdown.ts';
 import { saved, useKnown } from '../components/useKnown.ts';
 import { vouchFor } from '../components/useVouch.ts';
 import { useSound } from '../components/useSound.ts';
@@ -183,7 +184,7 @@ export default function Camera() {
   const asking = !!permission && !permission.granted;
   // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played.
   const known = useKnown();
-  const hello = useHello(asking || /^(audio|video)\//.test(item?.header.mime ?? ''));
+  const hello = useHello(standsDown({ asking, mime: item?.header.mime, taking }));
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
       {focused && !asking && <StatusBar style="light" />}
