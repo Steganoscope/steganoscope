@@ -161,6 +161,18 @@ about 800 bytes, so that a receiver that joins at any point can show how the tex
 arrived stands as a gap of about the size its share of those bytes would be. The pieces themselves are the segments, in
 order, and the whole text is their bytes put together.
 
+**Documents.** A document (PDF, DOC or DOCX, under the types `application/pdf`, `application/msword` and
+`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) is sent as the file it is: its bytes, cut in
+pieces of at most 8,192 bytes, in order, with nothing added to them or taken from them, and the whole file is their
+bytes put together. What is saved from it is that file and nothing else. A PDF cannot be drawn from part of its file, so
+it may be sent with small pictures of its first pages ahead of the file: `levels` is then `doc:` the number of
+pictures (1 to 10), a colon and the number of pages the document has (the pictures' number up to 99,999), and the first
+segments are the pictures, one for each page in page order, each a WebP of at most 24,576 bytes, followed by the pieces
+of the file, of which there is at least one. With no `levels` the segments are the pieces of the file. The pictures
+are only for showing while the file is on its way; a receiver draws the pages from the file as soon as it is whole, and
+saves, and hands on, only the file. A document is whole when all the pieces of the file are here, whether or not all the
+pictures are. A receiver MUST NOT save or hand on a document that is not whole.
+
 **Signing.** A transfer may be signed, so that a receiver can tell that its pieces belong together and were made
 with a key that a phone vouches for. The sender makes a key for that transfer alone (EdDSA over Edwards25519 with
 BLAKE2b, a public key of 32 bytes) and signs every unit with it: the unit's tag gets the flag 0x80, and the unit
@@ -182,7 +194,8 @@ certificate shows that the phone behind `sender` vouched for that key. Neither s
 recording of a signed transfer shown again is as signed as the original.
 
 A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
-seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
+seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. The pages of a whole document may be drawn by the platform's own
+renderer, from a file that is whole and within a fixed size, and nothing in a document is run. It
 is not compressed, because pictures and sound already are.
 
 ## Greeting

@@ -29,6 +29,7 @@ import { engine } from '../lib/engine.ts';
 import { cannot, sendFile, watchPreparing } from '../lib/outbox.ts';
 import { toQuad, type Point, type Quad } from '../lib/quad.ts';
 import { complete, Reception, type Shown } from '../lib/receive.ts';
+import { canSave, fileProgress, isDocument } from '../lib/documents.ts';
 import { previewing } from '../lib/layers.ts';
 import { forgetSaved, prepareSave } from '../lib/save.ts';
 import { FILES, pickerOptions } from '../lib/shared.ts';
@@ -98,7 +99,8 @@ export default function Camera() {
   useEffect(() => { if (!statsEnabled) return; const t = setInterval(() => redraw(x => x + 1), 1000); return () => clearInterval(t); }, []); // so the numbers clear when no code comes
 
   const item = shown.kind === 'content' ? shown.item : null;
-  const done = !!item && complete(item);
+  const doc = !!item && isDocument(item.header.mime);
+  const done = !!item && (doc ? canSave(item) : complete(item)); // a document is done when its file is whole, whatever pictures are here
   const [muted, setMuted] = useState(false);
   const target = useRef<Quad | null>(null); // where its code was last seen
   const [visible, setVisible] = useState(false);
@@ -224,7 +226,7 @@ export default function Camera() {
         <View style={{ alignSelf: 'stretch', alignItems: 'center' }} pointerEvents="box-none">
           <RoundButton icon="broadcast" title="Broadcast" onPress={() => setChoosing(true)} />
           {(item || shown.kind === 'error') && <View style={styles.close}><CloseButton onPress={startOver} /></View>}
-          {item && <View style={styles.save}><SaveButton progress={item.got / item.parts.length} early={previewing(item)} onPress={save} /></View>}
+          {item && <View style={styles.save}><SaveButton progress={doc ? fileProgress(item) : item.got / item.parts.length} early={!doc && previewing(item)} onPress={save} /></View>}
         </View>
       </View>
       {!asking && !preparing && <Hint hint={hint} />}

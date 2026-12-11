@@ -19,6 +19,7 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
 }
 
 import { textual } from './detect.ts';
+import { documentMime } from './documents.ts';
 import { MAX_GROUPS } from './videoparcel.ts';
 
 // What the file chooser offers.
@@ -28,12 +29,12 @@ export function pickerOptions(take: boolean): { mediaTypes: ('images' | 'videos'
   return { mediaTypes: ['images', 'videos'], quality: 1, videoMaxDuration: take ? Math.floor((MAX_GROUPS * 1.024)) : 0 };
 }
 
-export const FILES = ['image/*', 'audio/*', 'video/*', 'text/*', 'application/json', 'application/xml', 'application/yaml', 'application/x-yaml', 'application/toml'];
+export const FILES = ['image/*', 'audio/*', 'video/*', 'text/*', 'application/json', 'application/xml', 'application/yaml', 'application/x-yaml', 'application/toml', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
 
 // The still pictures that are saved anew before they are broadcast (lib/prepare.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
 
-// What may be broadcast: pictures, sound, video, and text: typed or shared, or a file of it (a page, a table, code).
+// What may be broadcast: pictures, sound, video, text (typed or shared, or a file of it: a page, a table, code) and documents (PDF, DOC, DOCX).
 export function checkSendable(name: string, mime: string) {
-  if (!/^(image|audio|video)\//.test(mime) && !textual(name, mime)) throw new Error(`${name} is not a picture, audio, video or text.`);
+  if (!/^(image|audio|video)\//.test(mime) && !textual(name, mime) && !documentMime(name, mime)) throw new Error(`${name} is not a picture, audio, video, text or document.`);
 }

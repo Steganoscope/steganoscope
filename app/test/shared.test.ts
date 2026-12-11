@@ -27,7 +27,7 @@ test('an empty file is an error that keeps the underlying reason', async () => {
 
 test('only pictures, audio and text may be broadcast', () => {
   for (const mime of ['image/jpeg', 'image/gif', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'video/quicktime', 'text/plain', 'text/plain;charset=utf-8', 'text/html', 'text/csv', 'application/json']) checkSendable('x', mime);
-  for (const mime of ['application/octet-stream', 'application/pdf', 'application/zip']) assert.throws(() => checkSendable('report', mime), /report is not a picture, audio, video or text/);
+  for (const mime of ['application/octet-stream', 'application/zip']) assert.throws(() => checkSendable('report', mime), /report is not a picture, audio, video, text or document/);
 });
 
 test('a file with a text name is text, whatever type the phone gave it', () => {
@@ -37,7 +37,14 @@ test('a file with a text name is text, whatever type the phone gave it', () => {
     assert.ok(!textual(name, mime), name);
   checkSendable('app.ts', 'video/mp2t');
   checkSendable('movie.ts', 'video/mp4'); // a video named like code is sent as a video: what it says it is
-  assert.throws(() => checkSendable('movie.bin', 'application/octet-stream'), /not a picture, audio, video or text/);
+  assert.throws(() => checkSendable('movie.bin', 'application/octet-stream'), /not a picture, audio, video, text or document/);
+});
+
+test('documents may be broadcast: PDF, DOC and DOCX, by their type or, when it says too little, by their name', () => {
+  for (const [name, mime] of [['a.pdf', 'application/pdf'], ['a.doc', 'application/msword'], ['a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], ['a.pdf', 'application/octet-stream'], ['a.docx', '']])
+    assert.doesNotThrow(() => checkSendable(name, mime), name);
+  for (const type of ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) assert.ok(FILES.includes(type), type);
+  assert.throws(() => checkSendable('a.zip', 'application/octet-stream'), /document/);
 });
 
 test('still pictures are saved anew before broadcast, moving ones are not', () => {

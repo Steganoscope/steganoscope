@@ -23,6 +23,15 @@
   carry into the next. The decoding itself is done by the phone's own H.264 decoder, which the app relies on and does not
   check: it reads the frames the app hands it, and a flaw in the system decoder is not something the app can prevent. Only
   an iPhone decodes video; Android has no video.
+- **A document is saved only whole, and drawn by the system.** A received document is held in memory until all of its file is
+  here; it cannot be saved before that, and what is saved is the file as it was sent. To draw the real pages of a received PDF the
+  app gives the whole file to the phone's own PDF renderer (iPhone only), which is a parser of the received file that the
+  app relies on and does not check. The app gives it a file only if the file is whole, starts as a PDF, ends with the PDF end marker
+  and is at most 64 MB, draws only the page being shown and the next, at a fixed size, and does not draw a PDF that needs a
+  password. Scripts and forms in a PDF are not run, and links in it are not followed. A flaw in the system renderer is not something
+  the app can prevent. The small page pictures that come before the file are read as pictures only, each at most 24 KB, and
+  replaced by the real pages once the file is whole. Android draws no pages. A Word file is never opened: it is shown as
+  a card and saved as it came.
 - **Links are shown, never followed by themselves.** Only `http` and `https` addresses are links, without
   a user name in them and without unusual characters. A tap opens a sheet with the whole address, and a
   host in letters from another alphabet is marked; the phone's browser opens it only when asked.

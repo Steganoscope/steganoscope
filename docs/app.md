@@ -18,7 +18,11 @@ where only the plainest version has arrived and full and solid where the best ha
 arrives meanwhile. A message of up to four kilobytes arrives whole; a longer one is cut by size into pieces of about a code
 each, at the end of a line where it can be. Its first lines come with the header, so wherever you join you see how it
 begins; the pieces that are here are typed in where they belong, and quiet bars stand where a piece has not come yet
-and give way to the text when it does. A few marks
+and give way to the text when it does. A document (PDF, DOC or DOCX) arrives as the file itself. On an iPhone, a PDF shows small, blurry pictures of its first pages over the code
+as they arrive (at most ten pages), with a dot for each page and a dashed outline where a page has not come yet; swipe across the code or use
+the arrows to turn pages. A small ring in the corner fills as the file arrives. When the whole file is here, the pages are drawn from it, sharp.
+**Save** is available only once the whole file has arrived, and saves it unchanged. A Word file, and any document on Android, is shown as a card
+with its name and size. A few marks
 are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `**bold**` and `*italic*`, text between
 backticks (or between lines of three backticks, which may name a language) in a fixed-width type, and a
 blank line between paragraphs as a small gap. Anything else is shown as written.
@@ -94,8 +98,8 @@ arrived.
 ## Broadcast
 
 Tap **Broadcast** and take a picture or record a short video, choose a picture or a short video from your photos, pick a picture,
-audio file or video from Files, record sound, or type a message. Or share a picture, audio file, video, text or link to
-Steganoscope from another app. Only pictures, audio, video and text (including code, YAML and other settings files, XML, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
+audio file or video from Files, record sound, or type a message. Or share a picture, audio file, video, document, text or link to
+Steganoscope from another app. Only pictures, audio, video, text (including code, YAML and other settings files, XML, JSON, tables and simple pages) and documents (PDF, DOC and DOCX) can be broadcast. A document is sent as the file it is, whole and unchanged, with no choice of quality; on an iPhone a PDF also sends small pictures of its first pages ahead of the file, for the other phone to show while the file arrives. A broadcast that would take over two minutes at the
 current sliders is marked with a warning and about how long it takes; nothing stops it, and faster or
 denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.

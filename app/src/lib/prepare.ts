@@ -9,8 +9,10 @@ import { ImageManipulator, type ImageRef, SaveFormat } from 'expo-image-manipula
 import { Platform } from 'react-native';
 import { AlphaType, ColorType, Skia } from '@shopify/react-native-skia';
 import audio from '../../modules/steganoscope-audio';
+import pages from '../../modules/steganoscope-pages';
 import video from '../../modules/steganoscope-video';
 import { busiest } from './detail.ts';
+import { documentParcel, isDocument, looksLikePdf, PAGE_SIDE, PDF, PREVIEW_PAGES } from './documents.ts';
 import type { Content, Parcel } from './engine.ts';
 import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
 import { alignPieces, chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
@@ -235,8 +237,33 @@ export async function prepareLooks(content: Content): Promise<Looks> {
   return { sizes, items, posters, make: level => (isSound ? sound(content, level) : clip(content, level)) };
 }
 
+// A document is sent as the file it is. Where the phone can draw a PDF, small pictures of its first pages go before it (lib/documents.ts), for
+// the receiver to show while the file arrives. If they cannot be made, the file is sent without them.
+const PAGE_QUALITY = 0.5;
+const document = (content: Content) => scratch(async (file, drop) => {
+  const { name, mime, bytes } = content;
+  let pictures: Uint8Array[] = [], count = 0;
+  if (mime === PDF && pages && Platform.OS === 'ios' && looksLikePdf(bytes)) {
+    try {
+      const source = file('document.pdf');
+      source.create({ overwrite: true });
+      source.write(bytes);
+      count = await pages.count(source.uri);
+      for (let i = 0; i < Math.min(count, PREVIEW_PAGES); i++) {
+        const png = file(`page${i}.png`);
+        await pages.render(source.uri, i, PAGE_SIDE, png.uri);
+        pictures.push(await (await keep(drop, await ImageManipulator.manipulate(png.uri).renderAsync(), SaveFormat.WEBP, PAGE_QUALITY)).bytes());
+      }
+    } catch {
+      pictures = [];
+    }
+  }
+  return documentParcel(name, mime, bytes, pictures, count);
+});
+
 export async function prepare(content: Content): Promise<Parcel> {
   const { mime, bytes } = content;
+  if (isDocument(mime)) return document(content);
   if (mime.startsWith('text/')) return text(content);
   if (mime.startsWith('audio/')) return sound(content);
   if (mime.startsWith('video/')) return clip(content);
