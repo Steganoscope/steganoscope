@@ -17,7 +17,7 @@ export type Own = {
   transfer: Uint8Array; // the first four bytes of this broadcast's identifier
   pieces: number; // how many pieces the broadcast has
   loop: number; // how many seconds one loop takes
-  greeted(alias: Uint8Array): boolean; // a phone with this fingerprint has been heard greeting
+  greeted(alias: Uint8Array): boolean; // a phone whose fingerprint starts with this nickname has been heard greeting
   shown(fresh: number): boolean; // a code whose number ends in these bits was shown a moment ago
   speed: Setting;
   density: Setting;
@@ -65,6 +65,12 @@ export class Adapt {
   private resolve(h: number, t: number): Binding | null {
     const found = [...this.binds.values()].filter(b => this.live(b, t) && b.handle >> 8 === h);
     return found.length === 1 ? found[0] : null;
+  }
+
+  // The nickname of the phone a one-byte handle names, if one live reader does.
+  who(handle: number, t: number): Uint8Array | null {
+    const b = this.resolve(handle, t);
+    return b ? Uint8Array.from(b.alias.match(/../g) ?? [], h => parseInt(h, 16)) : null;
   }
 
   // What was heard, and when. Says whether it was taken in; a refused frame changes nothing.

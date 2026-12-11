@@ -11,7 +11,7 @@ export const WORD = { STILL_HERE: 0, SLOWER: 1, LESS_DENSE: 2, FASTER: 3, MORE_D
 export type Bind = {
   kind: 'bind';
   transfer: Uint8Array; // 4 bytes: the start of the broadcast's identifier
-  alias: Uint8Array; // 8 bytes: the reader's fingerprint, as its greeting carries it
+  alias: Uint8Array; // 2 bytes: a nickname, the first two bytes of the reader's fingerprint (the one its greeting carries)
   handle: number; // 0 to 65535: made up by the reader for this broadcast
   fresh: number; // 0 to 255: the low bits of the number of a code the reader has just read
   started: number; // 0 to 255: where in the loop the reader began, as a share of it
@@ -20,11 +20,11 @@ export type Word = { kind: 'word'; handle: number; word: number }; // handle 0 t
 export type Missed = { kind: 'missed'; handle: number; start: number; length: number }; // handle 0 to 255; start 0 to 65535; length 1 to 255
 export type Frame = Bind | Word | Missed;
 
-export const TRANSFER_BYTES = 4, ALIAS_BYTES = 8;
+export const TRANSFER_BYTES = 4, ALIAS_BYTES = 2;
 const label = (kind: string) => new TextEncoder().encode(`steganoscope feedback ${kind}`);
-// The sizes: a bind is 16 bytes of data and a two-byte nonce; a word and a missed have a one-byte nonce. All have a two-byte check.
+// The sizes: a bind is 10 bytes of data and a two-byte nonce; a word and a missed have a one-byte nonce. All have a two-byte check.
 const SHAPES: Shape[] = [
-  { label: label('bind'), nonce: 2, data: 16 },
+  { label: label('bind'), nonce: 2, data: 10 },
   { label: label('word'), nonce: 1, data: 2 },
   { label: label('missed'), nonce: 1, data: 4 },
 ];
@@ -37,9 +37,9 @@ function pack(f: Frame): { shape: number; data: Uint8Array } {
     if (!whole(f.handle, 65535)) throw new Error('a bind handle is 0 to 65535');
     if (!whole(f.fresh, 255)) throw new Error('fresh is 0 to 255');
     if (!whole(f.started, 255)) throw new Error('started is 0 to 255');
-    const d = new Uint8Array(16);
+    const d = new Uint8Array(10);
     d.set(f.transfer, 0); d.set(f.alias, 4);
-    d[12] = f.handle >> 8; d[13] = f.handle & 255; d[14] = f.fresh; d[15] = f.started;
+    d[6] = f.handle >> 8; d[7] = f.handle & 255; d[8] = f.fresh; d[9] = f.started;
     return { shape: 0, data: d };
   }
   if (f.kind === 'word') {
@@ -55,7 +55,7 @@ function pack(f: Frame): { shape: number; data: Uint8Array } {
 
 // What was read back, as a frame; nothing for one that cannot be (a missed with no length).
 function unpack(shape: number, d: Uint8Array): Frame | null {
-  if (shape === 0) return { kind: 'bind', transfer: d.slice(0, 4), alias: d.slice(4, 12), handle: (d[12] << 8) | d[13], fresh: d[14], started: d[15] };
+  if (shape === 0) return { kind: 'bind', transfer: d.slice(0, 4), alias: d.slice(4, 6), handle: (d[6] << 8) | d[7], fresh: d[8], started: d[9] };
   if (shape === 1) return { kind: 'word', handle: d[0], word: d[1] >> 4 };
   if (d[3] === 0) return null;
   return { kind: 'missed', handle: d[0], start: (d[1] << 8) | d[2], length: d[3] };
