@@ -53,6 +53,9 @@ function pack(f: Frame): { shape: number; data: Uint8Array } {
   return { shape: 2, data: Uint8Array.of(f.handle, f.start >> 8, f.start & 255, f.length) };
 }
 
+// The data of a frame as it is before its check, mask and shuffle (the vectors of spec/steganoscope.yaml give it).
+export const frameData = (f: Frame): Uint8Array => pack(f).data;
+
 // What was read back, as a frame; nothing for one that cannot be (a missed with no length).
 function unpack(shape: number, d: Uint8Array): Frame | null {
   if (shape === 0) return { kind: 'bind', transfer: d.slice(0, 4), alias: d.slice(4, 6), handle: (d[6] << 8) | d[7], fresh: d[8], started: d[9] };
