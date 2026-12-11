@@ -23,6 +23,16 @@ export const MIN_RATE = 40000, MAX_RATE = 192000; // the band reaches 20 kHz, so
 // replay, which is meant to be heard and follows the ringer volume.
 export const ULTRA_LEVEL = 0.25;
 const FIRST = 17600, STEP = 100, TONES = 16, SYMBOL = 0.08, CHIRP = 0.06, LEVEL = 0.8;
+
+// A greeting can be sent lower than the plain band, by `drop` Hz, and at a peak of its own `level` (0 to 1), to find out where phones hear
+// one another: the plain band is {drop: 0, level: ULTRA_LEVEL}. A reader listens in each band it is given (`drops`), and says which it read.
+export type Tune = { drop: number; level: number };
+export const PLAIN: Tune = { drop: 0, level: ULTRA_LEVEL };
+const MAX_DROP = 8000;
+// What a trial sends, in turn: each of three bands (the plain one, and two lower) at the plain level and at a loud one. The loud level is only for
+// a trial: it is audible to some people and animals nearby.
+export const TRIAL_TUNES: Tune[] = [0, 2000, 3500].flatMap(drop => [{ drop, level: ULTRA_LEVEL }, { drop, level: 0.8 }]);
+export const dropsOf = (tunes: Tune[]): number[] => [...new Set(tunes.map(t => t.drop))].sort((a, b) => a - b);
 const CHIRP_BASE = 17500, CHIRP_SPAN = 2100;
 
 // What a frame looks like on the air: the plain nonce, then `data` bytes and a two-byte check, masked and shuffled by the keyed stream. The
@@ -60,8 +70,7 @@ function sweepOf(hush: Hush, minute: number, label: Uint8Array = EMPTY): Sweep {
   const h = hush(minute, label, 2);
   return { up: (h[0] & 1) === 1, from: CHIRP_BASE + (h[1] % 3) * 200 };
 }
-function chirpSamples(s: Sweep, rate: number, shift = 0, scale = 1): Float32Array {
-  const level = shift ? LEVEL : ULTRA_LEVEL;
+function chirpSamples(s: Sweep, rate: number, shift = 0, scale = 1, level = ULTRA_LEVEL): Float32Array {
   const n = Math.round(rate * CHIRP), T = n / rate, from = s.from - shift, a = s.up ? from : from + CHIRP_SPAN, b = s.up ? from + CHIRP_SPAN : from;
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -88,9 +97,9 @@ function stream(hush: Hush, minute: number, nonce: Uint8Array, sh: Shape): Uint8
 }
 
 // The sound of a greeting: `id` (8 bytes, the fingerprint of the phone's public key), for the minute, with a fresh two-byte nonce.
-export function encode(id: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number): Float32Array {
+export function encode(id: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, tune: Tune = PLAIN): Float32Array {
   if (id.length !== ID_BYTES) throw new Error(`a greeting carries ${ID_BYTES} bytes`);
-  return encodeShape(GREETING, id, minute, nonce, hush, rate);
+  return encodeShape(GREETING, id, minute, nonce, hush, rate, tune);
 }
 
 // A greeting as it was heard, played back where people can hear it: the very same sound (the same sweep and tones in the same order),
@@ -102,15 +111,17 @@ export function replay(id: Uint8Array, minute: number, nonce: Uint8Array, hush: 
 }
 
 // The same for any shape of frame (lib/feedback.ts has its own): `data` is exactly `shape.data` bytes and `nonce` exactly `shape.nonce`.
-export const encodeShape = (sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number): Float32Array =>
-  make(sh, data, minute, nonce, hush, rate, 0, 1);
+export const encodeShape = (sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, tune: Tune = PLAIN): Float32Array =>
+  make(sh, data, minute, nonce, hush, rate, 0, 1, tune);
 export const replayShape = (sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, gain: number): Float32Array =>
   make(sh, data, minute, nonce, hush, rate, REPLAY_SHIFT, Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 0);
 
-function make(sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, shift: number, scale: number): Float32Array {
+function make(sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hush: Hush, rate: number, shift: number, scale: number, tune: Tune = PLAIN): Float32Array {
   if (data.length !== sh.data) throw new Error(`a frame of this kind carries ${sh.data} bytes`);
   if (nonce.length !== sh.nonce) throw new Error(`a nonce is ${sh.nonce} bytes`);
   if (!check(rate)) throw new Error(`this sample rate (${rate} Hz) cannot carry the band`);
+  if (!Number.isFinite(tune.drop) || tune.drop < 0 || tune.drop > MAX_DROP) throw new Error(`a band is lowered by 0 to ${MAX_DROP} Hz`);
+  const lower = shift + tune.drop, level = (shift ? LEVEL : Math.min(1, Math.max(0, Number.isFinite(tune.level) ? tune.level : 0))) * scale;
   const s = stream(hush, minute, nonce, sh), P = payloadOf(sh), SYMBOLS = symbolsOf(sh), plain = sh.nonce * 2;
   const bytes = new Uint8Array(P), crc = crc16(data, sh.data);
   bytes.set(data);
@@ -121,14 +132,14 @@ function make(sh: Shape, data: Uint8Array, minute: number, nonce: Uint8Array, hu
     const m = bytes[i] ^ s[i];
     nibbles.push(m >> 4, m & 15);
   }
-  const sweep = chirpSamples(sweepOf(hush, minute, sh.label), rate, shift, scale), n = Math.round(rate * SYMBOL);
+  const sweep = chirpSamples(sweepOf(hush, minute, sh.label), rate, lower, 1, level), n = Math.round(rate * SYMBOL);
   const out = new Float32Array(sweep.length + SYMBOLS * n);
   out.set(sweep);
   for (let k = 0; k < SYMBOLS; k++) {
     // the nonce goes out as it is, since the reader has nothing to undo it with; the rest, shuffled
     const tone = k < plain ? nibbles[k] : shuffle(s, k - plain, sh)[nibbles[k]];
-    const f = FIRST + tone * STEP - shift;
-    for (let i = 0; i < n; i++) out[sweep.length + k * n + i] = Math.sin((2 * Math.PI * f * i) / rate) * hann(i, n) ** 0.25 * (shift ? LEVEL : ULTRA_LEVEL) * scale;
+    const f = FIRST + tone * STEP - lower;
+    for (let i = 0; i < n; i++) out[sweep.length + k * n + i] = Math.sin((2 * Math.PI * f * i) / rate) * hann(i, n) ** 0.25 * level;
   }
   return out;
 }
@@ -146,14 +157,19 @@ export const decode = (pcm: Float32Array, rate: number, minutes: number[], hushe
 export const MAX_LEVEL = 60;
 // `minute` and `nonce` are what the greeting was sent with, so that the same sound can be made again (`encode`).
 // `hush` is which of the keyed streams given read it (its place in `hushes`).
-export type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number };
-export const decodeLevels = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[]): Heard[] =>
-  decodeShapes(pcm, rate, minutes, hushes, [GREETING]).map(h => ({ id: h.data, level: h.level, minute: h.minute, nonce: h.nonce, hush: h.hush }));
+// `drop` is the band it was read in (0 is the plain one).
+export type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
+export const decodeLevels = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], drops: number[] = [0]): Heard[] =>
+  decodeShapes(pcm, rate, minutes, hushes, [GREETING], drops).map(h => ({ id: h.data, level: h.level, minute: h.minute, nonce: h.nonce, hush: h.hush, drop: h.drop }));
 
 // A frame of one of the `shapes` as it was heard: which shape (its place in the list given), its data, how loud (as above), and what it was
 // sent with. Frames of different shapes can share a sweep, and then the check tells which it was.
-export type Found = { shape: number; data: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number };
-export function decodeShapes(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[]): Found[] {
+export type Found = { shape: number; data: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
+// `drops` are the bands to listen in, each as many Hz below the plain one; a frame is looked for in each in turn.
+export const decodeShapes = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drops: number[] = [0]): Found[] =>
+  drops.filter(d => Number.isFinite(d) && d >= 0 && d <= MAX_DROP).flatMap(d => decodeBand(pcm, rate, minutes, hushes, shapes, d));
+
+function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drop: number): Found[] {
   if (!check(rate) || !hushes.length || !minutes.length || !shapes.length) return [];
   const x0 = pcm.length > MAX_SECONDS * rate ? pcm.subarray(pcm.length - Math.floor(MAX_SECONDS * rate)) : pcm;
   const chirpN = Math.round(rate * CHIRP), symN = Math.round(rate * SYMBOL), frameOf = (sh: Shape) => chirpN + symbolsOf(sh) * symN;
@@ -166,13 +182,14 @@ export function decodeShapes(pcm: Float32Array, rate: number, minutes: number[],
 
   // How loud the band is, every 10 ms.
   const hop = Math.round(rate * 0.01), win = hop, hops = Math.floor((x0.length - win) / hop);
-  const gc = GATE_TONES.map(f => Float32Array.from({ length: win }, (_, i) => Math.cos((2 * Math.PI * f * i) / rate)));
-  const gs = GATE_TONES.map(f => Float32Array.from({ length: win }, (_, i) => Math.sin((2 * Math.PI * f * i) / rate)));
+  const gates = GATE_TONES.map(f => f - drop);
+  const gc = gates.map(f => Float32Array.from({ length: win }, (_, i) => Math.cos((2 * Math.PI * f * i) / rate)));
+  const gs = gates.map(f => Float32Array.from({ length: win }, (_, i) => Math.sin((2 * Math.PI * f * i) / rate)));
   const env = new Float64Array(Math.max(0, hops));
   for (let j = 0; j < hops; j++) {
     const at = j * hop;
     let e = 0;
-    for (let t = 0; t < GATE_TONES.length; t++) {
+    for (let t = 0; t < gates.length; t++) {
       let re = 0, im = 0;
       for (let i = 0; i < win; i++) { const s = x0[at + i]; re += s * gc[t][i]; im += s * gs[t][i]; }
       e += re * re + im * im;
@@ -191,7 +208,7 @@ export function decodeShapes(pcm: Float32Array, rate: number, minutes: number[],
         const s = sweepOf(h, minute, sh.label), id = `${s.up}${s.from}`;
         let p = picks.get(id);
         if (!p) {
-          const sweep = chirpSamples(s, rate);
+          const sweep = chirpSamples(s, rate, drop);
           let norm = 0; for (const v of sweep) norm += v * v;
           picks.set(id, (p = { sweep, norm: Math.sqrt(norm), tries: [] }));
         }
@@ -209,7 +226,7 @@ export function decodeShapes(pcm: Float32Array, rate: number, minutes: number[],
   const tones: Float32Array[] = [], toneSin: Float32Array[] = [];
   const m0 = Math.floor(symN * 0.2), m1 = Math.floor(symN * 0.8);
   for (let v = 0; v < TONES; v++) {
-    const w = (2 * Math.PI * (FIRST + v * STEP)) / rate;
+    const w = (2 * Math.PI * (FIRST + v * STEP - drop)) / rate;
     tones.push(Float32Array.from({ length: m1 - m0 }, (_, i) => Math.cos(w * (m0 + i)) * hann(i, m1 - m0)));
     toneSin.push(Float32Array.from({ length: m1 - m0 }, (_, i) => Math.sin(w * (m0 + i)) * hann(i, m1 - m0)));
   }
@@ -265,7 +282,7 @@ export function decodeShapes(pcm: Float32Array, rate: number, minutes: number[],
           for (let i = 0; i < P; i++) bytes[i] = ((nib[2 * i] << 4) | nib[2 * i + 1]) ^ s[i];
           if (crc16(bytes, sh.data) === ((bytes[sh.data] << 8) | bytes[sh.data + 1])) {
             const level = Math.min(MAX_LEVEL, Math.max(0, db.slice(0, count).reduce((a, b) => a + b, 0) / count));
-            got = { shape: t.shape, data: bytes.slice(0, sh.data), level, minute: t.minute, nonce, hush: t.hush };
+            got = { shape: t.shape, data: bytes.slice(0, sh.data), level, minute: t.minute, nonce, hush: t.hush, drop };
             took = frameOf(sh);
             break;
           }

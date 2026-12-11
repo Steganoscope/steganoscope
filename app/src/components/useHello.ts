@@ -9,7 +9,10 @@ import audio from '../../modules/steganoscope-audio';
 import keys from '../../modules/steganoscope-keys';
 import { engine } from '../lib/engine.ts';
 import { emptyRoster, greeted as isGreeted, type Roster } from '../lib/greeters.ts';
+import { TRIAL_TUNES } from '../lib/chirp.ts';
+import { statsEnabled } from '../lib/config.ts';
 import { Hello, type Ears } from '../lib/hello.ts';
+import { keepHeard } from '../lib/heardfile.ts';
 import { SendLog } from '../lib/sendlog.ts';
 import { shareEars } from '../lib/sharedears.ts';
 
@@ -36,6 +39,7 @@ function ears(): Ears | null {
   return shared ??= shareEars({
     rate: () => a.greetRate!(), play: (pcm, rate) => a.greetPlay!(pcm, rate), listen: () => a.greetListen!(), heard: () => a.greetHeard!(), stop: () => a.greetStop!(),
     playAudible: a.greetPlayAudible ? (pcm, rate) => a.greetPlayAudible!(pcm, rate) : undefined,
+    info: a.sessionInfo ? () => a.sessionInfo!() : undefined,
   });
 }
 
@@ -58,6 +62,8 @@ async function build() {
       after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
       changed: () => publish(),
       note,
+      // A build made for measuring greets in several bands and levels in turn, and keeps what it sent and heard (see lib/hello.ts).
+      ...(statsEnabled ? { trial: TRIAL_TUNES, dump: keepHeard } : {}),
       failed: () => { gaveUp = true; hello = null; publish(); },
     });
   } catch (e) {

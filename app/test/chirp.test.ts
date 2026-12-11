@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, decodeLevels, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { encode, decode, decodeLevels, dropsOf, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
 
 // A stand-in for the keyed stream the native core makes from the app key: the same bytes for the same (key, minute,
 // nonce), unrelated bytes otherwise.
@@ -329,4 +329,46 @@ test('what a phone heard is enough to make its replay: the same sound from the i
   assert.equal(got.hush, 1, 'which of the keyed streams read it');
   const again = replay(got.id, got.minute, got.nonce, [OTHER, HUSH][got.hush], 48000, 0.5);
   assert.deepEqual(again, replay(k, MINUTE, NONCE, HUSH, 48000, 0.5));
+});
+
+test('a greeting can be sent with its band lowered by some Hz and at a level of its own, and is read only where the reader listens', () => {
+  const k = key(4), tune = { drop: 2000, level: 0.8 };
+  const sound = encode(k, MINUTE, NONCE, HUSH, 48000, tune);
+  let peak = 0; for (const v of sound) peak = Math.max(peak, Math.abs(v));
+  assert.ok(peak <= 0.8 && peak > 0.7, `peak ${peak}`);
+  const power = (f: number) => {
+    let re = 0, im = 0; const w = 2 * Math.PI * f / 48000;
+    for (let i = 0; i < sound.length; i++) { re += sound[i] * Math.cos(w * i); im += sound[i] * Math.sin(w * i); }
+    return (re * re + im * im) / sound.length;
+  };
+  assert.ok(power(16300) > 100 * power(18300), 'the energy has moved down by the drop');
+  const on = decodeLevels(air(sound, 48000), 48000, [MINUTE], [HUSH], [0, 2000, 3500]);
+  assert.equal(on.length, 1);
+  assert.ok(same(on[0].id, k));
+  assert.equal(on[0].drop, 2000, 'the reader says which band it read it in');
+  assert.equal(decodeLevels(air(sound, 48000), 48000, [MINUTE], [HUSH]).length, 0, 'a reader of the plain band does not read it');
+});
+
+test('without a tune a greeting is as it always was, and a greeting read in the plain band says its drop is 0', () => {
+  const k = key(5);
+  assert.deepEqual(encode(k, MINUTE, NONCE, HUSH, 48000), encode(k, MINUTE, NONCE, HUSH, 48000, { drop: 0, level: ULTRA_LEVEL }));
+  const got = decodeLevels(air(encode(k, MINUTE, NONCE, HUSH, 48000), 48000), 48000, [MINUTE], [HUSH]);
+  assert.equal(got[0].drop, 0);
+});
+
+test('greetings of different tunes in one recording are all read, each with its own drop', () => {
+  const tunes = TRIAL_TUNES, gap = new Float32Array(48000);
+  const parts: Float32Array[] = [];
+  tunes.forEach((t, i) => parts.push(encode(key(10 + i), MINUTE, Uint8Array.of(i, 9), HUSH, 48000, t), gap));
+  const all = new Float32Array(parts.reduce((n, a) => n + a.length, 0));
+  let at = 0; for (const a of parts) { all.set(a, at); at += a.length; }
+  const got = decodeLevels(air(all, 48000), 48000, [MINUTE], [HUSH], dropsOf(tunes));
+  assert.equal(got.length, tunes.length);
+  tunes.forEach((t, i) => assert.equal(got.find(g => same(g.id, key(10 + i)))?.drop, t.drop));
+});
+
+test('the trial sends each band at a quiet and a loud level, and a reader listens in each band once', () => {
+  assert.deepEqual(dropsOf(TRIAL_TUNES), [0, 2000, 3500]);
+  assert.equal(TRIAL_TUNES.length, 6);
+  for (const d of [0, 2000, 3500]) assert.deepEqual(TRIAL_TUNES.filter(t => t.drop === d).map(t => t.level), [ULTRA_LEVEL, 0.8]);
 });
