@@ -49,3 +49,12 @@ test('any key, even an empty or a very long one, gives a creature and does not t
   assert.ok(creatureOf(new Uint8Array(0)).cells.length > 0);
   assert.ok(creatureOf(new Uint8Array(100000).fill(9)).cells.length > 0);
 });
+
+test('the creature drawn for a sender on a code is the one its greeting makes in the row', async () => {
+  const { creatureOfKey } = await import('../src/lib/creature.ts');
+  const { fingerprintOf } = await import('../src/lib/fingerprint.ts');
+  for (let n = 1; n < 20; n++) {
+    const k = Uint8Array.from({ length: 33 }, (_, i) => (n * 29 + i * 11 + (i === 0 ? 2 : 0)) & 255);
+    assert.deepEqual(creatureOfKey(k), creatureOf(fingerprintOf(k)), `${n}`);
+  }
+});

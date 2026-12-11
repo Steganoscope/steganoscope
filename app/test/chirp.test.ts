@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, decodeLevels, fromPcm16, minutesAround, pauseBefore, toPcm16, MAX_SECONDS, type Hush } from '../src/lib/chirp.ts';
+import { encode, decode, decodeLevels, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, type Hush } from '../src/lib/chirp.ts';
 
 // A stand-in for the keyed stream the native core makes from the app key: the same bytes for the same (key, minute,
 // nonce), unrelated bytes otherwise.
@@ -16,7 +16,8 @@ const hushOf = (appKey: string): Hush => (minute, nonce, n) => {
 const HUSH = hushOf('official build key'), OTHER = hushOf('another build key');
 const MINUTE = 29_000_123;
 const NONCE = new Uint8Array([0x12, 0xab]);
-const key = (seed: number) => Uint8Array.from({ length: 33 }, (_, i) => (seed * 31 + i * 7 + (i === 0 ? 2 : 0)) & 255);
+// What a greeting carries: eight bytes, the fingerprint of the phone's key (lib/fingerprint.ts).
+const key = (seed: number) => Uint8Array.from({ length: 8 }, (_, i) => (seed * 31 + i * 7 + (i === 0 ? 2 : 0)) & 255);
 
 let state = 987654321;
 const rnd = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -46,11 +47,11 @@ function air(sound: Float32Array, rate: number, o: Air = {}): Float32Array {
 const same = (a: Uint8Array | undefined, b: Uint8Array) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
 const heard = (pcm: Float32Array, rate: number, minutes = [MINUTE - 1, MINUTE, MINUTE + 1], hushes: Hush[] = [HUSH]) => decode(pcm, rate, minutes, hushes);
 
-test('a greeting is the key, read back from what the air carries, in about six seconds', () => {
+test('a greeting is the fingerprint, read back from what the air carries, in about two seconds', () => {
   const k = key(1);
   const sound = encode(k, MINUTE, NONCE, HUSH, 48000);
   const seconds = sound.length / 48000;
-  assert.ok(seconds > 5 && seconds < 7, `${seconds} s`);
+  assert.ok(seconds > 1.8 && seconds < 2.2, `${seconds} s`);
   const got = heard(air(sound, 48000), 48000);
   assert.equal(got.length, 1);
   assert.ok(same(got[0], k));
@@ -126,15 +127,15 @@ test('every greeting is on the air as different tones, even from the same phone 
     return at;
   };
   let alike = 0; const hist = new Array(16).fill(0);
-  for (let n = 0; n < 70; n++) { const ta = toneAt(a, n), tb = toneAt(b, n); if (ta === tb) alike++; hist[ta]++; }
-  assert.ok(alike <= 14, `${alike} of 70 symbols the same`); // by chance 4.4
-  assert.ok(Math.max(...hist) <= 14, `one tone used ${Math.max(...hist)} times of 70: ${hist}`);
+  for (let n = 0; n < 20; n++) { const ta = toneAt(a, n), tb = toneAt(b, n); if (ta === tb) alike++; hist[ta]++; }
+  assert.ok(alike <= 6, `${alike} of 20 symbols the same`); // by chance 1.25
+  assert.ok(Math.max(...hist) <= 6, `one tone used ${Math.max(...hist)} times of 20: ${hist}`);
 });
 
 test('a burst that damages the greeting gives nothing, not another key', () => {
   const sound = encode(key(8), MINUTE, NONCE, HUSH, 48000);
   const x = air(sound, 48000);
-  const at = Math.round(48000 * 3);
+  const at = Math.round(48000 * 1); // inside the 2-second greeting
   for (let i = 0; i < 48000 * 0.5; i++) x[at + i] = Math.sin(2 * Math.PI * 17800 * i / 48000) * 0.8; // a steady tone over six symbols
   assert.deepEqual(heard(x, 48000), []);
 });
@@ -183,8 +184,8 @@ test('a recording longer than the bound is read from its end, and a rate that ca
   assert.deepEqual(heard(x, Number.NaN), []);
 });
 
-test('only a key of the size the phones make can be sent', () => {
-  for (const bad of [0, 1, 32, 34, 65]) assert.throws(() => encode(new Uint8Array(bad), MINUTE, NONCE, HUSH, 48000), /key/, `${bad}`);
+test('only a fingerprint of eight bytes can be sent', () => {
+  for (const bad of [0, 1, 7, 9, 33]) assert.throws(() => encode(new Uint8Array(bad), MINUTE, NONCE, HUSH, 48000), /8 bytes/, `${bad}`);
   assert.throws(() => encode(key(1), MINUTE, new Uint8Array(3), HUSH, 48000), /nonce/);
 });
 
@@ -216,7 +217,7 @@ test('a phone greets again after a while that is never the same twice, so that t
   assert.equal(pauseBefore(-5), 9000);
   assert.ok(pauseBefore(7) < 18_000);
   assert.ok(pauseBefore(Number.NaN) >= 9000);
-  assert.ok(9000 > 6500 + 500, 'a greeting is over before the next may begin');
+  assert.ok(9000 > 2500 + 500, 'a greeting is over before the next may begin');
 });
 
 // What a microphone hears at a fixed room noise (not scaled with the greeting), the greeting at `gain`.
@@ -226,12 +227,12 @@ const inRoom = (sound: Float32Array, rate: number, gain: number, sigma: number) 
   return x;
 };
 
-test('how loud a greeting came in is told with its key: louder in the same room reads higher', () => {
+test('how loud a greeting came in is told with its fingerprint: louder in the same room reads higher', () => {
   const k = key(5), sound = encode(k, MINUTE, NONCE, HUSH, 48000);
   const level = (gain: number) => {
     const got = decodeLevels(inRoom(sound, 48000, gain, 0.1), 48000, [MINUTE], [HUSH]);
     assert.equal(got.length, 1, `gain ${gain}`);
-    assert.ok(same(got[0].key, k));
+    assert.ok(same(got[0].id, k));
     return got[0].level;
   };
   const close = level(1), middle = level(0.4), far = level(0.2);
@@ -248,7 +249,7 @@ test('the level does not depend on the recording being loud overall, only on the
   assert.ok(Math.abs(a - c) < 4, `${a} and, a thousand times quieter all round, ${c}`);
 });
 
-test('a level is a number of decibels from 0 to 60, whatever the recording, and decode gives the same keys without it', () => {
+test('a level is a number of decibels from 0 to 60, whatever the recording, and decode gives the same fingerprints without it', () => {
   const k = key(7), sound = encode(k, MINUTE, NONCE, HUSH, 44100);
   for (const gain of [1, 0.05]) {
     const levels = decodeLevels(air(sound, 44100, { gain }), 44100, [MINUTE], [HUSH]);
@@ -256,6 +257,69 @@ test('a level is a number of decibels from 0 to 60, whatever the recording, and 
   }
   const plain = decode(air(sound, 44100), 44100, [MINUTE], [HUSH]), withLevel = decodeLevels(air(sound, 44100), 44100, [MINUTE], [HUSH]);
   assert.equal(plain.length, withLevel.length);
-  assert.ok(same(plain[0], withLevel[0].key));
+  assert.ok(same(plain[0], withLevel[0].id));
   assert.deepEqual(decodeLevels(new Float32Array(1000), 48000, [MINUTE], [HUSH]), []);
+});
+
+test('what was heard says which minute and nonce it was sent with, so that the same sound can be made again', () => {
+  const k = key(8), sound = encode(k, MINUTE, NONCE, HUSH, 48000);
+  const got = decodeLevels(air(sound, 48000), 48000, [MINUTE - 1, MINUTE, MINUTE + 1], [HUSH]);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].minute, MINUTE);
+  assert.ok(same(got[0].nonce, NONCE));
+  assert.ok(got[0].id.length === 8);
+});
+
+// The tone a symbol of a greeting is sent on, read from the samples: the strongest of sixteen tones `step` apart from `first`.
+const toneOf = (x: Float32Array, rate: number, first: number, symbol: number, n: number) => {
+  const len = Math.round(rate * 0.08), start = Math.round(rate * 0.06) + n * len;
+  let best = -1, at = 0;
+  for (let v = 0; v < 16; v++) {
+    const w = 2 * Math.PI * (first + v * 100) / rate; let re = 0, im = 0;
+    for (let i = len >> 2; i < len - (len >> 2); i++) { re += x[start + i] * Math.cos(w * i); im += x[start + i] * Math.sin(w * i); }
+    const p = re * re + im * im; if (p > best) { best = p; at = v; }
+  }
+  return at;
+};
+
+test('the replay is the very same greeting, sixteen kilohertz lower, in the range of hearing', () => {
+  const k = key(21), real = encode(k, MINUTE, NONCE, HUSH, 48000), low = replay(k, MINUTE, NONCE, HUSH, 48000, 1);
+  assert.equal(REPLAY_SHIFT, 16000);
+  assert.equal(low.length, real.length);
+  for (let n = 0; n < 24; n++) {
+    // after the sweep: the four plain nonce tones, then the shuffled ones; the same tone number at either height
+    assert.equal(toneOf(low, 48000, 17600 - REPLAY_SHIFT, 0, n), toneOf(real, 48000, 17600, 0, n), `symbol ${n}`);
+  }
+  // nothing up in the band that phones read greetings in: the replay cannot be taken for a greeting
+  assert.deepEqual(heard(air(low, 48000), 48000), []);
+});
+
+test('the replay sits between 1.5 and 3.7 kHz: its energy is there and not above 5 kHz', () => {
+  const low = replay(key(22), MINUTE, NONCE, HUSH, 48000, 1);
+  const band = (a: number, b: number) => {
+    let e = 0;
+    for (let f = a; f < b; f += 50) { let re = 0, im = 0; const w = 2 * Math.PI * f / 48000; for (let i = 0; i < low.length; i++) { re += low[i] * Math.cos(w * i); im += low[i] * Math.sin(w * i); } e += re * re + im * im; }
+    return e;
+  };
+  assert.ok(band(1500, 3700) > 50 * band(5000, 22000), 'almost all of it is in the low range');
+});
+
+test('the replay is quieter by the gain given, and never passes it', () => {
+  const k = key(23);
+  const peak = (x: Float32Array) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const full = peak(replay(k, MINUTE, NONCE, HUSH, 48000, 1)), half = peak(replay(k, MINUTE, NONCE, HUSH, 48000, 0.5)), small = peak(replay(k, MINUTE, NONCE, HUSH, 48000, 0.12));
+  assert.ok(full <= 1 && full > 0.5, `${full}`);
+  assert.ok(Math.abs(half - full / 2) < 0.02, `${half} against ${full}`);
+  assert.ok(small < 0.13 && small > 0.05, `${small}`);
+  assert.ok(peak(replay(k, MINUTE, NONCE, HUSH, 48000, 5)) <= 1, 'a gain over 1 is held to the full scale');
+  assert.equal(peak(replay(k, MINUTE, NONCE, HUSH, 48000, 0)), 0);
+  assert.equal(peak(replay(k, MINUTE, NONCE, HUSH, 48000, Number.NaN)), 0);
+});
+
+test('what a phone heard is enough to make its replay: the same sound from the id, minute and nonce it was heard with', () => {
+  const k = key(24), real = encode(k, MINUTE, NONCE, HUSH, 48000);
+  const got = decodeLevels(air(real, 48000), 48000, [MINUTE - 1, MINUTE, MINUTE + 1], [OTHER, HUSH])[0];
+  assert.equal(got.hush, 1, 'which of the keyed streams read it');
+  const again = replay(got.id, got.minute, got.nonce, [OTHER, HUSH][got.hush], 48000, 0.5);
+  assert.deepEqual(again, replay(k, MINUTE, NONCE, HUSH, 48000, 0.5));
 });

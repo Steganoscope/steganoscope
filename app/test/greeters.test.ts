@@ -1,18 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAP, CLOSE_DB, CYCLE_MS, EXIT_MS, FADE_MS, LEAVE_MS, QUIET_DB, QUIET_LEAVE_MS, REMEMBER, SPRITE, appear, emptyRoster, greeted, hear, leaveMs, presence, present, sniffFrame, stand, standing, visit, walk, type Area, type Rect } from '../src/lib/greeters.ts';
+import { fingerprintOf } from '../src/lib/fingerprint.ts';
+import { CAP, CLOSE_DB, CYCLE_MS, EXIT_MS, FADE_MS, LEAVE_MS, QUIET_DB, QUIET_LEAVE_MS, REMEMBER, REPLAY_FAINT, REPLAY_LOUD, SPRITE, appear, emptyRoster, greeted, hear, leaveMs, presence, present, replayGain, sniffArcs, sniffFrame, stand, standing, visit, walk, type Area, type Rect } from '../src/lib/greeters.ts';
 
 const key = (n: number) => Uint8Array.from({ length: 33 }, (_, i) => (n * 13 + i * 5 + (i === 0 ? 2 : 0)) & 255);
 const OWN = key(1000);
+// What a greeting carries is the fingerprint of the key; the key itself is what a signed broadcast shows.
+const id = (n: number) => fingerprintOf(key(n));
 
 test('hearing a phone adds its creature once, however often it greets', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 1000);
-  r = hear(r, key(1), 21_000);
-  r = hear(r, key(2), 22_000);
+  r = hear(r, id(1), 1000);
+  r = hear(r, id(1), 21_000);
+  r = hear(r, id(2), 22_000);
   const shown = present(r, 23_000);
   assert.equal(shown.length, 2);
-  assert.deepEqual([...shown[0].key], [...key(1)]);
+  assert.deepEqual([...shown[0].print], [...id(1)]);
   assert.equal(shown[0].first, 1000);
   assert.equal(shown[0].last, 21_000);
   assert.equal(shown[0].heard, 2);
@@ -20,20 +23,20 @@ test('hearing a phone adds its creature once, however often it greets', () => {
 
 test('the phone itself is never in its own row, however it hears itself', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, OWN, 1000);
+  r = hear(r, fingerprintOf(OWN), 1000);
   assert.equal(present(r, 2000).length, 0);
   assert.equal(greeted(r, OWN), false);
 });
 
-test('anything that is not a key of the size the phones make is not a greeter', () => {
+test('anything that is not a fingerprint of the size greetings carry is not a greeter', () => {
   let r = emptyRoster(OWN);
-  for (const n of [0, 1, 32, 34, 65]) r = hear(r, new Uint8Array(n).fill(7), 1000);
+  for (const n of [0, 1, 7, 9, 33]) r = hear(r, new Uint8Array(n).fill(7), 1000);
   assert.equal(present(r, 2000).length, 0);
 });
 
 test('at most five creatures are on the screen, the first to come first', () => {
   let r = emptyRoster(OWN);
-  for (let i = 1; i <= 7; i++) r = hear(r, key(i), i * 1000);
+  for (let i = 1; i <= 7; i++) r = hear(r, id(i), i * 1000);
   const shown = present(r, 8000);
   assert.equal(CAP, 5);
   assert.equal(shown.length, CAP);
@@ -42,19 +45,19 @@ test('at most five creatures are on the screen, the first to come first', () => 
 
 test('a phone that has not been heard for a while leaves the row, and fades out first', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 0);
-  r = hear(r, key(2), 50_000);
+  r = hear(r, id(1), 0);
+  r = hear(r, id(2), 50_000);
   assert.equal(present(r, LEAVE_MS - 1).length, 2);
   assert.equal(present(r, LEAVE_MS + 1).length, 2, 'fading out');
   assert.ok(present(r, LEAVE_MS + FADE_MS / 2)[0].alpha > 0 && present(r, LEAVE_MS + FADE_MS / 2)[0].alpha < 1);
   assert.equal(present(r, LEAVE_MS - 1)[0].alpha, 1);
   assert.equal(present(r, LEAVE_MS + FADE_MS + 1).length, 1);
-  assert.deepEqual([...present(r, LEAVE_MS + FADE_MS + 1)[0].key], [...key(2)]);
+  assert.deepEqual([...present(r, LEAVE_MS + FADE_MS + 1)[0].print], [...id(2)]);
 });
 
 test('a phone that greeted is remembered for the crest while the app is open, even after it has left the row', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 0);
+  r = hear(r, id(1), 0);
   assert.equal(greeted(r, key(1)), true);
   assert.equal(greeted(r, key(2)), false);
   assert.equal(present(r, 10 * LEAVE_MS).length, 0);
@@ -65,20 +68,20 @@ test('a phone that greeted is remembered for the crest while the app is open, ev
 
 test('a few greeters are remembered, not every phone ever heard: the oldest go first', () => {
   let r = emptyRoster(OWN);
-  for (let i = 1; i <= REMEMBER + 20; i++) r = hear(r, key(i), i);
+  for (let i = 1; i <= REMEMBER + 20; i++) r = hear(r, id(i), i);
   assert.equal(greeted(r, key(1)), false);
   assert.equal(greeted(r, key(20)), false);
   assert.equal(greeted(r, key(21)), true);
   assert.equal(greeted(r, key(REMEMBER + 20)), true);
-  r = hear(r, key(21), 999_999); // heard again: now the newest
-  r = hear(r, key(REMEMBER + 100), 1_000_000);
+  r = hear(r, id(21), 999_999); // heard again: now the newest
+  r = hear(r, id(REMEMBER + 100), 1_000_000);
   assert.equal(greeted(r, key(21)), true);
   assert.equal(greeted(r, key(22)), false);
 });
 
 test('a roster without its own key still lists the others', () => {
   let r = emptyRoster(null);
-  r = hear(r, key(1), 1);
+  r = hear(r, id(1), 1);
   assert.equal(present(r, 2).length, 1);
 });
 
@@ -140,19 +143,62 @@ test('it walks at a pace the eye follows, and the same creature walks the same w
   assert.notDeepEqual(walk('a', 20_000, AREA), walk('b', 20_000, AREA));
 });
 
-test('it sniffs for a second when it arrives, in four poses, and then walks on', () => {
-  let arrived = -1;
-  for (let t = 0; t < 10_000 && arrived < 0; t += 20) if (walk('sniffer', t, AREA)!.sniff !== null) arrived = t;
-  assert.ok(arrived > 500, `${arrived}`);
-  const poses = new Set<number>();
-  for (let t = arrived; t < arrived + 1000; t += 20) { const s = walk('sniffer', t, AREA)!.sniff; if (s !== null) poses.add(s); }
-  assert.deepEqual([...poses].sort(), [0, 1, 2, 3]);
-  assert.equal(walk('sniffer', arrived + 1100, AREA)!.sniff, null);
+test('it sniffs for a second at every chirp, wherever it is, in four poses, and not otherwise', () => {
+  for (const t of [3000, 20_000, 61_234]) {
+    const poses = new Set<number>();
+    for (let ago = 0; ago < 1000; ago += 20) { const s = walk('sniffer', t, AREA, Infinity, ago)!.sniff; if (s !== null) poses.add(s); }
+    assert.deepEqual([...poses].sort(), [0, 1, 2, 3], `at ${t}`);
+    assert.equal(walk('sniffer', t, AREA, Infinity, 1100)!.sniff, null);
+    assert.equal(walk('sniffer', t, AREA)!.sniff, null, 'no chirp, no sniff');
+    assert.equal(walk('sniffer', t, AREA, Infinity, null)!.sniff, null);
+  }
   assert.equal(sniffFrame(-1), null);
   assert.equal(sniffFrame(0), 0);
   assert.equal(sniffFrame(999), 3);
   assert.equal(sniffFrame(1000), null);
-  assert.equal(walk('sniffer', 100_000, AREA)!.sniff, null, 'only once');
+});
+
+// The length of the way a creature walks between two moments, in 50 ms steps.
+const travelled = (id: string, from: number, to: number, ago: number | null = null) => {
+  let sum = 0, last = walk(id, from, AREA, Infinity, ago)!;
+  for (let t = from + 50; t <= to; t += 50) { const p = walk(id, t, AREA, Infinity, ago === null ? null : ago + (t - from))!; sum += Math.hypot(p.x - last.x, p.y - last.y); last = p; }
+  return sum;
+};
+
+test('a creature never sits: it keeps moving the whole time it is on the screen, sniffing or not', () => {
+  for (let s = 0; s < 30; s++) {
+    const id = `walker ${s}`;
+    for (let t = 6000; t < 120_000; t += 250) assert.ok(travelled(id, t, t + 500) >= 2, `${id} walked only ${travelled(id, t, t + 500)} points in half a second at ${t}`);
+  }
+  // sniffing does not stop it
+  assert.ok(travelled('sniffer', 30_000, 30_900, 0) >= 3);
+  assert.ok(walk('sniffer', 30_000, AREA, Infinity, 0)!.sniff !== null && walk('sniffer', 30_500, AREA, Infinity, 500)!.sniff !== null);
+});
+
+test('how far a sniff reaches follows how loud the phone was: a loud one makes more and stronger arcs than a faint one', () => {
+  const quiet = sniffArcs(3, 0), loud = sniffArcs(3, 1), middle = sniffArcs(3, 0.5);
+  assert.equal(quiet.count, 1);
+  assert.equal(loud.count, 3);
+  assert.ok(middle.count >= quiet.count && middle.count <= loud.count);
+  assert.ok(quiet.strength < middle.strength && middle.strength < loud.strength);
+  assert.ok(quiet.strength > 0.2 && loud.strength <= 1);
+  assert.equal(sniffArcs(0, 1).count, 0, 'the first pose has none yet');
+  assert.ok(sniffArcs(1, 1).count <= 1 && sniffArcs(2, 1).count <= 2);
+  assert.deepEqual(sniffArcs(3, Number.NaN), sniffArcs(3, 0));
+});
+
+test('the sound of a replayed chirp follows how loud the phone was heard: close is loud, far is faint, in between in steps', () => {
+  assert.equal(REPLAY_FAINT, 0.12);
+  assert.equal(REPLAY_LOUD, 0.95);
+  assert.equal(replayGain(CLOSE_DB), REPLAY_LOUD);
+  assert.equal(replayGain(QUIET_DB), REPLAY_FAINT);
+  assert.equal(replayGain(CLOSE_DB + 15), REPLAY_LOUD);
+  assert.equal(replayGain(0), REPLAY_FAINT);
+  assert.equal(replayGain(Number.NaN), REPLAY_FAINT);
+  let last = -1;
+  for (let l = QUIET_DB; l <= CLOSE_DB; l += 1) { const g = replayGain(l); assert.ok(g >= last, `${l}`); last = g; }
+  const mid = replayGain((QUIET_DB + CLOSE_DB) / 2);
+  assert.ok(mid > 0.4 && mid < 0.6, `${mid}`);
 });
 
 test('with reduced motion a creature stands still in free ground, the same place every time, and has no sniff', () => {
@@ -182,17 +228,17 @@ test('presence runs from 0 for a barely heard greeting to 1 for a close one, and
 
 test('a greeter keeps how loud it came in, blended with the last, so one odd greeting does not swing it', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 0, 30);
+  r = hear(r, id(1), 0, 30);
   assert.equal(present(r, 1)[0].level, 30);
-  r = hear(r, key(1), 20_000, 10);
+  r = hear(r, id(1), 20_000, 10);
   const l = present(r, 20_001)[0].level;
   assert.ok(l < 30 && l > 10, `${l}`);
-  for (let i = 1; i <= 8; i++) r = hear(r, key(1), 20_000 + i * 20_000, 10);
+  for (let i = 1; i <= 8; i++) r = hear(r, id(1), 20_000 + i * 20_000, 10);
   assert.ok(present(r, 20_000 + 8 * 20_000 + 1)[0].level < 11, 'settles to the new level');
 });
 
 test('a greeting heard without a level counts as a close one', () => {
-  const r = hear(emptyRoster(OWN), key(1), 0);
+  const r = hear(emptyRoster(OWN), id(1), 0);
   assert.equal(presence(present(r, 1)[0].level), 1);
 });
 
@@ -202,22 +248,22 @@ test('a quiet creature leaves for good sooner than a loud one, in steps between'
   assert.equal(QUIET_LEAVE_MS, 30_000);
   assert.ok(leaveMs(0.5) > QUIET_LEAVE_MS && leaveMs(0.5) < LEAVE_MS);
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 0, QUIET_DB);
-  r = hear(r, key(2), 0, CLOSE_DB);
+  r = hear(r, id(1), 0, QUIET_DB);
+  r = hear(r, id(2), 0, CLOSE_DB);
   assert.equal(present(r, QUIET_LEAVE_MS - 1).length, 2);
   assert.equal(present(r, QUIET_LEAVE_MS + FADE_MS / 2).length, 2, 'fading out');
-  assert.ok(present(r, QUIET_LEAVE_MS + FADE_MS / 2).find(g => g.id.startsWith(Buffer.from(key(1)).toString('hex')))!.alpha < 1);
+  assert.ok(present(r, QUIET_LEAVE_MS + FADE_MS / 2).find(g => g.id === Buffer.from(id(1)).toString('hex'))!.alpha < 1);
   const later = present(r, QUIET_LEAVE_MS + FADE_MS + 1);
   assert.equal(later.length, 1);
-  assert.deepEqual([...later[0].key], [...key(2)]);
+  assert.deepEqual([...later[0].print], [...id(2)]);
   assert.equal(present(r, LEAVE_MS - 1).length, 1);
   assert.equal(present(r, LEAVE_MS + FADE_MS + 1).length, 0);
 });
 
 test('a phone heard again after it left comes in as new, at the time it is heard', () => {
   let r = emptyRoster(OWN);
-  r = hear(r, key(1), 0, QUIET_DB);
-  r = hear(r, key(1), 100_000, CLOSE_DB);
+  r = hear(r, id(1), 0, QUIET_DB);
+  r = hear(r, id(1), 100_000, CLOSE_DB);
   const g = present(r, 100_001)[0];
   assert.equal(g.first, 100_000);
   assert.equal(g.level, CLOSE_DB, 'its old level is forgotten');
@@ -275,14 +321,12 @@ test('each visit starts off the screen at a side and ends off the screen at a si
   }
 });
 
-test('it leaves by the nearer side, from where it was, at a pace the eye follows, and sniffs again on every visit', () => {
+test('it leaves by the nearer side, from where it was, at a pace the eye follows', () => {
   const id = 'visitor', p = 0.2;
   let last: { x: number; y: number } | null = null, top = 0, out = 0;
-  const sniffs: number[] = [];
   for (let t = 0; t < CYCLE_MS * 3; t += 40) {
     const a = appear(id, t, p, AREA);
     if (a && last) top = Math.max(top, Math.hypot(a.x - last.x, a.y - last.y) / 0.04);
-    if (a?.sniff === 0) sniffs.push(Math.floor(t / CYCLE_MS));
     const v = visit(p, t);
     if (a && v && v.left < EXIT_MS) { // on its way out: it only gets nearer to the side it is going to
       const side = a.x + SPRITE / 2 < AREA.width / 2 ? 'left' : 'right';
@@ -292,7 +336,6 @@ test('it leaves by the nearer side, from where it was, at a pace the eye follows
     last = a;
   }
   assert.ok(top <= 260, `${top} points a second`);
-  assert.deepEqual([...new Set(sniffs)], [0, 1, 2]);
 });
 
 test('each visit walks its own way, the same way every time', () => {
