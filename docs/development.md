@@ -56,6 +56,24 @@ an ignored file that is compiled into the app. They never reach JavaScript or th
 This only raises the effort of copying a key: the app works offline, so it holds what it needs to open
 a broadcast.
 
+## Release pipeline
+
+Releases are built by `.github/workflows/release.yml`, in the `signing` environment, which holds the keys and
+tokens; the other workflows hold none of them for pull requests. Every action is pinned to a full commit with its
+version in a comment, and `test/workflows.test.mjs` fails on one that is not, on a tool fetched at "latest", and on
+`pull_request_target`. Dependabot proposes the newer commits.
+
+An Android build is attested: GitHub records which commit and workflow made the APK, and a list of what is in it
+(`npm sbom`, CycloneDX) is attested alongside and published with a release. To check a downloaded APK:
+
+```
+gh attestation verify Steganoscope-<version>.apk --repo Steganoscope/steganoscope
+```
+
+`.github/CODEOWNERS` names the reviewers of the protocol and its core, the specification, the pipeline and the
+security notes. What the repository enforces (reviews, required checks, who may use the `signing` environment) is set
+in its settings, not in these files.
+
 ## Running the app
 
 The app uses native modules, so it runs in a development build, not in Expo Go:
