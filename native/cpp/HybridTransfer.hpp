@@ -59,6 +59,7 @@ class HybridTransferSender : public HybridTransferSenderSpec {
   bool still(double density) override;
   std::shared_ptr<ArrayBuffer> code(double density) override;
   void setRepair(double repair) override;
+  void prefer(const std::vector<double>& segments) override;
 
  private:
   ::steganoscope::Sender tx_;

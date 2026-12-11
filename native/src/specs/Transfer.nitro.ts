@@ -50,6 +50,9 @@ export interface TransferSender extends HybridObject<Native> {
   code(density: number): ArrayBuffer
   // Changes the spare sent, in per cent of each unit, from the next code on.
   setRepair(repair: number): void
+  // Sends these segments (from 0) next, in this order, each with enough new symbols to open from nothing, and then goes on where the loop
+  // was: what a reading phone said it missed, or the start of the loop for one that joined late. A number that is not a segment is left out.
+  prefer(segments: number[]): void
 }
 
 // The signing of one transfer: its own key, made afresh, and the identity it will have. The phone's key signs

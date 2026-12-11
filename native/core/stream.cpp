@@ -186,6 +186,15 @@ std::string Sender::revisit(uint32_t density) {
   return out;
 }
 
+void Sender::prefer(const std::vector<uint32_t> &segments) {
+  for (const uint32_t segment : segments) {
+    if (segment >= units_.size() - 1) continue;  // unit 0 is the header; the segments are units 1 and up
+    const uint32_t unit = segment + 1;
+    if (std::any_of(prefer_.begin(), prefer_.end(), [&](const Late &l) { return l.unit == unit; })) continue;
+    prefer_.push_back({unit, units_[unit].k + SPARE_EXTRA});
+  }
+}
+
 std::string Sender::next(uint32_t density) {
   density = std::min(density, MAX_B);
   if (still(density)) return code(0, 0, units_[0].k);
@@ -204,6 +213,15 @@ std::string Sender::next(uint32_t density) {
     return out;
   }
   sinceHeader_++;
+  if (!prefer_.empty()) {  // what was asked for first, with symbols that no code has carried
+    Late &l = prefer_.front();
+    const uint32_t symbols = std::min(l.left, spare(units_[l.unit], density));
+    const std::string out = code(l.unit, fresh_, symbols);
+    fresh_ += symbols;
+    l.left -= symbols;
+    if (l.left == 0) prefer_.erase(prefer_.begin());
+    return out;
+  }
   const size_t n = units_.size();
   if (spread_ && n > 1) {
     if (planned_ != density) plan(density);

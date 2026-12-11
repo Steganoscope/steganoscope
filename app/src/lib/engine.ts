@@ -34,8 +34,9 @@ export type StreamReceiver = { push(raw: string): Arrival | null; forget(): void
 
 // code() is the next QR code to show, as src/components/QrCode.tsx draws it, holding about `density`
 // bytes. still() says whether that one code is all there is.
-// setRepair() changes the spare sent, in per cent, from the next code on.
-export type Sender = { still(density: number): boolean; code(density: number): Uint8Array; setRepair(repair: number): void };
+// setRepair() changes the spare sent, in per cent, from the next code on. prefer() sends these segments (from 0) next, each with new symbols,
+// and then goes on where the loop was.
+export type Sender = { still(density: number): boolean; code(density: number): Uint8Array; setRepair(repair: number): void; prefer(segments: number[]): void };
 
 // A signing for one transfer, made by the engine: give it to `sender` once the phone's key has vouched (lib/signing.ts).
 export type EngineSigning = Signing & { native: TransferSigning };
@@ -87,6 +88,6 @@ export const engine = {
   // `repair` is the spare sent, in per cent. With a `signing` that has been vouched for, the transfer is signed.
   sender(p: Parcel, repair: number, signing?: EngineSigning | null): Sender {
     const s = need().createSender(p.name, p.mime, p.width, p.height, p.levels, buffer(p.wave), buffer(p.preview), p.segments.map(buffer), p.order, repair, signing?.native);
-    return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)), setRepair: r => s.setRepair(r) };
+    return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)), setRepair: r => s.setRepair(r), prefer: segments => s.prefer(segments) };
   },
 };

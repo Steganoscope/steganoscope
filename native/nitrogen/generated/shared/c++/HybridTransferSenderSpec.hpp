@@ -16,6 +16,7 @@
 
 
 #include <NitroModules/ArrayBuffer.hpp>
+#include <vector>
 
 namespace margelo::nitro::steganoscopenative {
 
@@ -51,6 +52,7 @@ namespace margelo::nitro::steganoscopenative {
       virtual bool still(double density) = 0;
       virtual std::shared_ptr<ArrayBuffer> code(double density) = 0;
       virtual void setRepair(double repair) = 0;
+      virtual void prefer(const std::vector<double>& segments) = 0;
 
     protected:
       // Hybrid Setup
