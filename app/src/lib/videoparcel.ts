@@ -4,8 +4,9 @@ import type { Parcel } from './engine.ts';
 import { packGroup } from './videogroup.ts';
 import { levelsOfVideo } from './videorungs.ts';
 
-// What the encoder gives back: the picture size it settled on, the two parameter sets, and the frames of each group.
-export type Encoded = { width: number; height: number; sps: Uint8Array; pps: Uint8Array; groups: Uint8Array[][] };
+// What the encoder gives back: the picture size it settled on, how long the whole clip is in seconds (0 if it did not say),
+// the two parameter sets, and the frames of each group.
+export type Encoded = { width: number; height: number; seconds: number; sps: Uint8Array; pps: Uint8Array; groups: Uint8Array[][] };
 
 const refuse = () => new Error('That is not a video this phone can make ready.');
 
@@ -21,7 +22,9 @@ export function asBytes(v: unknown): Uint8Array {
 export function asEncoded(raw: unknown): Encoded {
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || !Number.isInteger(r.width) || !Number.isInteger(r.height) || (r.width as number) < 1 || (r.height as number) < 1 || !Array.isArray(r.groups)) throw refuse();
-  return { width: r.width as number, height: r.height as number, sps: asBytes(r.sps), pps: asBytes(r.pps), groups: r.groups.map(g => { if (!Array.isArray(g)) throw refuse(); return g.map(asBytes); }) };
+  const seconds = r.seconds === undefined ? 0 : r.seconds;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) throw refuse();
+  return { width: r.width as number, height: r.height as number, seconds, sps: asBytes(r.sps), pps: asBytes(r.pps), groups: r.groups.map(g => { if (!Array.isArray(g)) throw refuse(); return g.map(asBytes); }) };
 }
 
 // How long a clip may be, in groups of 1.024 seconds: a little over a minute. The clips sent are tiny, and a longer one
