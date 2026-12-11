@@ -41,7 +41,7 @@ function air(sound: Float32Array, rate: number, o: Air = {}): Float32Array {
 }
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (seed * 37 + i * 11 + 5) & 255);
-const bind = (seed = 1): Frame => ({ kind: 'bind', transfer: bytes(4, seed), alias: bytes(8, seed + 1), handle: 0xa3c1 ^ seed, fresh: 200 - seed, started: 77 + seed });
+const bind = (seed = 1): Frame => ({ kind: 'bind', transfer: bytes(4, seed), alias: bytes(2, seed + 1), handle: 0xa3c1 ^ seed, fresh: 200 - seed, started: 77 + seed });
 const word = (w: number, handle = 0xa3): Frame => ({ kind: 'word', handle, word: w });
 const missed = (start = 412, length = 12, handle = 0xa3): Frame => ({ kind: 'missed', handle, start, length });
 const nonceFor = (f: Frame, k: number) => (f.kind === 'bind' ? Uint8Array.of(k & 255, (k * 7 + 1) & 255) : Uint8Array.of(k & 255));
@@ -56,9 +56,9 @@ test('each of the three frames is read back as it was sent', () => {
   }
 });
 
-test('how long each is on the air: a bind about 3.3 s, a word about 0.9 s, a missed about 1.2 s', () => {
+test('how long each is on the air: a bind about 2.3 s, a word about 0.9 s, a missed about 1.2 s', () => {
   const seconds = (f: Frame) => sendFrame(f, MINUTE, nonceFor(f, 1), HUSH, 48000).length / 48000;
-  assert.ok(Math.abs(seconds(bind()) - 3.26) < 0.1, `${seconds(bind())}`);
+  assert.ok(Math.abs(seconds(bind()) - 2.3) < 0.1, `${seconds(bind())}`);
   assert.ok(Math.abs(seconds(word(1)) - 0.86) < 0.1, `${seconds(word(1))}`);
   assert.ok(Math.abs(seconds(missed()) - 1.18) < 0.1, `${seconds(missed())}`);
 });
@@ -184,7 +184,7 @@ test('the sender plays a frame it heard back lower and audible: the same frame, 
 test('a frame that cannot be sent is refused, rather than sent wrong', () => {
   const ok = (f: Frame, k = 1) => () => sendFrame(f, MINUTE, nonceFor(f, k), HUSH, 48000);
   assert.throws(ok({ ...(bind() as any), transfer: bytes(3, 1) }), /transfer/);
-  assert.throws(ok({ ...(bind() as any), alias: bytes(9, 1) }), /alias/);
+  assert.throws(ok({ ...(bind() as any), alias: bytes(3, 1) }), /alias/);
   assert.throws(ok({ ...(bind() as any), handle: 65536 }), /handle/);
   assert.throws(ok({ ...(bind() as any), fresh: 256 }), /fresh/);
   assert.throws(ok({ ...(bind() as any), started: -1 }), /started/);

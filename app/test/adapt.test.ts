@@ -10,7 +10,7 @@ const TRANSFER = bytes(4, 9);
 const make = (o: Partial<Own> = {}) =>
   new Adapt({ transfer: TRANSFER, pieces: 400, loop: 60, greeted: () => true, shown: () => true, speed: { set: 5, min: 0 }, density: { set: 4, min: 0 }, ...o });
 const bind = (who: number, handle: number, started = 0, o: Partial<Extract<Frame, { kind: 'bind' }>> = {}): Frame =>
-  ({ kind: 'bind', transfer: TRANSFER, alias: bytes(8, who), handle, fresh: 7, started, ...o });
+  ({ kind: 'bind', transfer: TRANSFER, alias: bytes(2, who), handle, fresh: 7, started, ...o });
 const word = (w: number, handle: number): Frame => ({ kind: 'word', handle, word: w });
 const missed = (start: number, length: number, handle: number): Frame => ({ kind: 'missed', handle, start, length });
 
@@ -223,4 +223,12 @@ test('a frame that is not for this broadcast changes nothing, whatever it asks',
   const before = [x.level('speed'), x.level('density')];
   assert.equal(x.hear(bind(1, A, 0, { transfer: bytes(4, 77) }), 1 * S), false);
   assert.deepEqual([x.level('speed'), x.level('density')], before);
+});
+
+test('the phone a one-byte handle names can be told, so that its creature can be shown', () => {
+  const x = two();
+  assert.deepEqual(Array.from(x.who(a, 1 * S)!), Array.from(bytes(2, 1)));
+  assert.deepEqual(Array.from(x.who(b, 1 * S)!), Array.from(bytes(2, 2)));
+  assert.equal(x.who(0x55, 1 * S), null);
+  assert.equal(x.who(a, BINDING_MS + 1), null, 'and not after it has gone quiet');
 });
