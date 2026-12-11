@@ -19,8 +19,6 @@ final class Greeting {
   private func prepare() throws {
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
-    // The band reaches 20 kHz, so the speaker has to run well over 40 kHz; ask for 48 kHz, which a phone's own speaker and microphone do.
-    try? session.setPreferredSampleRate(48000)
     try session.setActive(true)
     // A system sound is otherwise silent while the microphone is in use, and the replay of a chirp (playAudible) is one.
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -31,9 +29,10 @@ final class Greeting {
   }
 
   // The rate the speaker runs at, which is what the sound should be made at.
+  // The output node says 0 Hz until the engine has run, so the rate is the session's, which is set once it is active.
   func outputRate() throws -> Int {
     try prepare()
-    return Int(engine.outputNode.outputFormat(forBus: 0).sampleRate)
+    return Int(AVAudioSession.sharedInstance().sampleRate)
   }
 
   func play(_ pcm: Data, _ rate: Int) throws {
