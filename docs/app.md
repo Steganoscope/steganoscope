@@ -96,10 +96,14 @@ denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.
 Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
 loses some quality; on iPhone, a clip of more than a few seconds is sent in three qualities, the plainest ahead of the rest. A video can be broadcast from an iPhone only, for now; on Android it is refused with a message. It is made small
-again by the phone's own encoder, to at most 96 points on its long side and about six pictures a second, and is sent
-with its sound at the plainest quality, a second of each at a time, so that it plays as it arrives. A clip can be about a
+again by the phone's own encoder, a second of each at a time so that it plays as it arrives, in the size and sound chosen (see below). A clip can be about a
 minute long; a longer one is refused. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
-songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
+songs, so it has to be a file or recording of your own. A photo, and on iPhone a sound or a video, is first offered in three levels, shown as three
+buttons whose icon grows with the level, with how quickly and how sharply it arrives as two rows of dots. The preview follows the button chosen: a
+magnifier shows a detail as that level will arrive, and a sound or video can be tried for about three seconds at that level when its play button is
+tapped, with a mute button of its own (a video starts muted); nothing plays until asked. For sound the levels are the best version sent, 16, 32 or 64 kbit/s,
+alongside plainer ones; for video they are 64, 96 or 160 points on the long side, with sound of 8, 8 or 16 kbit/s. The size shown for a sound or video is
+worked out from the sample, so it is about, not exact. The middle level is the one used when there is no choice, and the broadcast starts at once after it. Keep the screen facing the other
 camera, 20 to 40 cm away, and tap **Stop** when done. On a phone with secure hardware, a broadcast is signed with a key
 the phone made for it and vouched for by the phone's own key, which never leaves the hardware; a phone without it
 broadcasts unsigned.

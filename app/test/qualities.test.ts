@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrapolate, sharpness, SOUND_LEVELS, SOUND_START, VIDEO_LEVELS, VIDEO_START } from '../src/lib/qualities.ts';
-import { levelsOfKbps, parseKbps, SAMPLE_RATE } from '../src/lib/soundrungs.ts';
+import { extrapolate, sampleItem, sharpness, soundShare, SOUND_LEVELS, SOUND_START, VIDEO_LEVELS, VIDEO_START } from '../src/lib/qualities.ts';
+import { complete } from '../src/lib/receive.ts';
+import { levelsOfKbps, parseKbps, SAMPLE_RATE, soundClarity, soundView } from '../src/lib/soundrungs.ts';
 import { CLIP_FRAMES, CLIP_KBPS, CLIP_SIDE } from '../src/lib/videoparcel.ts';
 import { levelsOfVideo, parseVideo } from '../src/lib/videorungs.ts';
 
@@ -61,4 +62,32 @@ test('how sharp a level is, for drawing it, rises from 0 to 1', () => {
   assert.deepEqual([0, 1, 2].map(sharpness), [0, 0.5, 1]);
   assert.equal(sharpness(-1), 0);
   assert.equal(sharpness(9), 1);
+});
+
+test('a sample is played as a received item that is whole, from the lowest version on', () => {
+  const piece = (n: number) => Uint8Array.of(n);
+  const parcel = { name: 'a.aac', mime: 'audio/aac', width: 3072, height: 1024, levels: levelsOfKbps([8, 16]), wave: Uint8Array.of(1, 2), preview: new Uint8Array(0), segments: [0, 1, 2, 3, 4, 5].map(piece), order: [] };
+  const item = sampleItem(parcel, 'sample-1');
+  assert.equal(item.id, 'sample-1');
+  assert.equal(item.parts.length, 6);
+  assert.equal(item.got, 6);
+  assert.ok(complete(item));
+  assert.equal(item.header.mime, 'audio/aac');
+  assert.equal(item.header.segments, 6);
+  assert.equal(item.low, 0);
+  assert.deepEqual(soundView(item).parts, [piece(3), piece(4), piece(5)], 'each second from the better version');
+  assert.deepEqual(soundClarity(item), [1, 1, 1]);
+  assert.equal(item.header.sender.length, 0, 'it says nothing of who sent it');
+  // the parcel is not changed, nor is the item changed by changing it
+  parcel.segments.length = 0;
+  assert.equal(item.parts.length, 6);
+});
+
+test('the whole of a sound is more than its best version, by the other versions made with it', () => {
+  assert.equal(soundShare([8, 16], 60), 24 / 16);
+  assert.equal(soundShare([8, 16, 32], 60), 56 / 32);
+  assert.equal(soundShare([8, 32, 64], 60), 104 / 64);
+  assert.equal(soundShare([8, 16, 32], 5), 1, 'a short sound is made at its best version only');
+  assert.equal(soundShare([8, 16, 32], 0), 1);
+  assert.equal(soundShare([8, 16, 32], NaN), 1);
 });

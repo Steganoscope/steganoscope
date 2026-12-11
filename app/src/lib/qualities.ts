@@ -1,5 +1,8 @@
 // The three levels sound and video are offered at, before they are broadcast, as photos are (levels.ts). No React Native
 // imports, so it is tested in Node (test/qualities.test.ts). The middle level is what each was always sent as.
+import type { Parcel } from './engine.ts';
+import type { Item } from './receive.ts';
+import { MIN_PIECES } from './soundrungs.ts';
 import { CLIP_FRAMES, CLIP_KBPS, CLIP_SIDE } from './videoparcel.ts';
 
 // Sound: the rates of the versions made, plainest first. A listener hears the best one that has arrived for each second, so
@@ -26,3 +29,21 @@ export function extrapolate(sampleBytes: number, sampleSeconds: number, seconds:
 
 // How sharp a level is, from 0 for the plainest to 1 for the sharpest: how its sample is drawn.
 export const sharpness = (level: number) => Math.min(2, Math.max(0, Math.round(level))) / 2;
+
+// A sample made ready as if it had all come in: the item the player of received sound and video takes, so that a sample is
+// played by the same code, from the plainest version on, and goes round again at its end. It is a copy: it says nothing of
+// who sent it, and changing the parcel afterwards does not change it.
+export function sampleItem(p: Parcel, id: string): Item {
+  const parts = [...p.segments], none = new Uint8Array(0);
+  return {
+    id, parts, got: parts.length, first: 0, latest: Math.max(0, parts.length - 1), low: 0,
+    header: { name: p.name, mime: p.mime, segments: parts.length, width: p.width, height: p.height, levels: p.levels, wave: p.wave, content: p.preview, sender: none, key: none, certificate: none },
+  };
+}
+
+// How many times the bytes of a sound's best version the whole of it is, all its versions together (a sound of fewer than
+// MIN_PIECES pieces is made at its best version only). A sample made at the best version, scaled to the whole, times this.
+export function soundShare(rungs: number[], seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds < MIN_PIECES * 1.024 || rungs.length < 2) return 1;
+  return rungs.reduce((a, b) => a + b, 0) / rungs[rungs.length - 1];
+}

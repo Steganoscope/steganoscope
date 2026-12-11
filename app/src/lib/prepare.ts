@@ -15,7 +15,8 @@ import type { Content, Parcel } from './engine.ts';
 import { levelsOf, plan, PREVIEW_BYTES, PREVIEW_SIDES, schedule } from './ladder.ts';
 import { alignPieces, chunks, firstLines, isMovingWebp, soundPieces, TEXT_WHOLE, textPieces } from './segments.ts';
 import { isPhoto } from './shared.ts';
-import { SOUND_LEVELS, SOUND_START, VIDEO_LEVELS, VIDEO_START } from './qualities.ts';
+import { extrapolate, sampleItem, soundShare, SOUND_LEVELS, SOUND_START, VIDEO_LEVELS, VIDEO_START } from './qualities.ts';
+import type { Item } from './receive.ts';
 import { levelsOfKbps, MIN_PIECES, SAMPLE_RATE, soundSchedule } from './soundrungs.ts';
 import { asEncoded, MAX_GROUPS, videoParcel } from './videoparcel.ts';
 
@@ -144,7 +145,10 @@ export const isStill = (mime: string, bytes: Uint8Array) => isPhoto(mime) || (mi
 // Sound is encoded again for each rung (src/lib/soundrungs.ts) where the phone can: the lowest first, each at the rate
 // the encoder takes it at and cut at the same times as the others. A clip of too few pieces, and Android, make one rung.
 // `level` is one of SOUND_LEVELS: which rungs are made, the last being the best the sound gets.
-const sound = (content: Content, level = SOUND_START) => scratch(async file => {
+// With `sample`, only the first SAMPLE_SECONDS of it are made, and `sample.told` is given how long the whole is.
+type Sampling = { told: (info: { total: number; poster?: Uint8Array; wave?: number[] }) => void };
+export const SAMPLE_SECONDS = 3;
+const sound = (content: Content, level = SOUND_START, sample?: Sampling) => scratch(async file => {
   const source = file('to-shrink'), target = file('shrunk.aac');
   source.create({ overwrite: true });
   source.write(content.bytes);
@@ -155,7 +159,8 @@ const sound = (content: Content, level = SOUND_START) => scratch(async file => {
     return { name, mime: 'audio/aac', width: ms, height: pieceMs, levels: '', wave: Uint8Array.from(wave), preview: none, segments: pieces, order: [] };
   }
   const encode = async (kbps: number) => {
-    const shrunk = await audio.shrink(source.uri, target.uri, BARS, kbps, SAMPLE_RATE[kbps]);
+    const shrunk = await audio.shrink(source.uri, target.uri, BARS, kbps, SAMPLE_RATE[kbps], sample ? SAMPLE_SECONDS : undefined);
+    if (sample && shrunk.total) sample.told({ total: shrunk.total });
     return { cut: soundPieces(await target.bytes(), true), wave: shrunk.wave };
   };
   const best = await encode(top), one = best.cut.pieces.length < MIN_PIECES;  // the top first: a short clip does not need the others
@@ -172,16 +177,18 @@ const sound = (content: Content, level = SOUND_START) => scratch(async file => {
 // A clip is made small again by the phone's own encoder (modules/steganoscope-video) into groups of 1.024 seconds, each sent with
 // that second of sound at the plainest rung, and its first picture goes in the header. Only an iPhone can do this for now.
 // `level` is one of VIDEO_LEVELS: the picture size and rate, and the rate of the sound sent with it.
-const clip = (content: Content, level = VIDEO_START) => scratch(async (file, drop) => {
+const clip = (content: Content, level = VIDEO_START, sample?: Sampling) => scratch(async (file, drop) => {
   const { side, frames, kbps, sound: rate } = VIDEO_LEVELS[level];
   if (!video || Platform.OS !== 'ios') throw new Error('Video can be broadcast from an iPhone only, for now.');
   const source = file(content.mime === 'video/quicktime' ? 'to-shrink.mov' : 'to-shrink.mp4'), poster = file('poster.png'), target = file('shrunk.aac');
   source.create({ overwrite: true });
   source.write(content.bytes);
-  const encoded = asEncoded(await video.encode(source.uri, poster.uri, side, frames, kbps, MAX_GROUPS));
+  const encoded = asEncoded(await video.encode(source.uri, poster.uri, side, frames, kbps, MAX_GROUPS, sample ? SAMPLE_GROUPS : undefined));
+  if (sample) sample.told({ total: encoded.seconds, poster: await poster.bytes() });
   let pieces: Uint8Array[] = [];
   try {  // a clip with no sound is sent without
-    await audio.shrink(source.uri, target.uri, BARS, rate, SAMPLE_RATE[rate]);
+    const shrunk = await audio.shrink(source.uri, target.uri, BARS, rate, SAMPLE_RATE[rate], sample ? SAMPLE_SECONDS + 1 : undefined);
+    sample?.told({ total: 0, wave: shrunk.wave });
     pieces = soundPieces(await target.bytes(), true).pieces;
   } catch {
     pieces = [];
@@ -197,6 +204,35 @@ function text(c: Content): Parcel {
   const whole = new TextDecoder().decode(c.bytes), pieces = textPieces(whole);
   if (pieces.length < 2 || c.bytes.length <= TEXT_WHOLE) return plain(c, pieces);
   return { ...plain(c, pieces), levels: `text:${c.bytes.length}`, preview: new TextEncoder().encode(firstLines(whole, PREVIEW_TEXT)) };
+}
+
+// The first seconds of sound or video made at `level`, to be tried before it is chosen, with how long the whole is and, for a clip, its
+// first picture at the size of the level.
+const SAMPLE_GROUPS = 3;
+export async function prepareSample(content: Content, level: number): Promise<{ parcel: Parcel; total: number; poster?: Uint8Array; wave?: number[] }> {
+  let total = 0, poster: Uint8Array | undefined, wave: number[] | undefined;
+  const sampling: Sampling = { told: info => { total = info.total || total; poster = info.poster ?? poster; wave = info.wave ?? wave; } };
+  const parcel = content.mime.startsWith('audio/') ? await sound(content, level, sampling) : await clip(content, level, sampling);
+  return { parcel, total, poster, wave };
+}
+
+// What a sound or clip is offered as, before it is broadcast: a sample at each level, played as the sound or clip it is (as a whole
+// item), its picture at the size of the level for a clip, how large the whole would be, and `make` for the level chosen. A size of 0
+// means the length was not told, and there is nothing to choose by.
+export type Looks = { sizes: number[]; items: Item[]; posters: (Uint8Array | undefined)[]; make: (i: number) => Promise<Parcel> };
+export async function prepareLooks(content: Content): Promise<Looks> {
+  const isSound = content.mime.startsWith('audio/'), stamp = `${Date.now()}-${++runs}`;
+  const sizes: number[] = [], items: Item[] = [], posters: (Uint8Array | undefined)[] = [];
+  for (let level = 0; level < 3; level++) {
+    const { parcel, total, poster, wave } = await prepareSample(content, level);
+    const bytes = parcel.segments.reduce((n, seg) => n + seg.length, 0);
+    const seconds = isSound ? parcel.width / 1000 : parcel.segments.length * 1.024;
+    const rungs = SOUND_LEVELS[level];
+    sizes.push(Math.round(extrapolate(bytes, seconds, total) * (isSound ? soundShare(rungs, total) : 1)));
+    items.push(sampleItem({ ...parcel, wave: parcel.wave.length || !wave ? parcel.wave : Uint8Array.from(wave) }, `sample-${stamp}-${level}`));
+    posters.push(poster);
+  }
+  return { sizes, items, posters, make: level => (isSound ? sound(content, level) : clip(content, level)) };
 }
 
 export async function prepare(content: Content): Promise<Parcel> {
