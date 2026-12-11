@@ -160,6 +160,14 @@ vectors:
     - { minute: 29000123, nonce: "12AB", n: 40, bytes: "0F8D2C99386DCFE9068966B17391DB4C9A6580356017980FBEA565BCF0FD0E531D4F9B943E3E33F5" }
     - { minute: 29000123, nonce: "", n: 2, bytes: "27EF" }
     - { minute: 29000124, nonce: "12AB", n: 40, bytes: "88E7903F6B6F4893" } # only its first 8 bytes are given
+    # the stream of each kind of feedback frame (docs/protocol.md, Feedback): the nonce given is the kind's label, then the frame's own nonce
+    - { minute: 29000123, nonce: "73746567616E6F73636F706520666565646261636B2062696E645C3A", n: 8, bytes: "4B9E41C67C4499A4" } # a bind, nonce 5C3A
+    - { minute: 29000123, nonce: "73746567616E6F73636F706520666565646261636B20776F726407", n: 8, bytes: "F62BEBF6A0D989D9" } # a word, nonce 07
+    - { minute: 29000123, nonce: "73746567616E6F73636F706520666565646261636B206D697373656421", n: 8, bytes: "1D836E8C157CDB9D" } # a missed, nonce 21
+  feedback: # the data of a frame, before its check, mask and shuffle (docs/protocol.md, Feedback)
+    - { kind: bind, transfer: "01020304", alias: "A1B2", handle: 4660, fresh: 7, started: 128, data: "01020304A1B212340780" }
+    - { kind: word, handle: 9, word: 1, data: "0910" }
+    - { kind: missed, handle: 9, start: 300, length: 12, data: "09012C0C" }
   transfers: # `sent`: a sender must show exactly these codes; otherwise a receiver must be able to follow them
     - name: still
       sent: true

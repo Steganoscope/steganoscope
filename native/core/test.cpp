@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <random>
+#include <set>
 #include <sstream>
 
 #include "containers.hpp"
@@ -664,6 +665,40 @@ static void streaming() {
       longer.resize(12 * 8);
       CHECK(error([&] { Sender s(id, picture, tiles, &key, REPAIR, longer); }).empty(), "order: eight times the segments is allowed");
     }
+    {  // A receiver that is missing pieces can have them sent first, and a joiner can have the start again: the segments named come next,
+       // each with enough new symbols to open it from nothing, and then the loop goes on where it was.
+      const auto unitOf = [](const std::string &c) {
+        const size_t a = c.find('/', c.find('/') + 1), b = c.find('/', a + 1);
+        return uint32_t(std::stoul(c.substr(a + 1, b - a - 1)));
+      };
+      Sender tx(id, picture, tiles, &key);
+      for (int i = 0; i < 300; i++) tx.next(700);
+      tx.prefer({7, 3, 99, 7});  // 99 is not a segment, and 7 twice is once
+      std::vector<std::string> codes;
+      std::vector<uint32_t> units;
+      for (int i = 0; i < 40; i++) {
+        codes.push_back(tx.next(700));
+        if (unitOf(codes.back()) != 0) units.push_back(unitOf(codes.back()));
+      }
+      size_t at = 0, eights = 0, fours = 0;
+      while (at < units.size() && units[at] == 8) at++, eights++;
+      while (at < units.size() && units[at] == 4) at++, fours++;
+      CHECK(eights >= 12 && fours >= 12, "prefer: segment 7 then segment 3 come next, " + std::to_string(eights) + " codes and " + std::to_string(fours));
+      StreamReceiver rx({key});
+      std::set<uint32_t> opened;
+      for (size_t i = 0; i < codes.size(); i++) {
+        const Arrived a = rx.push(codes[i], double(i) * 66.0);
+        if (a.status == Arrived::Opened && a.unit != 0) { opened.insert(a.unit); CHECK(a.data == tiles[a.unit - 1], "prefer: what opens is the segment"); }
+      }
+      CHECK(opened.count(8) && opened.count(4), "prefer: a receiver with nothing opens both from what was sent first");
+      std::set<uint32_t> after;
+      for (int i = 0; i < 400; i++) after.insert(unitOf(tx.next(700)));
+      CHECK(after.size() >= 8, "prefer: and then the loop goes on, " + std::to_string(after.size()) + " units in the next 400 codes");
+      tx.prefer({});
+      tx.prefer({0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+      for (int i = 0; i < 80; i++) tx.next(700);
+      CHECK(true, "prefer: asking for nothing, or for the same again and again, is harmless");
+    }
     {  // A header with a preview is longer than a thin code: it takes a few codes, none bigger than the others, and still comes round
        // as often, so that a receiver that joins anywhere has it soon.
       Header big = ladder;
@@ -1121,6 +1156,7 @@ static void greeting() {
   CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH); }).size() && hush(a, 100, n1, MAX_HUSH).size() == MAX_HUSH, "hush: the most is given");
   CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH + 1); }).empty(), "bounds: a stream longer than the most is refused");
   CHECK(!error([&] { hush(a, 100, Bytes(MAX_HUSH_NONCE + 1, 1), 8); }).empty(), "bounds: a nonce longer than the most is refused");
+  CHECK(error([&] { hush(a, 100, Bytes(29, 1), 8); }).empty() && error([&] { hush(a, 100, Bytes(64, 1), 8); }).empty(), "hush: the label of a feedback frame and its nonce fit, up to 64 bytes");
   size_t ones = 0;
   for (const uint8_t x : base) for (int i = 0; i < 8; i++) ones += (x >> i) & 1;
   CHECK(ones > base.size() * 8 * 0.47 && ones < base.size() * 8 * 0.53, "hush: about half the bits are set");

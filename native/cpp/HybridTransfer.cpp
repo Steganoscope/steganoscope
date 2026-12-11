@@ -128,9 +128,22 @@ std::shared_ptr<ArrayBuffer> HybridTransferSender::code(double density) {
   const uint32_t bytes = whole(density, 1, ::steganoscope::MAX_B, "density");
   // Content in one code keeps its own small grid; otherwise every code has the grid the density allows.
   const int version = tx_.still(bytes) ? 1 : ::steganoscope::qrVersionFor(bytes);
-  return ArrayBuffer::copy(::steganoscope::qrPixels(tx_.next(bytes), version));
+  last_ = tx_.next(bytes);
+  return ArrayBuffer::copy(::steganoscope::qrPixels(last_, version));
 }
 
+std::string HybridTransferSender::lastText() { return last_; }
+
 void HybridTransferSender::setRepair(double repair) { tx_.setRepair(whole(repair, 0, 1000, "repair")); }
+
+// At most this many at a time: a reading phone names a few stretches, and a late joiner's start is one list.
+static constexpr size_t MAX_PREFER = 4096;
+void HybridTransferSender::prefer(const std::vector<double>& segments) {
+  if (segments.size() > MAX_PREFER) throw std::invalid_argument("too many segments named");
+  std::vector<uint32_t> list;
+  list.reserve(segments.size());
+  for (const double v : segments) list.push_back(whole(v, 0, double(::steganoscope::MAX_SEGMENTS), "segment"));
+  tx_.prefer(list);
+}
 
 }  // namespace margelo::nitro::steganoscopenative

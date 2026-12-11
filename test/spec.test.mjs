@@ -62,3 +62,13 @@ test('the greeting stream of the vectors is HMAC-SHA-256 under a key derived fro
     assert.ok(Buffer.concat(blocks).subarray(0, v.n).toString('hex').toUpperCase().startsWith(v.bytes), `minute ${v.minute}`);
   }
 });
+
+test('the data of a feedback frame is as the vectors give it', async () => {
+  const { frameData } = await import('../app/src/lib/feedback.ts');
+  const bytes = hex => Uint8Array.from(Buffer.from(hex, 'hex'));
+  for (const v of spec.vectors.feedback) {
+    const frame = v.kind === 'bind' ? { kind: 'bind', transfer: bytes(v.transfer), alias: bytes(v.alias), handle: v.handle, fresh: v.fresh, started: v.started }
+      : v.kind === 'word' ? { kind: 'word', handle: v.handle, word: v.word } : { kind: 'missed', handle: v.handle, start: v.start, length: v.length };
+    assert.equal(Buffer.from(frameData(frame)).toString('hex').toUpperCase(), v.data, v.kind);
+  }
+});

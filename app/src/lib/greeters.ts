@@ -67,6 +67,12 @@ export function greeted(r: Roster, key: Uint8Array): boolean {
   }
 }
 
+// Whether a phone whose fingerprint starts with this nickname has greeted: one phone, not none and not several.
+export function greetedBy(r: Roster, nickname: Uint8Array): boolean {
+  if (!nickname.length) return false;
+  return r.greeters.filter(g => nickname.every((b, i) => g.print[i] === b)).length === 1;
+}
+
 export type Shown = Greeter & { alpha: number; presence: number };
 
 // The creatures to show: those heard lately, the first CAP in the order they came.

@@ -51,6 +51,10 @@
   what it hears are held in memory, read for greetings, and dropped; no sound is stored or sent. A greeting that does not check
   is ignored, and the work spent on one recording is bounded. A phone that was heard greeting is only a creature on the
   screen: it opens nothing and is asked for nothing.
+- **Feedback uses the microphone and the speaker the same way.** While a broadcast is sent or read, the phones also play and listen for short
+  frames above the range most people hear (a bind of about 2 seconds, a word or a missed of about 1), and the broadcasting phone plays back
+  each frame it took in, lower, where people can hear it. Nothing is stored or sent; the last 6 seconds of what the broadcasting phone hears are held in memory and
+  dropped. What a frame can change is bounded: the order of the pieces and one notch of speed or density, never past what the person set.
 
 ## What is not protected
 
@@ -64,6 +68,8 @@
   that does not sign, has no signature, and is drawn the same way with an open padlock.
 - **The greeting is not secret and not proof.** Anyone holding the app key reads every greeting, and anyone with the app can
   greet with a key of their own. That a sender greeted shows that a phone with the app was near, not who holds it. A greeting carries only 64 bits of a hash of the key, so someone can also make keys until one has a fingerprint, or a creature, like another's.
+- **Feedback is not secret and not signed.** Anyone who holds the app key reads every frame, and anyone who has read a code of a broadcast can make a bind for
+  it. What a frame can do is limited to the order of the pieces and one notch of speed or density at a time; it cannot start, stop or change what is sent.
 - **Size and timing** of a broadcast are visible to anyone who sees the screen.
 
 Report vulnerabilities privately, as described in `SECURITY.md`.

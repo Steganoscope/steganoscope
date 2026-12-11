@@ -56,6 +56,14 @@ shows no others. Nothing about the phones that greeted is kept after the app clo
 adults, can hear it as a faint whistle or click, and animals such as dogs, cats and small pets hear it clearly. It lasts a few
 seconds and is repeated every 9 to 18 seconds, only while a screen that shows the creatures is open.
 
+While a broadcast is read, the phone reading it tells the phone broadcasting how it is going, by the same kind of sound, while neither is playing
+sound or video. It says that it misses codes (slower, less dense), which pieces are missing, where it began reading, and when it has everything. On the
+broadcasting phone the creature of the reading phone says "!" in a small pixel speech balloon, a picture of what was said fades in above the code and out
+again (a speedometer with an arrow down for slower, a grid of many squares turning into fewer for less dense, a row with a hole and arrows for missed
+pieces, a bar with a start mark for where it began, a tick in a circle for everything received, and a greyed speedometer with an arrow up for faster or denser), and the speed
+and density sliders move by themselves, a step at a time, with a small ghost over the knob. The sliders never go past where the person put them, and a hand on them
+wins for the moment. The reading phone shows the same picture over what it reads, on a dark plate; its shield stays where it is.
+
 The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
 code is drawn in a fixed-width type with its keywords, text in quotes, comments and numbers in their own colours, as far as it
 has arrived. The languages are JavaScript, TypeScript, Python, C, C++, Java, C#, Go, Rust, Swift, Kotlin, PHP, Ruby, Lua, Perl, R,

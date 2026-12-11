@@ -71,6 +71,9 @@ class Sender {
   void spread(bool on) { spread_ = on; planned_ = 0; }
   // Changes the spare, in per cent, from the next code on; it may change while a transfer is being sent.
   void setRepair(uint32_t repair) { repair_ = repair; planned_ = 0; }
+  // Sends these segments (from 0) next, in this order, each with enough new symbols to open from nothing, and then goes on where the loop
+  // was. A number that is not a segment is left out, and one already waiting is not put in again.
+  void prefer(const std::vector<uint32_t> &segments);
 
  private:
   struct Unit {
@@ -93,6 +96,7 @@ class Sender {
   uint32_t repair_, group_ = GROUP_CODES, first_ = 0, end_ = 0, cursor_ = 0, pass_ = 0, sinceHeader_ = HEADER_EVERY, headerLeft_ = 0, headerSeed_ = 0, fresh_ = 1u << 20;
   std::vector<uint32_t> done_;  // symbols of each slot sent in the current group's turn
   std::vector<Late> late_;      // spare symbols owed to units of the groups before, one code at a time
+  std::vector<Late> prefer_;    // segments asked for, to be sent first: the unit and the symbols still to send
   uint32_t lateAt_ = 0, lateEvery_ = 1, sinceLate_ = 0, lowUnits_ = 0;
   // The spread schedule: how many spare codes each unit gets in a loop, and when they come.
   void plan(uint32_t density);

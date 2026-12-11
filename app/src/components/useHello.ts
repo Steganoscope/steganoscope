@@ -10,27 +10,29 @@ import keys from '../../modules/steganoscope-keys';
 import { engine } from '../lib/engine.ts';
 import { emptyRoster, greeted as isGreeted, type Roster } from '../lib/greeters.ts';
 import { Hello, type Ears } from '../lib/hello.ts';
+import { shareEars } from '../lib/sharedears.ts';
 
-type State = { own: Uint8Array | null; version: number };
+type State = { own: Uint8Array | null; ears: Ears | null; version: number };
 
 let hello: Hello | null = null;
-let state: State = { own: null, version: 0 };
+let state: State = { own: null, ears: null, version: 0 };
+let shared: Ears | null = null; // the one microphone session, used by the greeting and by feedback
 let users = 0, holds = 0, active = AppState.currentState === 'active';
 let building = false, gaveUp = false;
 const listeners = new Set<() => void>();
 
-const publish = (own = state.own) => {
-  state = { own, version: state.version + 1 };
+const publish = (own = state.own, ears = state.ears) => {
+  state = { own, ears, version: state.version + 1 };
   listeners.forEach(l => l());
 };
 
 function ears(): Ears | null {
   const a = audio as typeof audio | null;
   if (!a?.greetRate || !a.greetPlay || !a.greetListen || !a.greetHeard || !a.greetStop) return null;
-  return {
+  return shared ??= shareEars({
     rate: () => a.greetRate!(), play: (pcm, rate) => a.greetPlay!(pcm, rate), listen: () => a.greetListen!(), heard: () => a.greetHeard!(), stop: () => a.greetStop!(),
     playAudible: a.greetPlayAudible ? (pcm, rate) => a.greetPlayAudible!(pcm, rate) : undefined,
-  };
+  });
 }
 
 async function build() {
@@ -45,6 +47,7 @@ async function build() {
     let allowed = (await getRecordingPermissionsAsync()).granted;
     if (!allowed) allowed = (await requestRecordingPermissionsAsync()).granted;
     if (!allowed) { gaveUp = true; return; }
+    publish(own, sound);
     hello = new Hello({
       own, ears: sound, hushes: engine.hushes(), now: Date.now, random: Math.random,
       after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
@@ -71,8 +74,9 @@ AppState.addEventListener('change', s => { active = s === 'active'; sync(); });
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const snapshot = () => state;
 
-// The greeting while a screen is open: a way to read who is there, and whether a phone with a given key greeted. `hold` stands it down, for a screen that is playing sound or video.
-export function useHello(hold = false): { roster: () => Roster; greeted: (key: Uint8Array) => boolean } {
+// The greeting while a screen is open: a way to read who is there, and whether a phone with a given key greeted. `own` is this phone's key and
+// `ears` the sound side once the microphone may be used (the same one the greeting uses, shared with feedback), or null. `hold` stands it down, for a screen that is playing sound or video.
+export function useHello(hold = false): { roster: () => Roster; greeted: (key: Uint8Array) => boolean; own: Uint8Array | null; ears: Ears | null } {
   const s = useSyncExternalStore(subscribe, snapshot);
   useEffect(() => { users++; sync(); return () => { users--; sync(); }; }, []);
   useEffect(() => {
@@ -81,5 +85,5 @@ export function useHello(hold = false): { roster: () => Roster; greeted: (key: U
     return () => { holds--; sync(); };
   }, [hold]);
   const roster = () => hello?.roster ?? emptyRoster(s.own);
-  return { roster, greeted: key => isGreeted(roster(), key) };
+  return { roster, greeted: key => isGreeted(roster(), key), own: s.own, ears: s.ears };
 }
