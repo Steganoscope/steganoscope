@@ -64,7 +64,7 @@ test('a whole text is drawn the way its type says', () => {
   assert.equal(shown(sheetSpans(typed('text/html', ['<h1>A</h1><p>b</p>']))), 'A\nb');
   assert.equal(shown(sheetSpans(typed('text/x-json', ['{"a":1}']))), '{\n  "a": 1\n}');
   assert.equal(shown(sheetSpans(typed('text/csv', ['name,age\nAda,36\nGrace,45']))), 'name   │  age\nAda    │  36\nGrace  │  45');
-  const code = sheetSpans(typed('text/x-py', ['def f(x):\n    return x # c']));
+  const code = sheetSpans(typed('text/x-python', ['def f(x):\n    return x # c']));
   assert.equal(shown(code), 'def f(x):\n    return x # c');
   assert.ok(code.some(s => s.tone === 'keyword' && s.text === 'def') && code.every(s => s.mono));
   assert.equal(shown(sheetSpans(typed('text/x-unknown', ['# Title\nwords']))), 'Title\nwords', 'a type not known is plain text, its marks drawn');
@@ -74,13 +74,28 @@ test('html, json and tables wait for the whole text, drawn as they are until it 
   const half = sheetSpans(typed('text/html', ['<h1>A</h1>', undefined], 40));
   assert.ok(shown(half).includes('<h1>A</h1>'), 'not read as html while a piece is missing');
   assert.ok(half.some(s => s.gap !== undefined));
-  const code = sheetSpans(typed('text/x-js', ['const a = 1;\n', undefined], 40));
+  const code = sheetSpans(typed('text/x-javascript', ['const a = 1;\n', undefined], 40));
   assert.ok(code.some(s => s.tone === 'keyword'), 'code is coloured as far as it has come');
 });
 
 test('addresses in plain text are links, in code and html they are not', () => {
   const plain = sheetSpans(typed('text/plain', ['see https://example.com/a now']));
   assert.deepEqual(plain.filter(s => s.link).map(s => s.link), ['https://example.com/a']);
-  assert.equal(sheetSpans(typed('text/x-js', ['// https://example.com/a\nlet a = 1;'])).some(s => s.link), false);
+  assert.equal(sheetSpans(typed('text/x-javascript', ['// https://example.com/a\nlet a = 1;'])).some(s => s.link), false);
   assert.equal(sheetSpans(typed('text/html', ['<p>https://example.com/a</p>'])).some(s => s.link), false);
+});
+
+test('YAML, a settings file and XML are coloured by their drawers, and nothing is lost in drawing them', () => {
+  const draw = (mime: string, text: string) => {
+    const it = item([text], 1);
+    it.header = { ...it.header, mime };
+    return sheetSpans(it);
+  };
+  const yaml = draw('text/x-yaml', 'name: x\nok: true # c');
+  assert.equal(shown(yaml), 'name: x\nok: true # c');
+  const got = yaml.filter(s => s.tone).map(s => `${s.tone}:${s.text}`);
+  for (const want of ['keyword:true', 'comment:# c']) assert.ok(got.includes(want), `${want} in ${got.join(' | ')}`);
+  assert.ok(draw('text/x-ini', '[a]\nb = 1').some(s => s.tone === 'keyword' && s.text === '[a]'));
+  assert.ok(draw('text/x-toml', '[a]\nb = 1').some(s => s.tone === 'number'));
+  assert.ok(draw('text/x-xml', '<a b="1"/>').some(s => s.tone === 'string'));
 });

@@ -31,9 +31,13 @@ drawn is the same in both cases, and nothing about senders is kept between uses.
 it does not say who holds the phone.
 
 The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
-code (JavaScript and TypeScript, Python, C and its relatives, shell) is drawn in a fixed-width type with keywords, text in
-quotes, comments and numbers in their own colours, as far as it has arrived; JSON is laid out with its indentation and
-coloured the same way; a table of comma- or tab-separated values is drawn as aligned columns with a bold first row; and a
+code is drawn in a fixed-width type with its keywords, text in quotes, comments and numbers in their own colours, as far as it
+has arrived. The languages are JavaScript, TypeScript, Python, C, C++, Java, C#, Go, Rust, Swift, Kotlin, PHP, Ruby, Lua, Perl, R,
+Dart, SQL, CSS and shell, with YAML, TOML and INI files, XML and JSON; the words are told apart by the highlight.js library, which
+only reads the text. A file's name says which language it is, and so does a first line such as `#!/usr/bin/env python3`, a
+`<?php` or `<?xml` tag; a text with neither is taken for a language only when several of its lines clearly show one, and
+ordinary writing is never coloured as code. Only the start of a long text is coloured, and a line longer than a few hundred
+characters, as minified code has, ends the coloured part. JSON is also laid out with its indentation; a table of comma- or tab-separated values is drawn as aligned columns with a bold first row; and a
 page of HTML is drawn as text from a short list of what it may hold (headings, paragraphs, bold and italic, lists, simple tables,
 preformatted and code text, line breaks), with nothing run, no styles, no pictures and no addresses fetched; every attribute is
 dropped, a tag that is not in the list is ignored and its text shown, and a script, style, frame, form, picture or similar
@@ -66,9 +70,9 @@ arrived.
 
 ## Broadcast
 
-Tap **Broadcast** and take a picture, choose a picture or a short video from your photos, take a picture,
+Tap **Broadcast** and take a picture or record a short video, choose a picture or a short video from your photos, pick a picture,
 audio file or video from Files, record sound, or type a message. Or share a picture, audio file, video, text or link to
-Steganoscope from another app. Only pictures, audio, video and text (including code, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
+Steganoscope from another app. Only pictures, audio, video and text (including code, YAML and other settings files, XML, JSON, tables and simple pages) can be broadcast. A broadcast that would take over two minutes at the
 current sliders is marked with a warning and about how long it takes; nothing stops it, and faster or
 denser sliders shorten it. Photos are saved anew,
 at most 1600 pixels on the long side, so that they arrive sooner and do not say where they were taken.

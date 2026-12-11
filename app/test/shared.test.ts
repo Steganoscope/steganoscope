@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textual } from '../src/lib/detect.ts';
-import { checkSendable, isPhoto, readShared } from '../src/lib/shared.ts';
+import { FILES, checkSendable, isPhoto, pickerOptions, readShared } from '../src/lib/shared.ts';
+import { MAX_GROUPS } from '../src/lib/videoparcel.ts';
 
 const bytes = (n: number) => async () => new Uint8Array(n).fill(7);
 const fails = (why: string) => async (): Promise<Uint8Array> => { throw new Error(why); };
@@ -42,4 +43,21 @@ test('a file with a text name is text, whatever type the phone gave it', () => {
 test('still pictures are saved anew before broadcast, moving ones are not', () => {
   for (const mime of ['image/jpeg', 'image/png', 'image/heic']) assert.ok(isPhoto(mime), mime);
   for (const mime of ['image/gif', 'image/webp', 'audio/mpeg', 'text/plain']) assert.ok(!isPhoto(mime), mime);
+});
+
+test('the file picker offers the types YAML, TOML and XML files go by, and they are sendable', () => {
+  for (const type of ['application/xml', 'application/yaml', 'application/x-yaml', 'application/toml']) {
+    assert.ok(FILES.includes(type), type);
+    assert.doesNotThrow(() => checkSendable('x', type), type);
+  }
+  assert.doesNotThrow(() => checkSendable('ci.yml', 'application/octet-stream'));
+  assert.throws(() => checkSendable('x.bin', 'application/octet-stream'));
+});
+
+test('the camera offers photo and video, and records no more than a clip may hold; the library offers both', () => {
+  const camera = pickerOptions(true), library = pickerOptions(false);
+  assert.deepEqual([...camera.mediaTypes].sort(), ['images', 'videos']);
+  assert.deepEqual([...library.mediaTypes].sort(), ['images', 'videos']);
+  assert.ok(camera.videoMaxDuration > 0 && camera.videoMaxDuration * 1000 <= MAX_GROUPS * 1024, 'a recording fits the longest clip');
+  assert.equal(camera.quality, 1);
 });

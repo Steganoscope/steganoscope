@@ -4,7 +4,7 @@
 import { csv, tableSpans } from './csv.ts';
 import { drawerOf, type Drawer } from './detect.ts';
 import { htmlSpans } from './html.ts';
-import { highlight, prettyJson, type Lang } from './highlight.ts';
+import { highlight, prettyJson } from './highlight.ts';
 import { linkify } from './links.ts';
 import { markup, type Span } from './markup.ts';
 import type { Item } from './receive.ts';
@@ -51,8 +51,6 @@ export function sheet(item: Item): Block[] {
   return blocks;
 }
 
-const LANG_OF: Partial<Record<Drawer, Lang>> = { js: 'js', py: 'py', clike: 'clike', sh: 'sh', json: 'json' };
-
 // One stretch of text drawn by its drawer. A page, a document or a table is read only when it is whole, since a piece of
 // one is not one; until then it is drawn as it is, in a fixed width. Code is coloured as far as it has come.
 function drawn(text: string, drawer: Drawer, whole: boolean): Span[] {
@@ -61,7 +59,7 @@ function drawn(text: string, drawer: Drawer, whole: boolean): Span[] {
   if (drawer === 'html') return whole ? htmlSpans(text) : asIs();
   if (drawer === 'csv') return whole ? tableSpans(csv(text)) : asIs();
   if (drawer === 'json') return whole ? highlight(prettyJson(text) ?? text, 'json') : asIs();
-  return highlight(text, LANG_OF[drawer]!);
+  return highlight(text, drawer);
 }
 
 // The spans to lay out: each stretch drawn by itself, and a gap one span that holds the mark.

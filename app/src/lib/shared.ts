@@ -19,9 +19,16 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
 }
 
 import { textual } from './detect.ts';
+import { MAX_GROUPS } from './videoparcel.ts';
 
 // What the file chooser offers.
-export const FILES = ['image/*', 'audio/*', 'video/*', 'text/*', 'application/json'];
+// What the system's picture and video picker is asked for: a photo or a video, from the camera or the library. A recording stops
+// at the longest clip that can be sent (0, no limit, for the library, which has its own ways of choosing a part of a video).
+export function pickerOptions(take: boolean): { mediaTypes: ('images' | 'videos')[]; quality: number; videoMaxDuration: number } {
+  return { mediaTypes: ['images', 'videos'], quality: 1, videoMaxDuration: take ? Math.floor((MAX_GROUPS * 1.024)) : 0 };
+}
+
+export const FILES = ['image/*', 'audio/*', 'video/*', 'text/*', 'application/json', 'application/xml', 'application/yaml', 'application/x-yaml', 'application/toml'];
 
 // The still pictures that are saved anew before they are broadcast (lib/prepare.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);

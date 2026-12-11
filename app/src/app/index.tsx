@@ -27,7 +27,7 @@ import { toQuad, type Point, type Quad } from '../lib/quad.ts';
 import { complete, Reception, type Shown } from '../lib/receive.ts';
 import { previewing } from '../lib/layers.ts';
 import { forgetSaved, prepareSave } from '../lib/save.ts';
-import { FILES } from '../lib/shared.ts';
+import { FILES, pickerOptions } from '../lib/shared.ts';
 import { ScanLog } from '../lib/scanlog.ts';
 import { Stats } from '../lib/stats.ts';
 import { gap, zoomed } from '../lib/zoom.ts';
@@ -41,11 +41,11 @@ const buzz = () => (Platform.OS === 'android'
 // in the same place only twice a second, so this must be longer than that.
 const GONE_MS = 900;
 
-// A picture or a short video from the library, or a picture taken now with the system's camera.
+// A picture or a short video from the library, or one taken now with the system's camera.
 async function pickPicture(take: boolean) {
   if (take && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
   const open = take ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-  const r = await open({ mediaTypes: take ? ['images'] : ['images', 'videos'], quality: 1 });
+  const r = await open(pickerOptions(take));
   if (r.canceled) return;
   const a = r.assets[0], movie = a.type === 'video';
   await sendFile(a.uri, a.fileName ?? (movie ? 'video.mov' : 'photo.jpg'), a.mimeType ?? (movie ? 'video/quicktime' : 'image/jpeg'), true);

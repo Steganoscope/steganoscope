@@ -4,7 +4,7 @@
 // named or guessed. The text is cut into spans, each with the look it is drawn in. No React Native imports, so it is tested in Node
 // (test/markup.test.ts).
 import { guessLang } from './detect.ts';
-import { highlight, prettyJson, type Lang } from './highlight.ts';
+import { highlight, languageOf, prettyJson } from './highlight.ts';
 
 // `gap`, when there is one, says the span stands for that many bytes of text that has not arrived. `mono` is set in a fixed
 // width (code); `tone` is the colour of a word of code; `link` is the address of a link (lib/links.ts), which is only ever
@@ -48,16 +48,9 @@ function inline(line: string, scale: number, look: Partial<Span>): Span[] {
   return out;
 }
 
-// The names a fence may give a language by.
-const TAGS: Record<string, Lang> = {
-  js: 'js', javascript: 'js', jsx: 'js', ts: 'js', typescript: 'js', tsx: 'js', node: 'js', py: 'py', python: 'py', c: 'clike', cpp: 'clike', 'c++': 'clike',
-  java: 'clike', go: 'clike', rust: 'clike', rs: 'clike', swift: 'clike', kotlin: 'clike', cs: 'clike', csharp: 'clike', sh: 'sh', bash: 'sh', zsh: 'sh',
-  shell: 'sh', json: 'json',
-};
-
 // The spans of the code of a fence that names `tag`: the language it names, else a guess if it names none, else just a fixed width.
 function fenced(code: string, tag: string): Span[] {
-  const lang = TAGS[tag.toLowerCase()] ?? (tag ? null : guessLang(code));
+  const lang = languageOf(tag) ?? (tag ? null : guessLang(code));
   if (lang) return highlight(lang === 'json' ? prettyJson(code) ?? code : code, lang);
   return [{ ...span(code), mono: true }];
 }

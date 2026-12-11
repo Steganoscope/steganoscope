@@ -7,6 +7,7 @@
 | `spec/steganoscope.yaml` | Protocol parameters and test vectors; the protocol identifier is derived from them |
 | `native/core/` | The protocol in C++: codes, erasure code, units, sealing, QR drawing |
 | `native/vendor/` | Monocypher (encryption) and Project Nayuki's QR code generator, unchanged copies |
+| `app/` dependency `highlight.js` | Colours code in the text drawer (BSD-3-Clause; its licence notice, `node_modules/highlight.js/LICENSE`, goes with any build that includes it) |
 | `native/` | `@steganoscope/native`: the core bound to the app with Nitro modules |
 | `app/` | The Expo app (Android and iOS) |
 | `tools/` | Brand asset generator |
