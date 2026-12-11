@@ -4,8 +4,9 @@
 // says how long the whole is.
 import AVFoundation
 
-private func check(_ status: OSStatus) throws {
-  if status != noErr { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [NSLocalizedDescriptionKey: "This sound could not be read."]) }
+// The step that failed and the system's code are in the message, which is all the send log gets to see of it.
+private func check(_ status: OSStatus, _ step: String) throws {
+  if status != noErr { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [NSLocalizedDescriptionKey: "This sound could not be read (\(step), status \(status))."]) }
 }
 
 private func pcm(_ rate: Double, _ channels: UInt32) -> AudioStreamBasicDescription {
@@ -16,37 +17,37 @@ private func pcm(_ rate: Double, _ channels: UInt32) -> AudioStreamBasicDescript
 
 func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int, _ seconds: Int = 0) throws -> [String: Any] {
   var input: ExtAudioFileRef?
-  try check(ExtAudioFileOpenURL(source as CFURL, &input))
+  try check(ExtAudioFileOpenURL(source as CFURL, &input), "opening it")
   defer { ExtAudioFileDispose(input!) }
   var found = AudioStreamBasicDescription()
   var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-  try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileDataFormat, &size, &found))
+  try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileDataFormat, &size, &found), "reading its format")
   var frames: Int64 = 0
   var framesSize = UInt32(MemoryLayout<Int64>.size)
-  try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames))
+  try check(ExtAudioFileGetProperty(input!, kExtAudioFileProperty_FileLengthFrames, &framesSize, &frames), "reading its length")
   let whole = found.mSampleRate > 0 ? Double(frames) / found.mSampleRate : 0
 
   let rate: Double = want > 0 ? Double(want) : [8000, 16000, 22050, 24000, 32000, 44100, 48000].contains(found.mSampleRate) ? found.mSampleRate : 44100
   let channels = min(2, max(1, found.mChannelsPerFrame))
   var read = pcm(rate, channels)
-  try check(ExtAudioFileSetProperty(input!, kExtAudioFileProperty_ClientDataFormat, size, &read))
+  try check(ExtAudioFileSetProperty(input!, kExtAudioFileProperty_ClientDataFormat, size, &read), "setting the format it is read as")
 
   var aac = AudioStreamBasicDescription()
   aac.mSampleRate = rate
   aac.mFormatID = kAudioFormatMPEG4AAC
   aac.mChannelsPerFrame = 1
   var output: ExtAudioFileRef?
-  try check(ExtAudioFileCreateWithURL(target as CFURL, kAudioFileAAC_ADTSType, &aac, nil, AudioFileFlags.eraseFile.rawValue, &output))
+  try check(ExtAudioFileCreateWithURL(target as CFURL, kAudioFileAAC_ADTSType, &aac, nil, AudioFileFlags.eraseFile.rawValue, &output), "making the file it is written to")
   defer { ExtAudioFileDispose(output!) }
   var written = pcm(rate, 1)
-  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ClientDataFormat, size, &written))
+  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ClientDataFormat, size, &written), "setting the format it is written from")
   var converter: AudioConverterRef?
   var pointer = UInt32(MemoryLayout<AudioConverterRef>.size)
-  try check(ExtAudioFileGetProperty(output!, kExtAudioFileProperty_AudioConverter, &pointer, &converter))
+  try check(ExtAudioFileGetProperty(output!, kExtAudioFileProperty_AudioConverter, &pointer, &converter), "reaching the encoder")
   var bitrate = UInt32(kbps * 1000)
-  try check(AudioConverterSetProperty(converter!, kAudioConverterEncodeBitRate, 4, &bitrate))
+  try check(AudioConverterSetProperty(converter!, kAudioConverterEncodeBitRate, 4, &bitrate), "setting the encoder rate")
   var config: UnsafeRawPointer? = nil
-  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &config))
+  try check(ExtAudioFileSetProperty(output!, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<UnsafeRawPointer?>.size), &config), "refreshing the encoder")
 
   let room = 4096
   var samples = [Int16](repeating: 0, count: room * Int(channels))
@@ -58,7 +59,7 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int,
     try samples.withUnsafeMutableBytes { raw in
       var list = AudioBufferList(mNumberBuffers: 1,
         mBuffers: AudioBuffer(mNumberChannels: channels, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress))
-      try check(ExtAudioFileRead(input!, &count, &list))
+      try check(ExtAudioFileRead(input!, &count, &list), "reading its samples")
     }
     if count == 0 { break }
     for i in 0 ..< Int(count) {
@@ -77,7 +78,7 @@ func shrink(_ source: URL, _ target: URL, _ bars: Int, _ kbps: Int, _ want: Int,
     try mono.withUnsafeMutableBytes { raw in
       var list = AudioBufferList(mNumberBuffers: 1,
         mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: count * 2, mData: raw.baseAddress))
-      try check(ExtAudioFileWrite(output!, count, &list))
+      try check(ExtAudioFileWrite(output!, count, &list), "writing its samples")
     }
   }
   if total == 0 { throw NSError(domain: NSOSStatusErrorDomain, code: -1, userInfo: [NSLocalizedDescriptionKey: "There is no sound in this file."]) }

@@ -81,6 +81,16 @@ do {
   do { _ = try decoder.decode(Data([1, 2, 3, 4, 5, 6, 7, 8])) } catch { refused = true }
   check(refused, "a piece that is not sound is refused")
   check((try? decoder.decode(rungs[2][1])) != nil, "and the decoder goes on afterwards")
+
+  // A sound that cannot be read says which step failed and the system's code, so that the send log can tell why.
+  let notSound = dir.appendingPathComponent("not-sound.bin")
+  try Data(repeating: 7, count: 4000).write(to: notSound)
+  do { _ = try shrink(notSound, dir.appendingPathComponent("never.aac"), 10, 32, 32000); check(false, "a file that is not sound is refused") }
+  catch {
+    let said = (error as NSError).localizedDescription
+    check(said.contains("opening"), "it says the step: \(said)")
+    check(said.range(of: #"status -?\d+"#, options: .regularExpression) != nil, "it says the system's code: \(said)")
+  }
 } catch { failed = true; print("FAIL setup: \(error)") }
 
 if failed { exit(1) }
