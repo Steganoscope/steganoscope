@@ -81,9 +81,11 @@ test('a line that is longer than the bound, such as minified code, ends the part
 test('text made to be slow for the library, over many lines, is still bounded work in every language', () => {
   const rows = ['a'.repeat(200), 'a '.repeat(100), '"a'.repeat(100), '<a'.repeat(100), 'a.'.repeat(100), 'a('.repeat(100), '@a'.repeat(100), '1a'.repeat(100)];
   for (const lang of LANGS) for (const row of rows) {
-    const code = (row + '\n').repeat(150), start = Date.now(), spans = highlight(code, lang);
+    const code = (row + '\n').repeat(150);
+    // CPU time, not the clock: work that grows without bound costs CPU every time, while a busy machine only delays it.
+    const before = process.cpuUsage(), spans = highlight(code, lang), used = process.cpuUsage(before), best = Math.round((used.user + used.system) / 1000);
     assert.equal(shown(spans), code);
-    assert.ok(Date.now() - start < 400, `${lang} took ${Date.now() - start} ms on ${JSON.stringify(row.slice(0, 6))} lines`);
+    assert.ok(best < 400, `${lang} used ${best} ms of CPU on ${JSON.stringify(row.slice(0, 6))} lines`);
   }
 });
 
