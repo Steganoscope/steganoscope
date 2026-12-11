@@ -48,6 +48,9 @@ export interface TransferSender extends HybridObject<Native> {
   // The next QR code to show: one byte per module including the quiet zone, 0 for dark and 255 for
   // light, row by row; the code is a square.
   code(density: number): ArrayBuffer
+  // The text of the code `code` made last (protocol / transfer / unit / length / number / symbols), which is what a reading phone's camera reports
+  // for it; empty before the first.
+  lastText(): string
   // Changes the spare sent, in per cent of each unit, from the next code on.
   setRepair(repair: number): void
   // Sends these segments (from 0) next, in this order, each with enough new symbols to open from nothing, and then goes on where the loop

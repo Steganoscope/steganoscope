@@ -15,6 +15,7 @@ import type { SkImage } from '@shopify/react-native-skia';
 import { Greeters } from '../components/Greeters.tsx';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Slider } from '../components/Slider.tsx';
+import { useSending } from '../components/useFeedback.ts';
 import { useHello } from '../components/useHello.ts';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
 import keys from '../../modules/steganoscope-keys';
@@ -26,6 +27,7 @@ import { soundSpare } from '../lib/spare.ts';
 import { approx, heavy, seconds } from '../lib/leadtime.ts';
 import { isDocument } from '../lib/documents.ts';
 import { Pacing } from '../lib/pacing.ts';
+import { Recent } from '../lib/recent.ts';
 import { SendLog } from '../lib/sendlog.ts';
 import { videoMs } from '../lib/videorungs.ts';
 
@@ -76,11 +78,12 @@ export default function Broadcast() {
   // A long broadcast is marked, with about how long, as the sliders are moved; nothing stops it.
   const bytesPerCode = blocks[density] ?? block, long = !!sender && heavy(total, SPEEDS[speed], bytesPerCode);
   const tooMuch = over(SPEEDS[speed], bytesPerCode);
-  const takes = approx(seconds(total, SPEEDS[speed], bytesPerCode));
+  const takes_s = seconds(total, SPEEDS[speed], bytesPerCode), takes = approx(takes_s);
   const perSecond = useRef(SPEEDS[speed]), perCode = useRef(block);
   perSecond.current = SPEEDS[speed];
   perCode.current = block;
   const still = !!sender && sender.still(block);
+  const recent = useRef(new Recent()).current; // the codes shown, for checking what a reading phone says it read
   // The code on the screen: swapped in without the screen being rebuilt, `side` modules across.
   const current = useSharedValue<SkImage | null>(null);
   const [side, setSide] = useState(0), sideNow = useRef(0);
@@ -101,7 +104,9 @@ export default function Broadcast() {
     if (!sender) return;
     const make = () => {
       const from = Date.now();
-      return { pixels: sender.code(perCode.current), ms: Date.now() - from };
+      const pixels = sender.code(perCode.current);
+      recent.note(sender.lastText(), Date.now());
+      return { pixels, ms: Date.now() - from };
     };
     show(make().pixels);
     if (still) return;
@@ -140,6 +145,12 @@ export default function Broadcast() {
   // The creatures of the phones that greeted walk in the free ground, never over the code, its sliders or Stop (which would
   // disturb the transfer); where those are measured.
   const hello = useHello(false);
+  // Reading phones can say, by sound, how it is going; the sliders follow what they ask for (never past what was set here).
+  const feedback = useSending({
+    sender, recent, still, pieces: content?.segments.length ?? 0, loop: takes_s,
+    speed, density, hello,
+    levels: (s, d) => { setSpeed(s); if (blocks[d] !== undefined) setBlock(blocks[d]); },
+  });
   const [free, setFree] = useState<{ stack: { x: number; y: number; w: number; h: number }; bottom: number } | null>(null);
   const measured = useRef({ stack: null as { x: number; y: number; w: number; h: number } | null, bottom: 0 });
   const measure = () => { if (measured.current.stack) setFree({ stack: measured.current.stack, bottom: measured.current.bottom }); };
@@ -158,7 +169,7 @@ export default function Broadcast() {
         <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}
           accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'}>
           <SymbolView name={icons.slow} size={22} tintColor={grey} />
-          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={setSpeed}
+          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={i => { setSpeed(i); feedback.setUser('speed', i); }}
             zone={SPEEDS.map(s => over(s, bytesPerCode))} />
           <SymbolView name={icons.fast} size={22} tintColor={grey} />
         </View>
@@ -166,7 +177,7 @@ export default function Broadcast() {
           <View style={[row, { width: track }]}>
             <Squares across={3} />
             <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
-              onChange={i => setBlock(blocks[i])} zone={blocks.map(b => over(SPEEDS[speed], b))} />
+              onChange={i => { setBlock(blocks[i]); feedback.setUser('density', i); }} zone={blocks.map(b => over(SPEEDS[speed], b))} />
             <Squares across={5} />
           </View>
         )}

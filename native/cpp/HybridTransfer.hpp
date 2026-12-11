@@ -58,11 +58,13 @@ class HybridTransferSender : public HybridTransferSenderSpec {
   explicit HybridTransferSender(::steganoscope::Sender tx) : HybridObject(TAG), tx_(std::move(tx)) {}
   bool still(double density) override;
   std::shared_ptr<ArrayBuffer> code(double density) override;
+  std::string lastText() override;
   void setRepair(double repair) override;
   void prefer(const std::vector<double>& segments) override;
 
  private:
   ::steganoscope::Sender tx_;
+  std::string last_;
 };
 
 }  // namespace margelo::nitro::steganoscopenative

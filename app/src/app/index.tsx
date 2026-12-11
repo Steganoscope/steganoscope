@@ -19,6 +19,7 @@ import { Overlay } from '../components/Overlay.tsx';
 import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
+import { useReading } from '../components/useFeedback.ts';
 import { useHello } from '../components/useHello.ts';
 import { saved, useKnown } from '../components/useKnown.ts';
 import { vouchFor } from '../components/useVouch.ts';
@@ -155,8 +156,17 @@ export default function Camera() {
     }
   };
 
+  const asking = !!permission && !permission.granted;
+  // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played; so does feedback, which shares its sound.
+  const known = useKnown();
+  const playing = asking || /^(audio|video)\//.test(item?.header.mime ?? '');
+  const hello = useHello(playing);
+  const reading = useReading({ item, hold: playing, hello });
+  const feed = reading.scan;
+
   const onCode = useCallback(({ data, cornerPoints }: { data: string; cornerPoints?: Point[] }) => {
     const r = reception.scan(data);
+    feed(data);
     if (r) target.current = toQuad(cornerPoints) ?? target.current;
     if (!statsEnabled) return;
     const at = Date.now(), log = scanLog.current;
@@ -169,7 +179,7 @@ export default function Camera() {
     const now = reception.shown.kind === 'content' ? reception.shown.item : null;
     stats.current.scan(Date.now(), r && now ? { id: r.id, n: now.parts.length, len: now.parts.reduce((n, p) => n + (p?.length ?? 0), 0), rank: now.got } : null);
     redraw(x => x + 1);
-  }, [reception]);
+  }, [reception, feed]);
 
   // Back to how the screen was when the app was first opened; a broadcast still in view is received again.
   const startOver = () => {
@@ -180,10 +190,6 @@ export default function Camera() {
     reception.dismiss();
   };
 
-  const asking = !!permission && !permission.granted;
-  // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played.
-  const known = useKnown();
-  const hello = useHello(asking || /^(audio|video)\//.test(item?.header.mime ?? ''));
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
       {focused && !asking && <StatusBar style="light" />}
