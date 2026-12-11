@@ -1,20 +1,27 @@
 // Hands what was picked, shared, typed or recorded to the broadcast screen.
 import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { kb } from '../components/ui.tsx';
 import { typeOf } from './detect.ts';
 import { engine, type Content, type Parcel } from './engine.ts';
 import { offer } from './levels.ts';
 import { ScanLog } from './scanlog.ts';
 import { SendLog } from './sendlog.ts';
-import { isStill, prepare, preparePhoto } from './prepare.ts';
+import { isStill, prepare, prepareLooks, preparePhoto } from './prepare.ts';
+import type { Item } from './receive.ts';
+import { SOUND_START, VIDEO_START } from './qualities.ts';
 import { checkSendable } from './shared.ts';
 
 let next: Parcel | null = null;
 // A photo seen in several sizes, waiting for one to be chosen (app/choose.tsx), with a picture of it and a
 // detail of each. `make` cuts the size chosen into what is sent.
-type Offer = { sizes: number[]; levels: number[]; start: number; preview: string; zooms: string[]; make: (i: number) => Promise<Parcel> };
+// Sound and video are offered the same way, in three levels: `items` are samples to play, one for each size offered, and `posters` the
+// first picture of a clip at each size (the picture of the sound or clip itself is the sample).
+type Offer = {
+  sizes: number[]; levels: number[]; start: number; preview: string; zooms: string[]; make: (i: number) => Promise<Parcel>;
+  kind: 'photo' | 'sound' | 'video'; items: Item[]; posters: (string | undefined)[];
+};
 let offered: Offer | null = null;
 let shown: File[] = [];
 let busy = false;
@@ -74,8 +81,39 @@ export async function send(content: Content) {
           shown.push(f);
           return f.uri;
         };
-        offered = { sizes: keep.map(i => look.sizes[i]), levels: keep, start, preview: write('preview.webp', look.preview), zooms: keep.map(i => write(`detail${i}.png`, look.zooms[i])), make: i => look.make(keep[i]) };
+        offered = { sizes: keep.map(i => look.sizes[i]), levels: keep, start, preview: write('preview.webp', look.preview), zooms: keep.map(i => write(`detail${i}.png`, look.zooms[i])), make: i => look.make(keep[i]), kind: 'photo', items: [], posters: [] };
         SendLog.note('sizes', keep.map(i => look.sizes[i]).join(' '), start);
+        choosing = true;
+      }
+    } else if (Platform.OS === 'ios' && (content.mime.startsWith('audio/') || content.mime.startsWith('video/'))) {
+      // Sound and video are heard and seen in three levels, chosen unless the length of the whole could not be told or they hardly differ.
+      kind = 'look';
+      const isSound = content.mime.startsWith('audio/'), middle = isSound ? SOUND_START : VIDEO_START;
+      const looks = await prepareLooks(content);
+      if (mine !== latest) return;
+      const told = looks.sizes.every(n => n > 0), { keep, start } = told ? offer(looks.sizes) : { keep: [middle], start: 0 };
+      if (keep.length < 2) {
+        const ready = await looks.make(keep[0] ?? middle);
+        if (mine !== latest) return;
+        checkSize(ready.name, sizeOf(ready));
+        next = ready;
+        made(ready);
+      } else {
+        discard();
+        const stamp = Date.now();
+        const write = (name: string, bytes: Uint8Array) => {
+          const f = new File(Paths.cache, `${stamp}-${name}`);
+          f.create({ overwrite: true });
+          f.write(bytes);
+          shown.push(f);
+          return f.uri;
+        };
+        offered = {
+          sizes: keep.map(i => looks.sizes[i]), levels: keep, start, preview: '', zooms: [], make: i => looks.make(keep[i]),
+          kind: isSound ? 'sound' : 'video', items: keep.map(i => looks.items[i]),
+          posters: keep.map(i => (looks.posters[i] ? write(`poster${i}.png`, looks.posters[i]!) : undefined)),
+        };
+        SendLog.note('sizes', keep.map(i => looks.sizes[i]).join(' '), start);
         choosing = true;
       }
     } else {

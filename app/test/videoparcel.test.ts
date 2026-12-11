@@ -6,7 +6,7 @@ import { parseVideo } from '../src/lib/videorungs.ts';
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 5 + seed) & 255);
 const encoded = (groups: number, frames = 6) => ({
-  width: 96, height: 72, sps: bytes(11, 1), pps: bytes(4, 2),
+  width: 96, height: 72, seconds: groups * 1.024, sps: bytes(11, 1), pps: bytes(4, 2),
   groups: Array.from({ length: groups }, (_, g) => Array.from({ length: frames }, (_, f) => bytes(100 + f, g * 10 + f))),
 });
 
@@ -43,6 +43,13 @@ test('what cannot be sent is refused', () => {
   assert.throws(() => videoParcel('a.mp4', encoded(0), [], new Uint8Array()), /no picture|nothing/i);
   assert.throws(() => videoParcel('a.mp4', encoded(MAX_GROUPS + 1), [], new Uint8Array()), /longer/i);
   assert.doesNotThrow(() => videoParcel('a.mp4', encoded(MAX_GROUPS), [], new Uint8Array()));
+});
+
+test('the length of a clip, as the native module tells it, is kept or refused', () => {
+  const raw = (seconds: unknown) => ({ width: 96, height: 72, seconds, sps: [1], pps: [2], groups: [[[3]]] });
+  assert.equal(asEncoded(raw(12.5)).seconds, 12.5);
+  assert.equal(asEncoded({ ...raw(0), seconds: undefined }).seconds, 0, 'a native module that does not say has told nothing');
+  for (const bad of [-1, NaN, Infinity, '3', null, {}]) assert.throws(() => asEncoded(raw(bad)), /not a video/i, String(bad));
 });
 
 test('what the native module hands back is taken as bytes, or refused', () => {

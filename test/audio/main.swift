@@ -50,6 +50,19 @@ do {
   }
   check(rungs.allSatisfy { $0.count >= 5 }, "each rung has pieces: \(rungs.map(\.count))")
 
+  // A sample of a sound: only its first seconds are made, and the length of the whole is told.
+  let whole = try shrink(source, dir.appendingPathComponent("whole.aac"), 10, 32, 32000)
+  let sample = try shrink(source, dir.appendingPathComponent("sample.aac"), 10, 32, 32000, 2)
+  check(whole["samples"] as? Int == 6 * 32000, "the whole sound is 6 seconds: \(String(describing: whole["samples"]))")
+  check(sample["samples"] as? Int == 2 * 32000, "a sample of 2 seconds has 2 seconds: \(String(describing: sample["samples"]))")
+  check(abs((sample["total"] as? Double ?? 0) - 6) < 0.05, "the sample says the sound is 6 seconds long: \(String(describing: sample["total"]))")
+  check(abs((whole["total"] as? Double ?? 0) - 6) < 0.05, "and so does the whole")
+  let sampleBytes = (try? Data(contentsOf: dir.appendingPathComponent("sample.aac")).count) ?? 0
+  let wholeBytes = (try? Data(contentsOf: dir.appendingPathComponent("whole.aac")).count) ?? 0
+  check(sampleBytes > 0 && sampleBytes * 2 < wholeBytes, "the sample is a third of the sound: \(sampleBytes) of \(wholeBytes)")
+  let longer = try shrink(source, dir.appendingPathComponent("longer.aac"), 10, 32, 32000, 60)
+  check(longer["samples"] as? Int == 6 * 32000, "a sample longer than the sound is the sound")
+
   // Pieces of different rungs, one after another, as the best rung that has arrived for each second.
   let order: [(Int, Int)] = [(0, 0), (2, 1), (1, 2), (0, 3), (2, 4), (2, 0), (0, 1), (1, 4)]
   let decoder = SoundDecoder()

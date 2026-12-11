@@ -46,14 +46,12 @@ export const icons = {
   code: { ios: 'qrcode', android: 'qr_code' },
   waveform: { ios: 'waveform', android: 'graphic_eq' },
   video: { ios: 'video.fill', android: 'videocam' },
+  clip: { ios: 'play.rectangle.fill', android: 'smart_display' },
   text: { ios: 'text.alignleft', android: 'notes' },
   bolt: { ios: 'bolt.fill', android: 'bolt' },
   sharp: { ios: 'sparkles', android: 'auto_awesome' },
   zoom: { ios: 'plus.magnifyingglass', android: 'zoom_in' },
   back: { ios: 'chevron.left', android: 'arrow_back' },
-  quick: { ios: 'hare.fill', android: 'directions_run' },
-  steady: { ios: 'figure.walk', android: 'directions_walk' },
-  thorough: { ios: 'tortoise.fill', android: 'hiking' },
 } satisfies Record<string, SymbolViewProps['name']>;
 export type Icon = keyof typeof icons;
 
