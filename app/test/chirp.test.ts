@@ -184,6 +184,11 @@ test('a recording longer than the bound is read from its end, and a rate that ca
   assert.deepEqual(heard(x, Number.NaN), []);
 });
 
+test('a refused rate is named in the reason, so that a log shows what the speaker runs at', () => {
+  assert.throws(() => encode(key(1), MINUTE, NONCE, HUSH, 24000), /24000 Hz/);
+  assert.throws(() => encode(key(1), MINUTE, NONCE, HUSH, 0), /0 Hz/);
+});
+
 test('only a fingerprint of eight bytes can be sent', () => {
   for (const bad of [0, 1, 7, 9, 33]) assert.throws(() => encode(new Uint8Array(bad), MINUTE, NONCE, HUSH, 48000), /8 bytes/, `${bad}`);
   assert.throws(() => encode(key(1), MINUTE, new Uint8Array(3), HUSH, 48000), /nonce/);
