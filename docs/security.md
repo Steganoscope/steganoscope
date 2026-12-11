@@ -45,7 +45,9 @@
   here before). The only thing kept about a sender is its key, and only after you save content from it: at most 500 keys, in
   the app's own storage.
 - **The greeting uses the microphone, and keeps nothing.** While a screen that shows the creatures is open, the phone plays a
-  public key as sound above the range most people hear, and listens for those of other phones. The last sixteen seconds of
+  public key as sound above the range most people hear, and listens for those of other phones. Some people, most often children
+  and young adults, can hear it, and animals such as dogs, cats and small pets hear it clearly; it is repeated every 9 to 18
+  seconds while the screen is open. The last sixteen seconds of
   what it hears are held in memory, read for greetings, and dropped; no sound is stored or sent. A greeting that does not check
   is ignored, and the work spent on one recording is bounded. A phone that was heard greeting is only a creature on the
   screen: it opens nothing and is asked for nothing.
