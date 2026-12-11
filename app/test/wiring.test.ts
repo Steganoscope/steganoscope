@@ -89,8 +89,8 @@ test('a reading phone feeds the camera\'s codes to its rules, and says which cod
 test('what the camera read reaches the reader\'s counting of lost codes', () => {
   const reader = new Reader();
   const s = new Scans(reader, ID);
-  // 14 codes read of 28 shown, one unit: a gap of one symbol each time; far fewer than sent, for more than the window
+  // 14 codes read of 28 shown, one unit: a gap of one code each time; far fewer than sent, for more than the window
   let out = null;
-  for (let i = 0; i < 80 && !out; i++) { const t = i * 100; s.scan(code(i * 2, 3), t); out = reader.next(t); }
+  for (let i = 0; i < 80 && !out; i++) { const t = i * 100; s.scan(code(i * 4, 3), t); out = reader.next(t); }
   assert.ok(out && out.kind === 'word');
 });
