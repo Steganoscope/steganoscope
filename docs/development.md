@@ -148,6 +148,21 @@ written as an `.mp4` and read back, and the readback must hold every frame byte 
 sound track, sound in step with the picture and true silence for a second with none. Out-of-bounds and malformed input (sizes,
 frame counts, H.264 and ADTS forms, files that cannot be written) must be refused with an error and leave no file behind.
 
+## Documents
+
+A document is sent as its file, with small page pictures ahead of it where there are any (see [Protocol](protocol.md#header)). The
+parts that are plain data are in `app/src/lib/documents.ts` and run in Node, so `npm test` covers them:
+
+| Test | What it covers |
+|---|---|
+| `app/test/documents.test.ts` | Which files are documents, by type or name; the header's `doc:` levels read back and anything else refused; the parcel with the page pictures first and the file whole and unchanged after them; at most ten pictures, each within its size; Save and the file's progress counting only the file, never handing over a file that is not whole; turning pages and the dots; the checks made before a PDF is given to the renderer; the name a document is saved under |
+| `app/test/shared.test.ts`, `app/test/detect.test.ts` | A document is accepted for broadcast and sent under its document type |
+| `test/pages.test.mjs` | The page renderer on a Mac (needs `swiftc`): pages of a PDF drawn at the size asked for, and a page past the end, a size out of bounds, a file that is not a PDF, a PDF cut short, a PDF that needs a password, a file larger than the renderer is given, and a missing file all refused with no picture left behind |
+
+Drawing pages is a native module of the app, `app/modules/steganoscope-pages`, written for iOS only (`ios/Pages.swift`, which has no dependency
+on the app); on Android the module is absent and a document is a card. Node cannot load it, so none of the tests above runs it except
+`test/pages.test.mjs`, which builds `Pages.swift` with plain `swiftc` and runs it on a Mac.
+
 ## Protocol changes
 
 Change `parameters` in `spec/steganoscope.yaml`, set `STREAM` in `native/core/stream.hpp` to

@@ -3,6 +3,7 @@
 // the header allows. The language of a piece of code is named as the highlighting library names it (`text/x-python`). No React
 // Native imports, so it is tested in Node (test/detect.test.ts).
 import { delimiterOf } from './csv.ts';
+import { documentMime } from './documents.ts';
 import { LANGS, languageOf, prettyJson, rank, type Lang } from './highlight.ts';
 
 // How much of a text is looked at, and the most of it that is read whole to see that it is a document.
@@ -32,7 +33,7 @@ export function textual(name: string, mime: string): boolean {
 // The type to broadcast a file under: text is looked at (only its start, whatever its size), and anything else keeps the
 // type it came with.
 export function typeOf(name: string, mime: string, bytes: Uint8Array): string {
-  if (!textual(name, mime)) return mime;
+  if (!textual(name, mime)) return documentMime(name, mime) ?? mime;
   return detect(name, new TextDecoder().decode(bytes.subarray(0, MAX_SAMPLE + 1)));
 }
 

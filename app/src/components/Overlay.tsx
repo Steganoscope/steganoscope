@@ -2,13 +2,17 @@
 // A picture prints over it strip by strip, text takes it over at the cursor (a long text is a tall
 // sheet that scrolls under the code's square, filling in as it arrives), sound from left to right as it
 // plays. Everything is drawn on a square of SIDE units that is then laid onto the code.
-import { Canvas, Circle, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, TextDecoration, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
+import { Canvas, Circle, DashPathEffect, FontSlant, FontWeight, Group, Image, Paragraph, Path, PlaceholderAlignment, Rect, RoundedRect, Skia, TextAlign, TextBaseline, TextDecoration, type SkImage, type SkParagraph } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { picture, type Part } from '../lib/pictures.ts';
+import { decode, picture, type Part } from '../lib/pictures.ts';
+import { canSave, docOf, dotsOf, fileProgress, isDocument, pagesOf, previewsOf, swipeStep, turned } from '../lib/documents.ts';
+import { usePages } from './usePages.ts';
 import { Shield } from './Shield.tsx';
 import { MuteButton, PauseButton } from './Controls.tsx';
+import { icons, kb } from './ui.tsx';
+import { SymbolView } from 'expo-symbols';
 import { useVouch } from './useVouch.ts';
 import { LinkSheet } from './LinkSheet.tsx';
 import { glide } from '../lib/glide.ts';
@@ -59,6 +63,11 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => setOpened(null), [item.id]);
   const scrolls = mime.startsWith('text/');
+  const document = isDocument(mime);
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [item.id]);
+  const real = usePages(document ? item : null, page);
+  const pageCount = document ? pagesOf(item, real.count) : 0;
   const here = useRef<Quad | null>(null);
   here.current = quad;
   // A finger on a long text: moving up or down scrolls it, and it glides on when the finger lifts; on the bar at the
@@ -136,6 +145,17 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       onPanResponderTerminate: () => setDragAt(null),
     });
   }, []);
+  // A finger moving left or right over a document turns its pages.
+  const turning = useRef({ count: 0, page: 0 });
+  turning.current = { count: pageCount, page };
+  const turnPan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_, g) => {
+      const q = here.current, side = q ? Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y) : 0, { count, page: now } = turning.current;
+      setPage(turned(now, swipeStep(g.dx, side), count));
+    },
+  }), []);
   const drags = mime.startsWith('audio/') || clip;
   const middle = quad && { x: (quad[0].x + quad[2].x) / 2, y: (quad[0].y + quad[2].y) / 2 };
   // Pause and mute for sound: upright, just under the waveform, following the code.
@@ -153,6 +173,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
             <Group clip={Skia.XYWHRect(-EDGE, -EDGE, FULL, FULL)}>
               {mime.startsWith('image/') ? <Pictured key={item.id} item={item} />
                 : mime.startsWith('audio/') ? <Heard key={item.id} item={item} at={dragAt ?? sound.at} />
+                : document ? <Leaf key={item.id} item={item} page={page} real={real.image(page)} />
                 : clip ? <Clip key={item.id} item={item} at={dragAt ?? sound.at} image={sound.image ?? null} />
                 : <Words key={item.id} item={item} scroller={scroller} taps={taps} />}
             </Group>
@@ -161,15 +182,19 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
       </Canvas>
       {/* What a screen reader says of it. */}
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
-        : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : clip ? `Video, ${clock(videoMs(item.header.levels, item.header.segments))} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
+        : document ? (pageCount ? `Document, ${pageCount} pages, page ${page + 1}` : 'A document') : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : clip ? `Video, ${clock(videoMs(item.header.levels, item.header.segments))} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
       {vouch && <View accessible accessibilityLabel={vouch.signed ? (greeted(vouch.sender) ? "The sender's phone vouches for these pieces, and it greeted" : "The sender's phone vouches for these pieces") : 'The sender has not vouched for these pieces'} style={{ width: 1, height: 1 }} />}
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
+      {document && pageCount > 1 && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...turnPan.panHandlers} />}
       {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
       {(mime.startsWith('audio/') || clip) && under && (
         <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.controls, { left: under.x - 49, top: under.y - 22 }]}>
           <PauseButton paused={paused} onPress={onPause} />
           <MuteButton muted={muted} onPress={onMute} />
         </View>
+      )}
+      {document && quad && visible && (
+        <Pager quad={quad} item={item} page={page} count={pageCount} dots={dotsOf(item, real.count)} onTurn={step => setPage(turned(page, step, pageCount))} />
       )}
       {/* Over the code the spinner needs something dark behind it to be seen. */}
       {opened && visible && <LinkSheet href={opened} onClose={() => setOpened(null)} />}
@@ -184,6 +209,11 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
 
 const styles = StyleSheet.create({
   controls: { position: 'absolute', flexDirection: 'row', gap: 6 },
+  arrow: { position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0, 0, 0, 0.45)', alignItems: 'center', justifyContent: 'center' },
+  dots: { position: 'absolute', width: 200, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
+  count: { color: '#fff', fontSize: 15, fontWeight: '600', textShadowColor: 'rgba(0, 0, 0, 0.8)', textShadowRadius: 4 },
+  ring: { position: 'absolute', width: 36, height: 36 },
   spinner: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center' },
 });
 
@@ -518,6 +548,81 @@ function Heard({ item: raw, at }: { item: Item; at: number }) {
       {here.has(1) && <Paragraph paragraph={time} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
       {here.has(bars - 2) && <Paragraph paragraph={total} x={MARGIN} y={SIDE - 130} width={SIDE - 2 * MARGIN} />}
       {at > 0 && <Rect x={-EDGE + share * FULL - 4} y={-EDGE} width={8} height={FULL} color={MARK} />}
+    </>
+  );
+}
+
+// ---- Documents --------------------------------------------------------------------------------
+
+const PAGE = 0.9 * SIDE;         // the page is drawn as large as fits in this square, in the middle of the code
+const A4 = 210 / 297;            // the shape shown for a page that has not come
+const LEAF_BACK = '#F4F4F0';
+
+// One page of a document: the page drawn from the whole file once it can be, else the small picture that came with the file, else a dashed
+// outline where a page that is not here yet will be. A document with no pages to show is a card with its name and size.
+function Leaf({ item, page, real }: { item: Item; page: number; real: SkImage | null }) {
+  const d = docOf(item), small = previewsOf(item)[page];
+  const image = real ?? (small ? decode(small) : null);
+  const card = useMemo(() => {
+    const name = item.header.name.slice(0, 60) || 'document';
+    const size = item.parts.reduce((n, p) => n + (p?.length ?? 0), 0);
+    return { name: label(name, TextAlign.Center), size: label(kb(size), TextAlign.Center) };
+  }, [item.id, item.got]);
+  const w = image ? Math.min(PAGE, (PAGE * image.width()) / image.height()) : PAGE * A4, h = image ? w * image.height() / image.width() : PAGE;
+  const x = (SIDE - w) / 2, y = (SIDE - h) / 2;
+  return (
+    <>
+      <Rect x={-EDGE} y={-EDGE} width={FULL} height={FULL} color={BACK} />
+      {image ? <Image image={image} x={x} y={y} width={w} height={h} fit="fill" />
+        : d && d.pages > 0 ? (
+          <Rect x={x} y={y} width={w} height={h} color="rgba(255, 255, 255, 0.55)" style="stroke" strokeWidth={8}>
+            <DashPathEffect intervals={[40, 30]} />
+          </Rect>
+        ) : (
+          <>
+            <RoundedRect x={SIDE * 0.25} y={SIDE * 0.14} width={SIDE * 0.5} height={SIDE * 0.62} r={24} color={LEAF_BACK} />
+            <Paragraph paragraph={card.name} x={MARGIN} y={SIDE * 0.8} width={SIDE - 2 * MARGIN} />
+            <Paragraph paragraph={card.size} x={MARGIN} y={SIDE * 0.9} width={SIDE - 2 * MARGIN} />
+          </>
+        )}
+    </>
+  );
+}
+
+const RING = 'M18 2 A16 16 0 1 1 17.99 2';
+
+// What is flat on the screen beside a document laid on the code: an arrow at each side, a dot for each page (or the number of the page for a
+// long document) under it, and, while the file is arriving, a ring in the corner that fills as the file does. They follow the code but do not
+// tilt with it.
+function Pager({ quad, item, page, count, dots, onTurn }: { quad: Quad; item: Item; page: number; count: number; dots: ('here' | 'missing')[] | null; onTurn: (step: number) => void }) {
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const left = mid(quad[0], quad[3]), right = mid(quad[1], quad[2]), foot = mid(quad[3], quad[2]);
+  const whole = canSave(item);
+  return (
+    <>
+      {count > 1 && (
+        <>
+          <Pressable onPress={() => onTurn(-1)} accessibilityRole="button" accessibilityLabel="Previous page" disabled={page <= 0} style={[styles.arrow, { left: left.x - 6, top: left.y - 20, opacity: page <= 0 ? 0.3 : 1 }]}>
+            <SymbolView name={icons.back} size={24} tintColor="#fff" />
+          </Pressable>
+          <Pressable onPress={() => onTurn(1)} accessibilityRole="button" accessibilityLabel="Next page" disabled={page >= count - 1} style={[styles.arrow, { left: right.x - 34, top: right.y - 20, opacity: page >= count - 1 ? 0.3 : 1 }]}>
+            <SymbolView name={icons.chevron} size={24} tintColor="#fff" />
+          </Pressable>
+          <View pointerEvents="none" style={[styles.dots, { left: foot.x - 100, top: foot.y + 14 }]}>
+            {dots ? dots.map((state, i) => (
+              <View key={i} style={[styles.dot, { backgroundColor: i === page ? '#fff' : 'transparent', borderColor: '#fff', opacity: state === 'here' ? 1 : 0.4 }]} />
+            )) : <Text style={styles.count}>{page + 1} / {count}</Text>}
+          </View>
+        </>
+      )}
+      {!whole && (
+        <View pointerEvents="none" style={[styles.ring, { left: quad[1].x - 40, top: quad[1].y + 4 }]}>
+          <Canvas style={{ width: 36, height: 36 }}>
+            <Path path={RING} color="rgba(255, 255, 255, 0.25)" style="stroke" strokeWidth={4} />
+            <Path path={RING} color="#FFFFFF" style="stroke" strokeWidth={4} strokeCap="round" end={fileProgress(item)} />
+          </Canvas>
+        </View>
+      )}
     </>
   );
 }

@@ -227,3 +227,11 @@ test('words that open lines in ordinary writing are not taken for SQL, CSS or th
 test('which drawer the added types go to', () => {
   for (const kind of ['sql', 'css', 'php', 'ruby', 'lua', 'perl', 'r', 'dart']) assert.equal(drawerOf(`text/x-${kind}`), kind);
 });
+
+test('a document is sent under its document type, found from its name when the phone says too little', () => {
+  const pdf = new TextEncoder().encode('%PDF-1.7');
+  assert.equal(typeOf('a.pdf', 'application/octet-stream', pdf), 'application/pdf');
+  assert.equal(typeOf('a.docx', '', pdf), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  assert.equal(typeOf('a.pdf', 'application/x-pdf', pdf), 'application/pdf');
+  assert.equal(typeOf('a.zip', 'application/zip', pdf), 'application/zip');
+});

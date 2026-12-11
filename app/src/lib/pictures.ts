@@ -12,7 +12,7 @@ export type Picture = { width: number; height: number; parts: Part[] };
 const decoded = new WeakMap<Uint8Array, SkImage | null>(), seen = new WeakMap<Uint8Array, number>();
 // When a piece was first drawn.
 const born = (bytes: Uint8Array) => { let t = seen.get(bytes); if (t === undefined) seen.set(bytes, (t = Date.now())); return t; };
-function decode(bytes: Uint8Array) {
+export function decode(bytes: Uint8Array) {
   let image = decoded.get(bytes);
   if (image === undefined) decoded.set(bytes, (image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes))));
   return image;

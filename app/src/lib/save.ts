@@ -1,9 +1,10 @@
-// Saving what arrived, only when asked: a picture as a sticker, sound as it is, a clip as an mp4 once all of it is here, all through the
+// Saving what arrived, only when asked: a picture as a sticker, a document as the file it was, sound as it is, a clip as an mp4 once all of it is here, all through the
 // phone's share menu, and text as text.
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Share } from 'react-native';
 import video from '../../modules/steganoscope-video';
+import { documentFileName, fileBytes, isDocument, UTI } from './documents.ts';
 import { sticker } from './pictures.ts';
 import type { Item } from './receive.ts';
 import { join } from './segments.ts';
@@ -40,6 +41,12 @@ export type Saved = { share: () => Promise<unknown>; sticker?: string };
 
 export function prepareSave(item: Item): Saved {
   const { mime, name } = item.header, bytes = () => join(soundView(item).parts as Uint8Array[]);
+  if (isDocument(mime)) {  // only the file as it was sent, and only once all of it is here
+    const whole = fileBytes(item);
+    if (!whole) throw new Error('The whole document has to arrive first.');
+    const uri = keep(documentFileName(name, mime), whole);
+    return { share: () => Sharing.shareAsync(uri, { mimeType: mime, UTI: UTI[mime] }) };
+  }
   if (mime.startsWith('text/')) return { share: () => Share.share({ message: new TextDecoder().decode(bytes()) }) };
   if (mime.startsWith('image/')) {
     const uri = keep('sticker.png', sticker(item));
