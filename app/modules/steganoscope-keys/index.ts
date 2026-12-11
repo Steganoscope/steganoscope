@@ -14,7 +14,7 @@ export type Keys = {
   // signature. Anything malformed gives false; it does not throw.
   verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): Promise<boolean>;
   // True when the key lives in the Secure Enclave, StrongBox or the trusted environment; false when there is none
-  // (the iOS Simulator, for one).
+  // (a device without one, or a Simulator that does not offer it).
   isHardware(): Promise<boolean>;
 };
 
