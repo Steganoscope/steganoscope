@@ -55,6 +55,15 @@ export const icons = {
   sharp: { ios: 'sparkles', android: 'auto_awesome' },
   zoom: { ios: 'plus.magnifyingglass', android: 'zoom_in' },
   back: { ios: 'chevron.left', android: 'arrow_back' },
+  gauge: { ios: 'speedometer', android: 'speed' },
+  down: { ios: 'arrow.down', android: 'arrow_downward' },
+  up: { ios: 'arrow.up', android: 'arrow_upward' },
+  gridMany: { ios: 'square.grid.3x3.fill', android: 'apps' },
+  gridFew: { ios: 'square.grid.2x2.fill', android: 'grid_view' },
+  right: { ios: 'arrow.right', android: 'arrow_forward' },
+  hole: { ios: 'square.dashed', android: 'check_box_outline_blank' },
+  begin: { ios: 'backward.end.fill', android: 'skip_previous' },
+  done: { ios: 'checkmark.circle', android: 'check_circle' },
 } satisfies Record<string, SymbolViewProps['name']>;
 export type Icon = keyof typeof icons;
 

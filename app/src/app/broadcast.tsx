@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkImage } from '@shopify/react-native-skia';
 import { Greeters } from '../components/Greeters.tsx';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
+import { Said } from '../components/Said.tsx';
 import { Slider } from '../components/Slider.tsx';
 import { useSending } from '../components/useFeedback.ts';
 import { useHello } from '../components/useHello.ts';
@@ -146,10 +147,16 @@ export default function Broadcast() {
   // disturb the transfer); where those are measured.
   const hello = useHello(false);
   // Reading phones can say, by sound, how it is going; the sliders follow what they ask for (never past what was set here).
+  const [ghosted, setGhosted] = useState({ speed: 0, density: 0 }); // when a reading phone last moved each slider
   const feedback = useSending({
     sender, recent, still, pieces: content?.segments.length ?? 0, loop: takes_s,
     speed, density, hello,
-    levels: (s, d) => { setSpeed(s); if (blocks[d] !== undefined) setBlock(blocks[d]); },
+    levels: (s, d) => {
+      const now = Date.now();
+      setGhosted(g => ({ speed: s !== speed ? now : g.speed, density: d !== density ? now : g.density }));
+      setSpeed(s);
+      if (blocks[d] !== undefined) setBlock(blocks[d]);
+    },
   });
   const [free, setFree] = useState<{ stack: { x: number; y: number; w: number; h: number }; bottom: number } | null>(null);
   const measured = useRef({ stack: null as { x: number; y: number; w: number; h: number } | null, bottom: 0 });
@@ -169,7 +176,7 @@ export default function Broadcast() {
         <View style={[row, { width: track, opacity: still ? 0 : 1 }]} pointerEvents={still ? 'none' : 'auto'}
           accessibilityElementsHidden={still} importantForAccessibility={still ? 'no-hide-descendants' : 'auto'}>
           <SymbolView name={icons.slow} size={22} tintColor={grey} />
-          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={i => { setSpeed(i); feedback.setUser('speed', i); }}
+          <Slider label="Speed" valueText={`${SPEEDS[speed]} codes a second`} steps={SPEEDS.length} value={speed} onChange={i => { setSpeed(i); feedback.setUser('speed', i); }} ghost={ghosted.speed}
             zone={SPEEDS.map(s => over(s, bytesPerCode))} />
           <SymbolView name={icons.fast} size={22} tintColor={grey} />
         </View>
@@ -177,7 +184,7 @@ export default function Broadcast() {
           <View style={[row, { width: track }]}>
             <Squares across={3} />
             <Slider label="Density" valueText={`${blocks[density]} bytes a code`} steps={blocks.length} value={density}
-              onChange={i => { setBlock(blocks[i]); feedback.setUser('density', i); }} zone={blocks.map(b => over(SPEEDS[speed], b))} />
+              onChange={i => { setBlock(blocks[i]); feedback.setUser('density', i); }} ghost={ghosted.density} zone={blocks.map(b => over(SPEEDS[speed], b))} />
             <Squares across={5} />
           </View>
         )}
@@ -195,7 +202,9 @@ export default function Broadcast() {
         ) : null}
         </View>
       </View>
-      <Greeters roster={hello.roster} place={free ? { width, height: free.bottom, avoid: free.stack, top: inset.top } : null} />
+      <Greeters roster={hello.roster} says={feedback.say} place={free ? { width, height: free.bottom, avoid: free.stack, top: inset.top } : null} />
+      {/* What the reading phone just said, above the code and never over it. */}
+      {free && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: Math.max(inset.top + 4, free.stack.y - 64), alignItems: 'center' }}><Said say={feedback.say} plate={false} ink={grey} /></View>}
       <RoundButton icon="stop" title="Stop" onPress={stop} />
     </View>
   );

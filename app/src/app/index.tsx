@@ -20,6 +20,7 @@ import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
 import { useReading } from '../components/useFeedback.ts';
+import { Said } from '../components/Said.tsx';
 import { useHello } from '../components/useHello.ts';
 import { saved, useKnown } from '../components/useKnown.ts';
 import { vouchFor } from '../components/useVouch.ts';
@@ -236,6 +237,8 @@ export default function Camera() {
         </View>
       </View>
       {!asking && !preparing && <Hint hint={hint} />}
+      {/* What this phone just told the sender, as the sender sees it: the same picture, over what is read. The shield stays where it is. */}
+      {!asking && <View pointerEvents="none" style={StyleSheet.absoluteFill}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Said say={reading.say} plate ink="#FFFFFF" /></View></View>}
       {sticker && (
         <View style={styles.preview} pointerEvents="none">
           <Image source={{ uri: sticker }} style={{ width: 300, height: 260, transform: [{ rotate: '-4deg' }] }} resizeMode="contain" accessibilityLabel="Your sticker" />
