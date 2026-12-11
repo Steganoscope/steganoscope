@@ -30,7 +30,15 @@ test('the core has the limits of the spec', () => {
 test('the units have the tags of the spec', () => {
   const [plain, sealed] = p.units.tags;
   assert.deepEqual([plain.name, sealed.name], ['plain', 'sealed']);
-  assert.match(source('containers.cpp'), new RegExp(`UNIT_PLAIN = ${plain.tag}, UNIT_SEALED = ${sealed.tag};`));
+  const { flag } = p.units.signed;
+  assert.match(source('containers.cpp'), new RegExp(`UNIT_PLAIN = ${plain.tag}, UNIT_SEALED = ${sealed.tag}, UNIT_SIGNED = 0x${flag.toString(16)};`));
+  assert.equal(flag & (plain.tag | sealed.tag), 0, 'the flag is a bit no tag uses');
+});
+
+test('the core has the signature and key sizes of the spec', () => {
+  const l = p.header.limits;
+  assert.match(source('containers.hpp'), new RegExp(`SIGNATURE = ${p.units.signed.signature}, MAX_SENDER_KEY = ${l['max-sender']}, MAX_CERTIFICATE = ${l['max-certificate']};`));
+  assert.equal(l.key, 32);
 });
 
 test('the densest notch of the broadcast slider is the most a code may hold', () => {

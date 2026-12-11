@@ -27,12 +27,23 @@
   a user name in them and without unusual characters. A tap opens a sheet with the whole address, and a
   host in letters from another alphabet is marked; the phone's browser opens it only when asked.
 
+- **Pieces of a signed broadcast are checked against its key.** The sending phone makes a key for each
+  broadcast and signs every piece with it; its own key, kept in the phone's secure hardware and never leaving
+  it, vouches for that key once. A piece that was changed, moved to another broadcast or made by someone without
+  the key is dropped like a damaged one, and a broadcast that says it is signed is refused if its pieces are not. The
+  receiving phone checks that vouching and shows a small badge with a creature drawn from the sender's key,
+  or a dashed grey badge when there is nothing to check. Nothing about the sender is stored.
+
 ## What is not protected
 
 - **A broadcast is not private.** Anyone who can see the screen can record it, and anyone with
   Steganoscope can open it. Sealing with the app key only keeps other QR readers from reading it: the
   key is inside the app and can be extracted from it.
-- **Content is not authenticated.** The app cannot tell who made a broadcast.
+- **The sender is not identified.** A signature shows that the pieces of a broadcast belong together and were
+  made with a key that a phone vouches for, not who holds the phone: anyone with the app has a key and a
+  creature, and someone can make keys until one looks like another's. A recording of a signed broadcast, shown
+  again, is signed as the original was. A broadcast from a phone without secure hardware, or from a build
+  that does not sign, has no signature, and is drawn the same way with a different badge.
 - **Size and timing** of a broadcast are visible to anyone who sees the screen.
 
 Report vulnerabilities privately, as described in `SECURITY.md`.

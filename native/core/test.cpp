@@ -78,13 +78,14 @@ struct Case {
   uint32_t density = 0;
   bool sent = false;  // a sender must show exactly these codes, and not only a receiver follow them
   Header header;
+  std::optional<Signing> signing;
   std::vector<Bytes> segments;
   std::vector<std::string> codes;
 };
 
 static void runCase(const Case &c) {
   if (c.name.empty()) return;
-  Sender tx(c.id, c.header, c.segments, c.key ? &*c.key : nullptr);
+  Sender tx(c.id, c.header, c.segments, c.key ? &*c.key : nullptr, REPAIR, {}, c.signing ? &*c.signing : nullptr);
   for (size_t i = 0; c.sent && i < c.codes.size(); i++) CHECK(tx.next(c.density) == c.codes[i], "transfer " + c.name + ": code " + std::to_string(i));
   StreamReceiver rx({Key{}, c.key.value_or(Key{})});
   Header got;
@@ -97,6 +98,12 @@ static void runCase(const Case &c) {
   }
   const bool whole = c.segments.size() == 1 && got.segments == 0;
   CHECK(rx.complete() && got.name == c.header.name && got.mime == c.header.mime, "transfer " + c.name + ": opens");
+  {
+    const TransferKey k = c.signing ? transferKeyOf(c.signing->seed) : TransferKey{};
+    const Bytes want = c.signing ? Bytes(k.begin(), k.end()) : Bytes{};
+    CHECK(got.sender == (c.signing ? c.signing->sender : Bytes{}) && got.certificate == (c.signing ? c.signing->certificate : Bytes{}) && got.key == want,
+          "transfer " + c.name + ": names its sender");
+  }
   CHECK(whole ? got.content == c.segments[0] : parts.size() == c.segments.size(), "transfer " + c.name + ": has everything");
   for (size_t i = 0; !whole && i < c.segments.size(); i++) CHECK(parts[uint32_t(i + 1)] == c.segments[i], "transfer " + c.name + ": segment " + std::to_string(i + 1));
   checked++;
@@ -151,18 +158,19 @@ static void runFile(const char *path) {
       const auto derived = hmacSha256(key.data(), 32, reinterpret_cast<const uint8_t *>("steganoscope enc"), 16);
       CHECK(Bytes(derived.begin(), derived.end()) == enc, "aead: the key derived");
       aead(enc, nonce, ad, plain, sealed, "aead");
-    } else if (kind == "header") {  // packed, name, mime, segments, width, height, levels ("-" for none), wave, content
+    } else if (kind == "header") {  // packed, name, mime, segments, width, height, levels ("-" for none), sender, key, certificate, wave, content
       checked++;
       Header h;
       const Bytes packed = field(ls);
       h.name = text(ls), h.mime = text(ls);
       ls >> h.segments >> h.width >> h.height >> h.levels;
       if (h.levels == "-") h.levels.clear();
+      h.sender = field(ls), h.key = field(ls), h.certificate = field(ls);
       h.wave = field(ls), h.content = field(ls);
       CHECK(packHeader(h) == packed, "header " + h.name + ": packing");
       const Header o = openHeader(packed);
       CHECK(o.name == h.name && o.mime == h.mime && o.segments == h.segments && o.width == h.width && o.height == h.height && o.levels == h.levels &&
-                o.wave == h.wave && o.content == h.content,
+                o.sender == h.sender && o.key == h.key && o.certificate == h.certificate && o.wave == h.wave && o.content == h.content,
             "header " + h.name + ": opening");
     } else if (kind == "unit") {  // key or -, transfer, position, plain, sealed
       checked++;
@@ -175,7 +183,21 @@ static void runFile(const char *path) {
       const Key key = keyOf(k);
       CHECK(sealUnit(k.empty() ? nullptr : &key, id, position, plain) == sealed, "unit " + std::to_string(position) + ": sealing");
       CHECK(openUnit(sealed, {Key{}, key}, id, position) == plain, "unit " + std::to_string(position) + ": opening");
-    } else if (kind == "transfer") {  // name, key or -, transfer, density, then the header as for `header`
+    } else if (kind == "signed") {  // seed, transfer, position, sealed unit, signed unit
+      checked++;
+      const Bytes sd = field(ls), t = field(ls);
+      uint32_t position;
+      ls >> position;
+      const Bytes sealed = field(ls), expect = field(ls);
+      std::array<uint8_t, 32> seed;
+      std::copy_n(sd.begin(), 32, seed.begin());
+      TransferId id{};
+      std::copy_n(t.begin(), 8, id.begin());
+      const Bytes got = signUnit(transferSecretOf(seed), id, position, sealed);
+      CHECK(got == expect, "signed unit " + std::to_string(position) + ": signing");
+      const TransferKey k = transferKeyOf(seed);
+      CHECK(checkUnit(k, id, position, expect) == sealed, "signed unit " + std::to_string(position) + ": checking");
+    } else if (kind == "transfer") {  // name, key or -, transfer, density, then the header as for `header` up to wave, then seed, sender, certificate
       runCase(current);
       current = Case();
       std::string name;
@@ -189,6 +211,13 @@ static void runFile(const char *path) {
       ls >> current.header.width >> current.header.height >> current.header.levels;
       if (current.header.levels == "-") current.header.levels.clear();
       current.header.wave = field(ls);
+      const Bytes seed = field(ls);  // the per-transfer seed, the sender and its certificate; "-" for a transfer that is not signed
+      Signing sg;
+      sg.sender = field(ls), sg.certificate = field(ls);
+      if (!seed.empty()) {
+        std::copy_n(seed.begin(), 32, sg.seed.begin());
+        current.signing = sg;
+      }
     } else if (kind == "segment") {
       current.segments.push_back(unhex(rest));
     } else if (kind == "code") {
@@ -232,16 +261,16 @@ static void adverseUnits() {
     CHECK(!error([&] { openUnit(bad, {}, id, 0); }).empty(), "plain: changed byte " + std::to_string(i) + " accepted");
   }
   for (const std::string name : {"%", "%4", "%ZZ", "%FF", "%C0%AF"}) {
-    const std::string line = "text/plain " + name + " 0 0 0 0 -\n";
+    const std::string line = "text/plain " + name + " 0 0 0 0 - - - -\n";
     CHECK(error([&] { openHeader(Bytes(line.begin(), line.end())); }) == "malformed container", "header: accepted the name " + name);
   }
-  for (const std::string &rest : std::vector<std::string>{" 0 0 0 0 -", "x 0 0 0 0 -", "1 0 0 -", "12345678 0 0 0 0 -", "0 0 0 0 A", "0 0 0 0 0G", "0 0 0 0 " + std::string(130, 'A'), "0 0 0 0 -x"}) {
+  for (const std::string &rest : std::vector<std::string>{" 0 0 0 0 - - - -", "x 0 0 0 0 - - - -", "1 0 0 -", "12345678 0 0 0 0 - - - -", "0 0 0 0 - - - A", "0 0 0 0 - - - 0G", "0 0 0 0 - - - " + std::string(130, 'A'), "0 0 0 0 - - - -x"}) {
     const std::string line = "text/plain n " + rest + "\n";
     CHECK(!error([&] { openHeader(Bytes(line.begin(), line.end())); }).empty(), "header: accepted " + rest);
   }
   // What `levels` may hold: letters, digits, colons, commas and dots, at most 200 of them; "-" says there are none.
   for (const std::string &levels : std::vector<std::string>{"a/b", "a#b", std::string(201, '1'), "a\"b", "1;2"}) {
-    const std::string line = "image/webp n 3 0 0 " + levels + " -\n";
+    const std::string line = "image/webp n 3 0 0 " + levels + " - - - -\n";
     CHECK(error([&] { openHeader(Bytes(line.begin(), line.end())); }) == "malformed container", "header: accepted the levels " + levels.substr(0, 20));
     Header h{"n", "image/webp", 3};
     h.levels = levels;
@@ -256,7 +285,7 @@ static void adverseUnits() {
     CHECK(openHeader(packHeader(h)).levels == h.levels, "header: 200 characters of levels are allowed");
     CHECK(openHeader(packHeader(Header{"p.webp", "image/webp", 3})).levels.empty(), "header: no levels is none");
   }
-  const std::string odd = "xx  0 0 0 0 -\n";
+  const std::string odd = "xx  0 0 0 0 - - - -\n";
   const Header o = openHeader(Bytes(odd.begin(), odd.end()));
   CHECK(o.mime == "application/octet-stream" && o.name == "file", "header: an odd type is not passed on, an empty name is called file");
   CHECK(!error([] { openHeader(Bytes{'a', ' ', 'b', '\n'}); }).empty() && !error([] { openHeader(noise(40, 3)); }).empty(), "header: nonsense refused");
@@ -805,6 +834,271 @@ static void streaming() {
   }
 }
 
+// ---- Signing ----------------------------------------------------------------------------------
+// The phone's own key is a stand-in here: the real one is in secure hardware and the core never touches it, only its
+// public key and the certificate it makes, which are bytes to the core. Ed25519 serves to play it.
+
+struct Phone {
+  uint8_t secret[64], pub[32];
+};
+static Phone phoneOf(uint8_t n) {
+  Phone p;
+  uint8_t seed[32];
+  std::fill(seed, seed + 32, n);
+  crypto_eddsa_key_pair(p.secret, p.pub, seed);
+  return p;
+}
+static Signing signedBy(const Phone &p, const TransferId &id, uint8_t n) {
+  Signing s;
+  s.seed.fill(n);
+  const Bytes message = certificateMessage(id, transferKeyOf(s.seed));
+  uint8_t signature[64];
+  crypto_eddsa_sign(signature, p.secret, message.data(), message.size());
+  s.sender.assign(p.pub, p.pub + 32);
+  s.certificate.assign(signature, signature + 64);
+  return s;
+}
+// What the platform does with a header: whether the sender's key vouches for the transfer's key.
+static bool vouches(const Header &h, const TransferId &id) {
+  if (h.sender.size() != 32 || h.key.size() != 32 || h.certificate.size() != 64) return false;
+  TransferKey key{};
+  std::copy(h.key.begin(), h.key.end(), key.begin());
+  const Bytes message = certificateMessage(id, key);
+  return !message.empty() && crypto_eddsa_check(h.certificate.data(), h.sender.data(), message.data(), message.size()) == 0;
+}
+static uint32_t unitOf(const std::string &code) {
+  size_t a = code.find('/');
+  a = code.find('/', a + 1);
+  return uint32_t(std::stoul(code.substr(a + 1)));
+}
+template <class F>
+static bool throws(F f) {
+  try {
+    f();
+  } catch (const std::exception &) {
+    return true;
+  }
+  return false;
+}
+
+static void signing() {
+  const Phone alice = phoneOf(1), mallory = phoneOf(2);
+  const TransferId id{1, 2, 3, 4, 5, 6, 7, 8}, other{8, 7, 6, 5, 4, 3, 2, 1};
+  const Key key = keyOf(Bytes(32, 0x42));
+  std::array<uint8_t, 32> seed, seed2;
+  seed.fill(7);
+  seed2.fill(8);
+
+  {  // The transfer's own key, and what the sender's key vouches for
+    uint8_t secret[64], pub[32];
+    auto copy = seed;
+    crypto_eddsa_key_pair(secret, pub, copy.data());
+    const TransferKey a = transferKeyOf(seed);
+    CHECK(std::equal(a.begin(), a.end(), pub), "signing: the transfer's key is the public key of its seed");
+    CHECK(transferKeyOf(seed2) != a, "signing: another seed gives another key");
+    const Bytes m = certificateMessage(id, a);
+    CHECK(m.size() > 40 && m == certificateMessage(id, a), "signing: the certificate's message is always the same for the same transfer and key");
+    CHECK(m != certificateMessage(other, a) && m != certificateMessage(id, transferKeyOf(seed2)), "signing: and differs with the transfer and with the key");
+  }
+
+  {  // A unit signed, and what undoes it
+    const TransferKey tk = transferKeyOf(seed);
+    const Bytes plain = noise(300, 3), sealed = sealUnit(&key, id, 5, plain);
+    const Bytes signedUnit = signUnit(transferSecretOf(seed), id, 5, sealed);
+    CHECK(isSigned(signedUnit) && !isSigned(sealed) && signedUnit.size() == sealed.size() + SIGNATURE, "signing: a signed unit says so and is a signature longer");
+    const Bytes back = checkUnit(tk, id, 5, signedUnit);
+    CHECK(openUnit(back, {key}, id, 5) == plain, "signing: what a signed unit holds opens as before");
+    const auto flipped = [&](size_t at) {
+      Bytes c = signedUnit;
+      c[at] ^= 1;
+      return c;
+    };
+    CHECK(throws([&] { checkUnit(tk, id, 5, flipped(signedUnit.size() - 1)); }), "signing: a changed signature is refused");
+    CHECK(throws([&] { checkUnit(tk, id, 5, flipped(signedUnit.size() - SIGNATURE - 1)); }), "signing: a changed unit is refused");
+    CHECK(throws([&] { checkUnit(tk, id, 5, flipped(0)); }), "signing: a changed first byte is refused");
+    CHECK(throws([&] { checkUnit(tk, id, 6, signedUnit); }), "signing: a unit moved to another position is refused");
+    CHECK(throws([&] { checkUnit(tk, other, 5, signedUnit); }), "signing: a unit moved to another transfer is refused");
+    CHECK(throws([&] { checkUnit(transferKeyOf(seed2), id, 5, signedUnit); }), "signing: a unit signed with another key is refused");
+    CHECK(throws([&] { checkUnit(tk, id, 5, sealed); }), "signing: an unsigned unit is refused where one is signed");
+    CHECK(throws([&] { checkUnit(tk, id, 5, Bytes(signedUnit.begin(), signedUnit.begin() + SIGNATURE)); }), "signing: a unit shorter than its signature is refused");
+    CHECK(throws([&] { checkUnit(tk, id, 5, Bytes()); }), "signing: an empty unit is refused");
+  }
+
+  {  // The header carries who vouches
+    Header h{"a.txt", "text/plain"};
+    h.sender = Bytes(33, 0xAB);
+    h.key = Bytes(32, 0xEF);
+    h.certificate = Bytes(64, 0xCD);
+    const Header back = openHeader(packHeader(h));
+    CHECK(back.sender == h.sender && back.key == h.key && back.certificate == h.certificate, "signing: a header carries the sender's key, the transfer's key and the certificate");
+    const Header plain = openHeader(packHeader(Header{"a.txt", "text/plain"}));
+    CHECK(plain.sender.empty() && plain.key.empty() && plain.certificate.empty(), "signing: and a header without them has none");
+    Header onlyKey{"a.txt", "text/plain"};
+    onlyKey.key = Bytes(32, 1);
+    CHECK(openHeader(packHeader(onlyKey)).key == onlyKey.key, "signing: a transfer's key may stand without a sender");
+    const auto with = [&](auto change) {
+      Header x = h;
+      change(x);
+      return x;
+    };
+    CHECK(throws([&] { packHeader(with([](Header &x) { x.key = Bytes(31, 1); })); }), "signing: a transfer key of the wrong size is not packed");
+    CHECK(throws([&] { packHeader(with([](Header &x) { x.sender = Bytes(MAX_SENDER_KEY + 1, 1); })); }), "signing: a sender key too long is not packed");
+    CHECK(throws([&] { packHeader(with([](Header &x) { x.certificate = Bytes(MAX_CERTIFICATE + 1, 1); })); }), "signing: a certificate too long is not packed");
+    CHECK(throws([&] { packHeader(with([](Header &x) { x.certificate.clear(); })); }), "signing: a sender without a certificate is not packed");
+    CHECK(throws([&] { packHeader(with([](Header &x) { x.sender.clear(); })); }), "signing: a certificate without a sender is not packed");
+    CHECK(!throws([&] { packHeader(with([](Header &x) { x.sender = Bytes(MAX_SENDER_KEY, 1); x.certificate = Bytes(MAX_CERTIFICATE, 1); })); }), "signing: the longest of each is packed");
+    // And what is not that on arrival is refused.
+    const Bytes packed = packHeader(h);
+    const std::string line(packed.begin(), packed.end());
+    const auto cut = [&](const std::string &hexed, const std::string &by) {
+      std::string t = line;
+      const size_t at = t.find(hexed);
+      if (at == std::string::npos) return packed;  // the header does not carry it: nothing is changed, and nothing will be refused
+      t.replace(at, hexed.size(), by);
+      return Bytes(t.begin(), t.end());
+    };
+    const std::string keyHex = hex(h.key.data(), h.key.size()), senderHex = hex(h.sender.data(), h.sender.size());
+    CHECK(throws([&] { openHeader(cut(keyHex, keyHex.substr(2))); }), "signing: a transfer key of the wrong size is refused on arrival");
+    CHECK(throws([&] { openHeader(cut(keyHex, std::string(keyHex.size(), 'z'))); }), "signing: a key that is not hexadecimal is refused");
+    CHECK(throws([&] { openHeader(cut(senderHex, senderHex + std::string(2 * MAX_SENDER_KEY, 'A'))); }), "signing: a sender key too long is refused on arrival");
+  }
+
+  // A signed transfer, as it arrives
+  std::vector<Bytes> segments;
+  for (uint32_t i = 0; i < 6; i++) segments.push_back(noise(3000, 20 + i));
+  const Header picture{"photo.webp", "image/webp", 0, 100, 100};
+  struct Got {
+    Header header;
+    std::map<uint32_t, Bytes> segments;
+    int codes = 0, failed = 0, opened = 0;
+  };
+  // Feeds what `next` gives (and `want` lets through) until the receiver has everything or `most` codes have gone.
+  const auto feed = [](StreamReceiver &rx, auto next, auto want, int most) {
+    Got got;
+    while (!rx.complete() && got.codes < most) {
+      const std::string code = next();
+      if (!want(code)) { got.codes++; continue; }
+      const Arrived a = rx.push(code, ++got.codes * 66.0);
+      if (a.status == Arrived::Failed) got.failed++;
+      if (a.status != Arrived::Opened) continue;
+      got.opened++;
+      if (a.header) got.header = *a.header;
+      else got.segments[a.unit] = a.data;
+    }
+    return got;
+  };
+  const auto any = [](const std::string &) { return true; };
+  const auto intact = [&](const Got &got) {
+    bool ok = got.segments.size() == segments.size();
+    for (uint32_t i = 0; ok && i < segments.size(); i++) ok = got.segments.at(i + 1) == segments[i];
+    return ok;
+  };
+  const Signing sa = signedBy(alice, id, 11);
+
+  for (const Key *k : {&key, static_cast<const Key *>(nullptr)}) {
+    Sender tx(id, picture, segments, k, REPAIR, {}, &sa);
+    StreamReceiver rx({key});
+    const Got got = feed(rx, [&] { return tx.next(700); }, any, 5000);
+    CHECK(rx.complete() && intact(got) && got.failed == 0, "signing: a signed transfer arrives whole");
+    CHECK(got.header.sender == sa.sender && got.header.certificate == sa.certificate && got.header.key.size() == 32, "signing: with who vouches for it in its header");
+    CHECK(vouches(got.header, id), "signing: and the sender's key does vouch for it");
+  }
+  {  // An unsigned transfer is as before
+    Sender tx(id, picture, segments, &key);
+    StreamReceiver rx({key});
+    const Got got = feed(rx, [&] { return tx.next(700); }, any, 5000);
+    CHECK(rx.complete() && intact(got) && got.header.key.empty() && !vouches(got.header, id), "signing: an unsigned transfer still arrives, and nobody vouches for it");
+  }
+  // What is refused
+  const Signing sm = signedBy(mallory, id, 22);
+  const auto headerOnly = [](const std::string &c) { return unitOf(c) == 0; };
+  const auto segmentsOnly = [](const std::string &c) { return unitOf(c) != 0; };
+  {  // A header copied by someone else, then their own segments under it
+    Sender real(id, picture, segments, &key, REPAIR, {}, &sa);
+    std::vector<Bytes> forged = segments;
+    for (Bytes &f : forged) f = noise(f.size(), 99);
+    Sender fake(id, picture, forged, &key, REPAIR, {}, &sm);
+    StreamReceiver rx({key});
+    feed(rx, [&] { return real.next(700); }, headerOnly, 200);
+    CHECK(rx.header() && rx.header()->sender == sa.sender, "refusal: the receiver holds the real header");
+    const Got got = feed(rx, [&] { return fake.next(700); }, segmentsOnly, 3000);
+    CHECK(got.opened == 0 && got.failed > 0 && !rx.complete(), "refusal: segments signed by another key under a real header open nothing");
+  }
+  {  // Someone with the app's key seals their own content, but cannot sign it
+    std::vector<Bytes> forged = segments;
+    for (Bytes &f : forged) f = noise(f.size(), 98);
+    Sender real(id, picture, segments, &key, REPAIR, {}, &sa);
+    Sender fake(id, picture, forged, &key);
+    StreamReceiver rx({key});
+    feed(rx, [&] { return real.next(700); }, headerOnly, 200);
+    const Got got = feed(rx, [&] { return fake.next(700); }, segmentsOnly, 3000);
+    CHECK(got.opened == 0 && got.failed > 0 && !rx.complete(), "refusal: an unsigned segment is refused where the header says all are signed");
+  }
+  {  // The other way: a signed segment where the header says nothing is signed
+    Sender plain(id, picture, segments, &key);
+    Sender real(id, picture, segments, &key, REPAIR, {}, &sa);
+    StreamReceiver rx({key});
+    feed(rx, [&] { return plain.next(700); }, headerOnly, 200);
+    CHECK(rx.header() && rx.header()->key.empty(), "refusal: the receiver holds a header that signs nothing");
+    const Got got = feed(rx, [&] { return real.next(700); }, segmentsOnly, 3000);
+    CHECK(got.opened == 0 && got.failed > 0, "refusal: a signed segment is refused where the header signs nothing");
+  }
+  {  // A unit of one transfer, called by the name of another
+    Sender otherTx(other, picture, segments, &key, REPAIR, {}, &sa);
+    Sender real(id, picture, segments, &key, REPAIR, {}, &sa);
+    StreamReceiver rx({key});
+    feed(rx, [&] { return real.next(700); }, headerOnly, 200);
+    const std::string from = hex(other.data(), other.size()), to = hex(id.data(), id.size());
+    const Got got = feed(rx, [&] {
+      std::string c = otherTx.next(700);
+      const size_t at = c.find(from);
+      if (at != std::string::npos) c.replace(at, from.size(), to);
+      return c;
+    }, segmentsOnly, 3000);
+    CHECK(got.opened == 0 && got.failed > 0, "refusal: a unit of another transfer, renamed, opens nothing");
+  }
+  {  // The certificate of one transfer does not stand for another
+    Header h = openHeader(packHeader(Header{"x", "text/plain"}));
+    const Signing other2 = signedBy(alice, other, 33);
+    h.sender = other2.sender;
+    h.certificate = other2.certificate;
+    const TransferKey tk = transferKeyOf(sa.seed);
+    h.key.assign(tk.begin(), tk.end());
+    CHECK(!vouches(h, id), "refusal: a certificate made for one transfer's key does not vouch for another's");
+    const Signing mine = signedBy(alice, id, 11);
+    h.sender = mine.sender;
+    h.certificate = mine.certificate;
+    CHECK(vouches(h, id) && !vouches(h, other), "refusal: and one made for this transfer vouches for it alone");
+    h.sender = Bytes(alice.pub, alice.pub + 32);
+    h.sender[0] ^= 1;
+    CHECK(!vouches(h, id), "refusal: a certificate does not vouch under another sender's key");
+  }
+  {  // Signed segments cannot be opened before the header says whose they are
+    Sender tx(id, picture, segments, &key, REPAIR, {}, &sa);
+    StreamReceiver rx({key});
+    const Got early = feed(rx, [&] { return tx.next(700); }, segmentsOnly, 400);
+    CHECK(early.opened == 0 && !rx.header(), "refusal: signed segments wait for the header");
+    const Got rest = feed(rx, [&] { return tx.next(700); }, any, 6000);
+    CHECK(rx.complete() && rest.header.key.size() == 32, "refusal: and arrive once it is there");
+  }
+  {  // Bounds on the sender
+    const auto refused = [&](const Signing &s, size_t size) {
+      return throws([&] { Sender tx(id, Header{"x", "application/octet-stream"}, {Bytes(size)}, nullptr, REPAIR, {}, &s); });
+    };
+    CHECK(!refused(sa, MAX_UNIT - 64 - SIGNATURE), "bounds: a segment that fits a unit once signed is accepted");
+    CHECK(refused(sa, MAX_UNIT - 64), "bounds: a segment that fits a unit, but not once signed, is refused");
+    Signing wrong = sa;
+    wrong.sender = Bytes(MAX_SENDER_KEY + 1, 1);
+    CHECK(refused(wrong, 10), "bounds: a sender key too long is refused");
+    wrong = sa;
+    wrong.certificate = Bytes(MAX_CERTIFICATE + 1, 1);
+    CHECK(refused(wrong, 10), "bounds: a certificate too long is refused");
+    wrong = sa;
+    wrong.certificate.clear();
+    CHECK(refused(wrong, 10), "bounds: a sender with no certificate is refused");
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "no vectors file\n"); return 2; }
   for (int i = 1; i < argc; i++) runFile(argv[i]);
@@ -815,6 +1109,7 @@ int main(int argc, char **argv) {
   retune();
   senderBounds();
   streaming();
+  signing();
   smallPieces();
   sameGrid();
 

@@ -8,7 +8,7 @@ This page explains them. The key words MUST, MUST NOT, SHOULD and MAY are used a
 The protocol identifier is `STG` followed by the first six hexadecimal digits, in upper case, of
 SHA-256 over the canonical JSON (RFC 8785) of `parameters`. Any change to the parameters gives a new
 identifier, and a receiver ignores codes that carry another one instead of misreading them. The
-current identifier is `STG800C8F`.
+current identifier is `STG7A8B7F`.
 
 ## Overview
 
@@ -83,10 +83,13 @@ other QR readers. This is not confidentiality: the key can be extracted from the
 sealed too, so the type and name of the content stay inside the seal. Sealing does not hide the size
 or the timing of a transfer.
 
+**Signed.** A unit of a signed transfer has the flag 0x80 set on its tag and 64 bytes at its end, the signature of the
+transfer's own key; see Signing under Header. Plain and sealed units are signed alike.
+
 ## Header
 
 The header is one line of text and then the content, if it is short, or a preview. It gives the media type, a
-name, the number of segments, two sizes, the *levels* and the loudness:
+name, the number of segments, two sizes, the *levels*, the three fields of the signing (below) and the loudness:
 
 | Content | width | height | levels | wave |
 |---|---|---|---|---|
@@ -158,6 +161,26 @@ about 800 bytes, so that a receiver that joins at any point can show how the tex
 arrived stands as a gap of about the size its share of those bytes would be. The pieces themselves are the segments, in
 order, and the whole text is their bytes put together.
 
+**Signing.** A transfer may be signed, so that a receiver can tell that its pieces belong together and were made
+with a key that a phone vouches for. The sender makes a key for that transfer alone (EdDSA over Edwards25519 with
+BLAKE2b, a public key of 32 bytes) and signs every unit with it: the unit's tag gets the flag 0x80, and the unit
+ends in 64 bytes that sign the text `steganoscope unit`, the transfer, the position and the unit as it stands, flag
+set, without the signature. The header names that key (`key`), the public key of the sender's phone (`sender`, a
+P-256 key of 33 bytes compressed or 65 uncompressed) and `certificate`: the phone's signature, 64 bytes as r then s
+(at most 72 are allowed), over the text `steganoscope certificate`, the transfer and the transfer's key. The phone's
+key is made in secure hardware (the Secure Enclave on iPhone, StrongBox or the trusted environment on Android), is
+never exported, and is used once for a transfer; the throwaway key signs the units, so signing costs one use of the
+hardware and 64 bytes a unit. A header names all three fields, or none and the transfer is not signed.
+
+The core checks every unit against `key` and takes `sender` and `certificate` as bytes; whether the certificate
+checks against `sender` is for the platform, which holds P-256. A receiver MUST open the header first and check it
+against the key it names, MUST hold the other units until the header is known, and MUST check a unit's signature
+before opening it. A unit whose signature does not check is dropped, as noise is. A unit is signed if and only if its
+header names a key: a signed unit under a header with none, or an unsigned unit under a header with one, fails the
+transfer. A signature shows that a unit belongs to the transfer and was made with the key the header names; the
+certificate shows that the phone behind `sender` vouched for that key. Neither says who holds the phone, and a
+recording of a signed transfer shown again is as signed as the original.
+
 A receiver MUST treat a type that is not valid as `application/octet-stream`, and bound every number to
 seven digits. Content is data: it MUST NOT be run or rendered as active content, whatever its type. It
 is not compressed, because pictures and sound already are.
@@ -200,6 +223,9 @@ These are what the app does; none of it is needed for a receiver to work.
   than the sound alone would make it. The pieces of the lowest rung also get half as much spare again as the rest, since a
   listener starts from that rung and waits at a piece of it that has not come. Every segment is named at
   least once and at most eight times for each segment there is.
+- A signed transfer signs every unit before it is cut into codes, and the signature counts toward the unit's size, so a
+  unit of 64 KiB less 64 bytes is the most a signed transfer can carry in one. The key that signs is wiped once the
+  transfer is made.
 - Segments are at most 64 KiB, and a transfer at most 65,535 of them. Nothing else bounds the whole: how long it takes is up to the sender.
 
 ## Receiving
@@ -210,3 +236,5 @@ These are what the app does; none of it is needed for a receiver to work.
   or save it, is up to the app. Units still being received are held up to a fixed amount; past it, new
   ones wait for a later pass.
 - Joining late, it gets the segment being sent first and the beginning on the next pass.
+- Segments that arrive before the header are held, and are opened or refused once the header names the key they are
+  checked against.

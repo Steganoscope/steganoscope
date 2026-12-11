@@ -18,6 +18,12 @@ export interface ContentHeader {
   levels: string
   wave: ArrayBuffer
   content: ArrayBuffer
+  // Who vouches for the transfer: the key of the sender's phone, the transfer's own key, and the sender's signature
+  // over the transfer and that key. All empty for a transfer that is not signed. The core checks the units against
+  // `key`; whether `sender` signed `key` is for the platform to check (app/src/lib/vouch.ts).
+  sender: ArrayBuffer
+  key: ArrayBuffer
+  certificate: ArrayBuffer
 }
 
 // What one scanned string did: 'opened' brings the header (unit 0) or the data of one segment.
@@ -46,9 +52,19 @@ export interface TransferSender extends HybridObject<Native> {
   setRepair(repair: number): void
 }
 
+// The signing of one transfer: its own key, made afresh, and the identity it will have. The phone's key signs
+// `message()`, which names the transfer and its key, and `vouch` gives the core that signature.
+export interface TransferSigning extends HybridObject<Native> {
+  message(): ArrayBuffer
+  // `sender` is the phone's public key (33 bytes, compressed) and `certificate` its 64-byte signature of `message()`.
+  vouch(sender: ArrayBuffer, certificate: ArrayBuffer): void
+}
+
 export interface Transfer extends HybridObject<Native> {
   createReceiver(): TransferReceiver
+  createSigning(): TransferSigning
   // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
+  // With `signing`, vouched for, every unit is signed and the header names the phone's key; the transfer then has the signing's identity. Without it nothing is signed.
   // `levels` is how a picture's rungs are cut, and `preview` the small picture that travels in the header with it (both empty for what has none). `order` names the segments, from 0, in the order of a loop, a segment named twice being sent twice; empty: each once, in turn.
-  createSender(name: string, mime: string, width: number, height: number, levels: string, wave: ArrayBuffer, preview: ArrayBuffer, segments: ArrayBuffer[], order: number[], repair: number): TransferSender
+  createSender(name: string, mime: string, width: number, height: number, levels: string, wave: ArrayBuffer, preview: ArrayBuffer, segments: ArrayBuffer[], order: number[], repair: number, signing: TransferSigning | undefined): TransferSender
 }

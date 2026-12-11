@@ -7,7 +7,9 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, ActivityIndicator, PanResponder, Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { picture, type Part } from '../lib/pictures.ts';
+import { Badge } from './Badge.tsx';
 import { MuteButton, PauseButton } from './Controls.tsx';
+import { useVouch } from './useVouch.ts';
 import { LinkSheet } from './LinkSheet.tsx';
 import { glide } from '../lib/glide.ts';
 import { between, homography, locate, type Quad } from '../lib/quad.ts';
@@ -51,6 +53,7 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
 
   const fade = useAnimatedStyle(() => ({ opacity: withTiming(visible ? 1 : 0, { duration: 250 }) }), [visible]);
   const { mime, width } = item.header;
+  const vouch = useVouch(item);
   const scroller = useRef<Scroll | null>(null); // set by a text that scrolls
   const taps = useRef<Tap | null>(null);         // set by a text, to find a link under a tap
   const [opened, setOpened] = useState<string | null>(null);
@@ -153,10 +156,16 @@ export function Overlay({ item, target, visible, sound, muted, paused, onMute, o
             </Group>
           </Group>
         )}
+        {/* Upright, inside the lower-right corner of what is drawn (which reaches EDGE past the code). */}
+        {quad && vouch && (() => {
+          const k = EDGE / SIDE, x = quad[2].x + k * (quad[2].x - quad[0].x), y = quad[2].y + k * (quad[2].y - quad[0].y);
+          return <Group transform={[{ translateX: x - 26 }, { translateY: y - 8 }]}><Badge vouch={vouch} /></Group>;
+        })()}
       </Canvas>
       {/* What a screen reader says of it. */}
       <View accessible accessibilityLabel={mime.startsWith('image/') ? (complete(item) ? 'The received picture' : 'A picture is arriving')
         : mime.startsWith('audio/') ? `Sound, ${clock(width)} long` : clip ? `Video, ${clock(videoMs(item.header.levels, item.header.segments))} long` : `Message: ${spoken(item)}`} style={{ width: 1, height: 1 }} />
+      {vouch && <View accessible accessibilityLabel={vouch.signed ? "The sender's phone vouches for these pieces" : 'The sender has not vouched for these pieces'} style={{ width: 1, height: 1 }} />}
       {scrolls && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...pan.panHandlers} />}
       {drags && <View style={StyleSheet.absoluteFill} pointerEvents={visible ? 'auto' : 'none'} {...seekPan.panHandlers} />}
       {(mime.startsWith('audio/') || clip) && under && (

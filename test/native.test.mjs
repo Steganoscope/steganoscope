@@ -20,10 +20,11 @@ function specVectors() {
     ...v.base45.map(b => `base45 ${hex(b.text)} ${b.base45}`),
     ...v.systematic.map(m => `systematic ${m.seed} ${m.n} ${m.bits}`),
     `aead ${v.aead.key} ${v.aead['enc-key']} ${v.aead.nonce} ${v.aead.ad} ${v.aead.plain} ${v.aead.sealed}`,
-    ...v.headers.map(h => `header ${h.packed} ${h['name-hex']} ${hex(h.mime)} ${h.segments} ${h.width} ${h.height} ${h.levels} ${h.wave} ${h.content}`),
+    ...v.headers.map(h => `header ${h.packed} ${h['name-hex']} ${hex(h.mime)} ${h.segments} ${h.width} ${h.height} ${h.levels} ${h.sender} ${h.key} ${h.certificate} ${h.wave} ${h.content}`),
     ...v.units.map(u => `unit ${u['sealed-with-key'] ? v.key : '-'} ${v.transfer} ${u.position} ${u.bytes} ${u.unit}`),
+    ...v['signed-units'].map(u => `signed ${u.seed} ${v.transfer} ${u.position} ${u.sealed} ${u.signed}`),
     ...v.transfers.flatMap(t => [
-      `transfer ${t.name} ${v.key} ${v.transfer} ${t.density} ${t.sent ? 1 : 0} ${hex(t.header.name)} ${hex(t.header.mime)} ${t.header.width} ${t.header.height} ${t.header.levels} ${t.header.wave}`,
+      `transfer ${t.name} ${v.key} ${v.transfer} ${t.density} ${t.sent ? 1 : 0} ${hex(t.header.name)} ${hex(t.header.mime)} ${t.header.width} ${t.header.height} ${t.header.levels} ${t.header.wave} ${t.signing?.seed ?? '-'} ${t.signing?.sender ?? '-'} ${t.signing?.certificate ?? '-'}`,
       ...t.segments.map(s => `segment ${s}`),
       ...t.codes.map(c => `code ${c}`),
     ]),
