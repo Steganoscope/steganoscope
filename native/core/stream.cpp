@@ -4,6 +4,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "monocypher.h"
+
 namespace steganoscope {
 
 namespace {
@@ -61,7 +63,7 @@ TransferId transferOf(const std::string &hex) {
 // ---- Sender -----------------------------------------------------------------------------------
 
 Sender::Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair,
-               const std::vector<uint32_t> &order)
+               const std::vector<uint32_t> &order, const Signing *signing)
     : id_(hex(transfer.data(), transfer.size())), repair_(repair) {
   // Sound plays as it arrives, so its pieces come in short groups, which already bring each round soon; all else
   // spreads its spare over the whole loop, so that no unit is long without a code.
@@ -86,8 +88,22 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
   }
   header.segments = within ? 0 : uint32_t(segments.size());
   if (!ladder) header.content = within ? segments[0] : Bytes();
+  // A signed transfer: the transfer's own key signs every unit, and the header says whose it is.
+  TransferSecret secret{};
+  if (signing) {
+    if (signing->sender.size() > MAX_SENDER_KEY || signing->certificate.size() > MAX_CERTIFICATE || signing->sender.empty() != signing->certificate.empty())
+      throw std::invalid_argument("sender key or certificate out of range");
+    secret = transferSecretOf(signing->seed);
+    const TransferKey publicKey = transferKeyOf(signing->seed);
+    header.sender = signing->sender;
+    header.certificate = signing->certificate;
+    header.key.assign(publicKey.begin(), publicKey.end());
+  } else {
+    header.sender.clear(), header.certificate.clear(), header.key.clear();
+  }
   const auto add = [&](const Bytes &plain) {
     Bytes data = sealUnit(key, transfer, uint32_t(units_.size()), plain);
+    if (signing) data = signUnit(secret, transfer, uint32_t(units_.size()), data);
     if (data.size() > MAX_UNIT) throw std::invalid_argument("segment too large");
     const uint32_t len = uint32_t(data.size()), k = blocks(len), b = (len + k - 1) / k;
     data.resize(size_t(k) * b, 0);
@@ -98,6 +114,7 @@ Sender::Sender(const TransferId &transfer, Header header, const std::vector<Byte
   add(packed);
   if (!within)
     for (const Bytes &s : segments) add(s);
+  crypto_wipe(secret.data(), secret.size());
   if (units_.size() == 1) {
     slots_ = {0};
   } else if (order.empty()) {
@@ -297,14 +314,40 @@ Arrived StreamReceiver::push(std::string_view raw, double now) {
     full = it->second.add(f->seed + uint32_t(i), Bytes(f->data.begin() + long(i * f->b), f->data.begin() + long((i + 1) * f->b)));
   out.status = Arrived::Progress;
   if (!full) return out;
+  // A segment is opened once the header says whether, and by what key, the units are signed: until then it is kept as it
+  // is, and opens on the next code of its unit.
+  if (f->unit != 0 && !header_) return out;
 
   Decoder d = std::move(it->second);
   partial_.erase(it);
   held_ -= f->len;
   try {
-    Bytes plain = openUnit(d.solve(), keys_, transferOf(f->id), f->unit);
+    const TransferId transfer = transferOf(f->id);
+    const Bytes sealed = d.solve();
+    Bytes plain;
+    std::optional<Header> opened;
     if (f->unit == 0) {
-      header_ = openHeader(plain);
+      // The header is opened first, for it names the key that its own signature is checked with.
+      opened = openHeader(openUnit(isSigned(sealed) ? withoutSignature(sealed) : sealed, keys_, transfer, 0));
+      if (isSigned(sealed) != !opened->key.empty()) throw std::runtime_error("the header and its unit disagree on signing");
+      if (isSigned(sealed)) {
+        TransferKey key;
+        std::copy(opened->key.begin(), opened->key.end(), key.begin());
+        checkUnit(key, transfer, 0, sealed);
+      }
+    } else {
+      const bool signs = !header_->key.empty();
+      if (isSigned(sealed) != signs) throw std::runtime_error(signs ? "an unsigned unit in a signed transfer" : "a signed unit in an unsigned transfer");
+      Bytes body = sealed;
+      if (signs) {
+        TransferKey key;
+        std::copy(header_->key.begin(), header_->key.end(), key.begin());
+        body = checkUnit(key, transfer, f->unit, sealed);
+      }
+      plain = openUnit(body, keys_, transfer, f->unit);
+    }
+    if (f->unit == 0) {
+      header_ = opened;
       out.header = header_;
       // Segments taken before the header said how many there are.
       const uint32_t n = header_->segments;

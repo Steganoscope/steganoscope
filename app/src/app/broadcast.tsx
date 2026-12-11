@@ -14,7 +14,9 @@ import type { SkImage } from '@shopify/react-native-skia';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Slider } from '../components/Slider.tsx';
 import { Caption, RoundButton, icons, kb } from '../components/ui.tsx';
-import { engine, type Sender } from '../lib/engine.ts';
+import keys from '../../modules/steganoscope-keys';
+import { engine, type EngineSigning, type Sender } from '../lib/engine.ts';
+import { vouched } from '../lib/signing.ts';
 import { outgoing } from '../lib/outbox.ts';
 import { SPEEDS, START_SPEED, marks, offered, over, startBlock } from '../lib/notches.ts';
 import { soundSpare } from '../lib/spare.ts';
@@ -39,14 +41,23 @@ export default function Broadcast() {
   const [block, setBlock] = useState(() => startBlock(total));
   // Sound is heard as it arrives: `width` is its length in milliseconds.
   const sound = !!content?.mime.startsWith('audio/'), bytesPerSecond = content && content.width > 0 ? total / (content.width / 1000) : 0;
+  // The phone's key vouches for the transfer before it starts, which takes a moment; a phone that cannot (no secure
+  // hardware, or no key module in this build) broadcasts unsigned. `undefined`: still deciding.
+  const [signing, setSigning] = useState<EngineSigning | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    vouched(() => engine.signing(), keys ?? null).then(s => { if (live) setSigning(s); });
+    return () => { live = false; };
+  }, []);
   const { sender, error } = useMemo<{ sender?: Sender; error?: string }>(() => {
     if (!content) return { error: 'Nothing to broadcast.' };
+    if (signing === undefined) return {};
     try {
-      return { sender: engine.sender(content, sound ? soundSpare(SPEEDS[speed], block, bytesPerSecond) : REPAIR) };
+      return { sender: engine.sender(content, sound ? soundSpare(SPEEDS[speed], block, bytesPerSecond) : REPAIR, signing) };
     } catch (e) {
       return { error: `Cannot broadcast this: ${(e as Error).message}.` };
     }
-  }, [content]);
+  }, [content, signing]);
   const blocks = sender ? offered(total) : [];
   const fixed = blocks.length < 2;
   const density = Math.min(blocks.length - 1, blocks.filter(b => b < block).length);
@@ -147,9 +158,9 @@ export default function Broadcast() {
             ))}
             {long && <Caption color={amberText} size={15}>≈ {takes}</Caption>}
           </View>
-        ) : (
+        ) : error ? (
           <View accessible accessibilityLabel={error}><SymbolView name={icons.warning} size={28} tintColor={grey} /></View>
-        )}
+        ) : null}
       </View>
       <RoundButton icon="stop" title="Stop" onPress={stop} />
     </View>

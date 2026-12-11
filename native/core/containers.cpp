@@ -81,7 +81,7 @@ std::string percentDecode(std::string_view s) {
 }
 
 
-constexpr uint8_t UNIT_PLAIN = 0, UNIT_SEALED = 1;
+constexpr uint8_t UNIT_PLAIN = 0, UNIT_SEALED = 1, UNIT_SIGNED = 0x80;  // set on the first byte of a unit that carries a signature
 constexpr size_t SUM = 8, NAME = 60;
 
 // Tag, transfer and position: what a unit is tied to.
@@ -126,9 +126,13 @@ Bytes packHeader(const Header &h) {
   }
   if (!h.levels.empty() && !isLevels(h.levels)) throw std::invalid_argument("levels out of range");
   const std::string wave = h.wave.empty() ? "-" : hex(h.wave.data(), std::min(h.wave.size(), MAX_WAVE));
+  if (h.key.size() != 0 && h.key.size() != 32) throw std::invalid_argument("transfer key out of range");
+  if (h.sender.size() > MAX_SENDER_KEY || h.certificate.size() > MAX_CERTIFICATE || h.sender.empty() != h.certificate.empty())
+    throw std::invalid_argument("sender key or certificate out of range");
+  const auto field = [](const Bytes &b) { return b.empty() ? std::string("-") : hex(b.data(), b.size()); };
   const std::string line = std::string(isType(h.mime) && h.mime.size() <= 80 ? h.mime : "application/octet-stream") + ' ' + percentEncode(name) + ' ' +
                            std::to_string(h.segments) + ' ' + std::to_string(h.width) + ' ' + std::to_string(h.height) + ' ' +
-                           (h.levels.empty() ? "-" : h.levels) + ' ' + wave + '\n';
+                           (h.levels.empty() ? "-" : h.levels) + ' ' + field(h.sender) + ' ' + field(h.key) + ' ' + field(h.certificate) + ' ' + wave + '\n';
   Bytes out(line.begin(), line.end());
   out.insert(out.end(), h.content.begin(), h.content.end());
   return out;
@@ -157,6 +161,22 @@ Header openHeader(const Bytes &unit) {
     h.levels = levels;
   }
   p = end + 1;
+  // The sender's key, the transfer's key and the certificate: hexadecimal, or "-" for none.
+  const auto field = [&](size_t most, size_t exactly) {
+    const size_t stop = line.find(' ', p);
+    if (stop == std::string::npos) throw malformed();
+    const std::string t = line.substr(p, stop - p);
+    p = stop + 1;
+    if (t == "-") return Bytes();
+    if (t.empty() || t.size() % 2 || t.size() > 2 * most || (exactly && t.size() != 2 * exactly) || t.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw malformed();
+    Bytes b;
+    for (size_t i = 0; i < t.size(); i += 2) b.push_back(uint8_t(std::stoi(t.substr(i, 2), nullptr, 16)));
+    return b;
+  };
+  h.sender = field(MAX_SENDER_KEY, 0);
+  h.key = field(32, 32);
+  h.certificate = field(MAX_CERTIFICATE, 0);
+  if (h.sender.empty() != h.certificate.empty()) throw malformed();
   const std::string wave = line.substr(p);
   if (wave != "-") {
     if (wave.empty() || wave.size() % 2 || wave.size() > 2 * MAX_WAVE || wave.find_first_not_of("0123456789ABCDEF") != std::string::npos) throw malformed();
@@ -207,6 +227,70 @@ Bytes openUnit(const Bytes &c, const std::vector<Key> &keys, const TransferId &t
     if (!bad) return out;
   }
   throw std::runtime_error("damaged, or sealed with a key this build does not have");
+}
+
+TransferSecret transferSecretOf(const std::array<uint8_t, 32> &seed) {
+  TransferSecret secret;
+  TransferKey key;
+  auto copy = seed;  // the call wipes its seed
+  crypto_eddsa_key_pair(secret.data(), key.data(), copy.data());
+  return secret;
+}
+
+TransferKey transferKeyOf(const std::array<uint8_t, 32> &seed) {
+  TransferSecret secret = transferSecretOf(seed);
+  TransferKey key;
+  std::copy(secret.begin() + 32, secret.end(), key.begin());
+  crypto_wipe(secret.data(), secret.size());
+  return key;
+}
+
+Bytes certificateMessage(const TransferId &transfer, const TransferKey &key) {
+  constexpr std::string_view label = "steganoscope certificate";
+  Bytes out(label.begin(), label.end());
+  out.insert(out.end(), transfer.begin(), transfer.end());
+  out.insert(out.end(), key.begin(), key.end());
+  return out;
+}
+
+namespace {
+// What a unit's signature covers: the unit as sent (with its flag), tied to its transfer and position.
+Bytes signed_(const TransferId &transfer, uint32_t unit, const uint8_t *body, size_t len) {
+  constexpr std::string_view label = "steganoscope unit";
+  Bytes out(label.begin(), label.end());
+  out.insert(out.end(), transfer.begin(), transfer.end());
+  for (int i = 3; i >= 0; i--) out.push_back(uint8_t(unit >> (8 * i)));
+  out.insert(out.end(), body, body + len);
+  return out;
+}
+}  // namespace
+
+Bytes signUnit(const TransferSecret &secret, const TransferId &transfer, uint32_t unit, const Bytes &sealed) {
+  if (sealed.empty() || (sealed[0] & UNIT_SIGNED)) throw std::invalid_argument("not a unit to sign");
+  Bytes out = sealed;
+  out[0] |= UNIT_SIGNED;
+  const Bytes message = signed_(transfer, unit, out.data(), out.size());
+  uint8_t signature[SIGNATURE];
+  crypto_eddsa_sign(signature, secret.data(), message.data(), message.size());
+  out.insert(out.end(), signature, signature + SIGNATURE);
+  return out;
+}
+
+bool isSigned(const Bytes &unit) { return !unit.empty() && (unit[0] & UNIT_SIGNED); }
+
+Bytes withoutSignature(const Bytes &c) {
+  if (c.size() <= SIGNATURE || !(c[0] & UNIT_SIGNED)) throw malformed();
+  Bytes out(c.begin(), c.end() - long(SIGNATURE));
+  out[0] &= uint8_t(~UNIT_SIGNED);
+  return out;
+}
+
+Bytes checkUnit(const TransferKey &key, const TransferId &transfer, uint32_t unit, const Bytes &c) {
+  Bytes out = withoutSignature(c);
+  const size_t body = c.size() - SIGNATURE;
+  const Bytes message = signed_(transfer, unit, c.data(), body);
+  if (crypto_eddsa_check(c.data() + body, key.data(), message.data(), message.size())) throw std::runtime_error("not signed by this transfer's key");
+  return out;
 }
 
 }  // namespace steganoscope

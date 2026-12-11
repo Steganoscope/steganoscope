@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["SteganoscopeKeysModule"] },
+  "android": { "modules": ["app.steganoscope.keys.SteganoscopeKeysModule"] }
+}

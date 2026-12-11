@@ -23,6 +23,13 @@ are drawn as formatting: `#` before a heading, `-` or `*` before a list item, `*
 backticks (or between lines of three backticks, which may name a language) in a fixed-width type, and a
 blank line between paragraphs as a small gap. Anything else is shown as written.
 
+A small round badge sits on the lower-right corner of what is drawn. A broadcast whose pieces are signed shows a
+creature, a small pixel figure drawn from the sender's key, in a blue ring with a closed gold padlock: every piece was
+checked against the key that the sender's phone vouches for, and the same phone always shows the same creature. One that
+is not signed, or whose proof does not check, shows a dashed grey ring with a question mark and an open padlock. What is
+drawn is the same in both cases, and nothing about senders is kept between uses. The creature is a look, not a name:
+it does not say who holds the phone.
+
 The sender looks at a text, or a file of text, and says in the header what kind it is, from the file's name and its start:
 code (JavaScript and TypeScript, Python, C and its relatives, shell) is drawn in a fixed-width type with keywords, text in
 quotes, comments and numbers in their own colours, as far as it has arrived; JSON is laid out with its indentation and
@@ -62,7 +69,9 @@ at most 1600 pixels on the long side, so that they arrive sooner and do not say 
 Sound is saved anew too, as a single channel small enough to arrive faster than it plays, so music
 loses some quality; on iPhone, a clip of more than a few seconds is sent in three qualities, the plainest ahead of the rest. Your own copies are not changed. Music services such as Apple Music and Spotify do not hand over their
 songs, so it has to be a file or recording of your own. The broadcast starts at once. Keep the screen facing the other
-camera, 20 to 40 cm away, and tap **Stop** when done.
+camera, 20 to 40 cm away, and tap **Stop** when done. On a phone with secure hardware, a broadcast is signed with a key
+the phone made for it and vouched for by the phone's own key, which never leaves the hardware; a phone without it
+broadcasts unsigned.
 
 On Android there is a shorter way for text: select it in any app, and choose **Broadcast** from the
 menu over the selection (often behind its **⋮**). Some apps have menus of their own without it.

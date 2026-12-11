@@ -1,6 +1,8 @@
 // The engine the app runs on: the native one (native/, C++). It is built into every release; without
 // it the app does not start (_layout.tsx). Sealing and the keys stay in C++.
 import { loadTransfer } from '@steganoscope/native';
+import type { TransferSigning } from '@steganoscope/native';
+import type { Signing } from './signing.ts';
 
 // What was picked, shared, typed or recorded.
 export type Content = { name: string; mime: string; bytes: Uint8Array };
@@ -17,6 +19,8 @@ export type Parcel = {
 export type Header = {
   name: string; mime: string; segments: number; width: number; height: number; levels: string;
   wave: Uint8Array; content: Uint8Array; // content: all of it when `segments` is 0, else the preview of a picture with levels
+  // Who vouches for the transfer (lib/vouch.ts): the sender phone's key, the transfer's own key and the sender's signature over it. All empty for a transfer that is not signed.
+  sender: Uint8Array; key: Uint8Array; certificate: Uint8Array;
 };
 export type Arrival = {
   status: 'seen' | 'progress' | 'opened' | 'failed';
@@ -31,6 +35,9 @@ export type StreamReceiver = { push(raw: string): Arrival | null; forget(): void
 // bytes. still() says whether that one code is all there is.
 // setRepair() changes the spare sent, in per cent, from the next code on.
 export type Sender = { still(density: number): boolean; code(density: number): Uint8Array; setRepair(repair: number): void };
+
+// A signing for one transfer, made by the engine: give it to `sender` once the phone's key has vouched (lib/signing.ts).
+export type EngineSigning = Signing & { native: TransferSigning };
 
 const transfer = loadTransfer();
 
@@ -56,16 +63,24 @@ export const engine = {
         const h = r.header;
         return {
           status: r.status, id: r.id, unit: r.unit, error: r.error,
-          header: h && { ...h, wave: new Uint8Array(h.wave), content: new Uint8Array(h.content) },
+          header: h && {
+            ...h, wave: new Uint8Array(h.wave), content: new Uint8Array(h.content),
+            sender: new Uint8Array(h.sender), key: new Uint8Array(h.key), certificate: new Uint8Array(h.certificate),
+          },
           data: r.data && new Uint8Array(r.data),
         };
       },
       forget: () => rx.forget(),
     };
   },
-  // `repair` is the spare sent, in per cent.
-  sender(p: Parcel, repair: number): Sender {
-    const s = need().createSender(p.name, p.mime, p.width, p.height, p.levels, buffer(p.wave), buffer(p.preview), p.segments.map(buffer), p.order, repair);
+  // The key of a transfer still to be made, which the phone's key vouches for (lib/signing.ts).
+  signing(): EngineSigning {
+    const native = need().createSigning();
+    return { native, message: () => new Uint8Array(native.message()), vouch: (sender, certificate) => native.vouch(buffer(sender), buffer(certificate)) };
+  },
+  // `repair` is the spare sent, in per cent. With a `signing` that has been vouched for, the transfer is signed.
+  sender(p: Parcel, repair: number, signing?: EngineSigning | null): Sender {
+    const s = need().createSender(p.name, p.mime, p.width, p.height, p.levels, buffer(p.wave), buffer(p.preview), p.segments.map(buffer), p.order, repair, signing?.native);
     return { still: density => s.still(density), code: density => new Uint8Array(s.code(density)), setRepair: r => s.setRepair(r) };
   },
 };

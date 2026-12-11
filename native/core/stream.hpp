@@ -16,7 +16,7 @@
 namespace steganoscope {
 
 // Derived from `parameters` in the spec: the tests say what to put here when they change.
-inline constexpr std::string_view STREAM = "STG800C8F";
+inline constexpr std::string_view STREAM = "STG7A8B7F";
 inline constexpr uint32_t SYMBOL = 100, MAX_UNIT = 1u << 16, MAX_SEGMENTS = 65535;
 // The most bytes of symbols in one code: what the largest QR code (version 40, level L: 4296 alphanumeric
 // characters) holds after the longest start of a code, 50 characters, in base 45.
@@ -62,7 +62,7 @@ class Sender {
   // `order` names the segments (from 0) in the order of a loop: one named more than once is sent that often, and so
   // comes round sooner; every segment is named at least once. Empty: each once, in turn.
   Sender(const TransferId &transfer, Header header, const std::vector<Bytes> &segments, const Key *key, uint32_t repair = REPAIR,
-         const std::vector<uint32_t> &order = {});
+         const std::vector<uint32_t> &order = {}, const Signing *signing = nullptr);
   // Whether everything fits in one code, which is then all there is to show.
   bool still(uint32_t density) const;
   // The next code to show, holding about `density` bytes at most.
