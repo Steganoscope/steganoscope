@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { Hello, type Ears } from '../src/lib/hello.ts';
-import { fromPcm16, toPcm16, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { Hello, type Deps, type Ears } from '../src/lib/hello.ts';
+import { fromPcm16, toPcm16, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
 import { fingerprintOf } from '../src/lib/fingerprint.ts';
 import { present, type Roster } from '../src/lib/greeters.ts';
 
@@ -80,10 +80,10 @@ class Phone {
   }
 }
 
-function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = [], failed: string[] = [], notes?: [string, string][]) {
+function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = [], failed: string[] = [], notes?: [string, string][], more: Partial<Deps> = {}) {
   return new Hello({
     own, ears: phone.ears, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after,
-    changed: r => changes.push(r), failed: why => failed.push(why), note: notes && ((what, detail) => notes.push([what, detail])),
+    changed: r => changes.push(r), failed: why => failed.push(why), note: notes && ((what, detail) => notes.push([what, detail])), ...more,
   });
 }
 const keysShown = (h: Hello, room: Room) => present(h.roster, room.t).map(g => g.id);
@@ -312,4 +312,64 @@ test('the greeting notes how long each look through the recording took', () => {
   const took = notes.filter(([w]) => w === 'worked');
   assert.ok(took.length >= 2, 'each look is timed');
   assert.ok(took.every(([, d]) => d === '60 ms'), JSON.stringify(took));
+});
+
+// A trial: a build for measuring in which each greeting goes out in the next of several tunes (a band and a level), the reader listens in all
+// of the bands, and what it hears says which.
+test('in a trial each greeting goes out in the next tune, and is noted with its band and level', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  hello(room, a, key(1), [], [], notes, { trial: TRIAL_TUNES }).start();
+  room.run(70_000);
+  const sent = notes.filter(([w]) => w === 'chirped').map(([, d]) => d);
+  assert.ok(sent.length >= 12 && sent.length <= 22, `${sent.length} greetings in 70 s`);
+  TRIAL_TUNES.forEach((t, i) => assert.match(sent[i], new RegExp(`48000 Hz, drop ${t.drop} Hz, level ${t.level}$`)));
+  assert.match(sent[TRIAL_TUNES.length], new RegExp(`drop ${TRIAL_TUNES[0].drop} Hz, level ${TRIAL_TUNES[0].level}$`), 'and after the last it begins again');
+});
+
+test('in a trial the other phone hears every band, says which, and plays nothing back', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  hello(room, a, key(1), [], [], undefined, { trial: TRIAL_TUNES }).start();
+  const hb = hello(room, b, key(2), [], [], notes, { trial: TRIAL_TUNES });
+  hb.start();
+  room.run(120_000);
+  const heard = notes.filter(([w, d]) => w === 'heard' && d.startsWith(idOf(key(1)).slice(0, 8))).map(([, d]) => d);
+  for (const drop of [0, 2000, 3500]) assert.ok(heard.some(d => d.endsWith(`, drop ${drop} Hz`)), `heard at ${drop}: ${JSON.stringify(heard)}`);
+  assert.equal(b.audible.length, 0, 'a trial does not replay: the replay is made for the plain band');
+  assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
+});
+
+test('without a trial the notes carry no band, and the greetings are as they were', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  hello(room, a, key(1), [], [], notes).start();
+  room.run(30_000);
+  assert.ok(notes.filter(([w]) => w === 'chirped').every(([, d]) => d === '48000 Hz'));
+});
+
+test('a build that keeps what it sends and hears is given each greeting as it goes out, and the recording every fourth look', () => {
+  const room = new Room(), a = new Phone(room), dumps: { what: string; slot: number; bytes: number; rate: number }[] = [];
+  hello(room, a, key(1), [], [], undefined, { trial: TRIAL_TUNES, dump: (what, slot, pcm, rate) => dumps.push({ what, slot, bytes: pcm.length, rate }) }).start();
+  room.run(60_000);
+  const sent = dumps.filter(d => d.what === 'sent'), heard = dumps.filter(d => d.what === 'heard');
+  assert.equal(sent.length, a.played);
+  assert.ok(sent.every(d => d.slot >= 0 && d.slot < 12 && d.bytes > 0 && d.rate === 48000));
+  assert.deepEqual(sent.slice(0, 3).map(d => d.slot), [0, 1, 2], 'files are reused in turn, so a long run does not fill the phone');
+  assert.ok(heard.length >= 4 && heard.length <= 6, `${heard.length} recordings kept in a minute`);
+  assert.ok(heard.every(d => d.slot >= 0 && d.slot < 3 && d.bytes > 0));
+});
+
+test('a dump that fails leaves the greeting going', () => {
+  const room = new Room(), a = new Phone(room);
+  hello(room, a, key(1), [], [], undefined, { dump: () => { throw new Error('disk full'); } }).start();
+  room.run(30_000);
+  assert.ok(a.played >= 2);
+});
+
+test('the greeting notes how the phone is set up for sound when it starts and after its first greeting', () => {
+  const room = new Room(), a = new Phone(room), notes: [string, string][] = [];
+  a.ears.info = () => 'category=playAndRecord mode=measurement rate=48000';
+  hello(room, a, key(1), [], [], notes).start();
+  room.run(10_000);
+  const set = notes.filter(([w]) => w === 'session');
+  assert.deepEqual(set.map(([, d]) => d), ['category=playAndRecord mode=measurement rate=48000', 'category=playAndRecord mode=measurement rate=48000']);
+  assert.ok(notes.findIndex(([w]) => w === 'session') < notes.findIndex(([w]) => w === 'chirped'), 'once before the first greeting');
 });
