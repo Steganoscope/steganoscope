@@ -1156,6 +1156,7 @@ static void greeting() {
   CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH); }).size() && hush(a, 100, n1, MAX_HUSH).size() == MAX_HUSH, "hush: the most is given");
   CHECK(!error([&] { hush(a, 100, n1, MAX_HUSH + 1); }).empty(), "bounds: a stream longer than the most is refused");
   CHECK(!error([&] { hush(a, 100, Bytes(MAX_HUSH_NONCE + 1, 1), 8); }).empty(), "bounds: a nonce longer than the most is refused");
+  CHECK(error([&] { hush(a, 100, Bytes(29, 1), 8); }).empty() && error([&] { hush(a, 100, Bytes(64, 1), 8); }).empty(), "hush: the label of a feedback frame and its nonce fit, up to 64 bytes");
   size_t ones = 0;
   for (const uint8_t x : base) for (int i = 0; i < 8; i++) ones += (x >> i) & 1;
   CHECK(ones > base.size() * 8 * 0.47 && ones < base.size() * 8 * 0.53, "hush: about half the bits are set");
