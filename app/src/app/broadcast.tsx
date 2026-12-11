@@ -8,13 +8,15 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
-import { View, useWindowDimensions } from 'react-native';
+import { PixelRatio, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkImage } from '@shopify/react-native-skia';
 import { Greeters } from '../components/Greeters.tsx';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Said } from '../components/Said.tsx';
+import { drawnSize } from '../lib/codesize.ts';
+import { around, dimOf } from '../lib/dim.ts';
 import { Slider } from '../components/Slider.tsx';
 import { useSending } from '../components/useFeedback.ts';
 import { useHello } from '../components/useHello.ts';
@@ -134,9 +136,12 @@ export default function Broadcast() {
     return () => { cancelAnimationFrame(frame); clearInterval(count); };
   }, [sender, still]);
 
-  useEffect(() => { // full brightness while broadcasting, restored afterwards
+  // Full brightness while broadcasting, restored afterwards. Only the code needs it: the rest of the screen is drawn under a dark layer
+  // that leaves it as dim as the system had it (lib/dim.ts).
+  const [system, setSystem] = useState<number | undefined>();
+  useEffect(() => {
     let before: number | undefined;
-    Brightness.getBrightnessAsync().then(b => { before = b; return Brightness.setBrightnessAsync(1); }).catch(() => {});
+    Brightness.getBrightnessAsync().then(b => { before = b; setSystem(b); return Brightness.setBrightnessAsync(1); }).catch(() => {});
     return () => { if (before !== undefined) Brightness.setBrightnessAsync(before).catch(() => {}); };
   }, []);
 
@@ -164,6 +169,9 @@ export default function Broadcast() {
   const onStack = (e: LayoutChangeEvent) => { const l = e.nativeEvent.layout; measured.current.stack = { x: 8 + l.x, y: inset.top + l.y, w: l.width, h: l.height }; measure(); };
   const onArea = (e: LayoutChangeEvent) => { measured.current.bottom = inset.top + e.nativeEvent.layout.height; measure(); };
 
+  // Where the code is, as measured with the stack it sits at the top of, centred in it.
+  const drawn = drawnSize(size, PixelRatio.get()), dim = dimOf(system);
+  const hole = dim && free ? { x: free.stack.x + (free.stack.w - drawn) / 2, y: free.stack.y + (size - drawn) / 2, w: drawn, h: drawn } : null;
   return (
     <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: inset.top, paddingBottom: inset.bottom + 16, paddingHorizontal: 8 }}>
       <StatusBar style="dark" />
@@ -206,6 +214,11 @@ export default function Broadcast() {
       {/* What the reading phone just said, above the code and never over it. */}
       {free && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: Math.max(inset.top + 4, free.stack.y - 64), alignItems: 'center' }}><Said say={feedback.say} plate={false} ink={grey} /></View>}
       <RoundButton icon="stop" title="Stop" onPress={stop} />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        {around({ width, height }, hole).map((r, i) => (
+          <View key={i} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, backgroundColor: `rgba(0,0,0,${dim})` }} />
+        ))}
+      </View>
     </View>
   );
 }

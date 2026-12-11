@@ -125,7 +125,11 @@ magnifier shows a detail as that level will arrive, and a sound or video can be 
 tapped, with a mute button of its own (a video starts muted); nothing plays until asked. For sound the levels are the best version sent, 16, 32 or 64 kbit/s,
 alongside plainer ones; for video they are 64, 96 or 160 points on the long side, with sound of 8, 8 or 16 kbit/s. The size shown for a sound or video is
 worked out from the sample, so it is about, not exact. The middle level is the one used when there is no choice, and the broadcast starts at once after it. Keep the screen facing the other
-camera, 20 to 40 cm away, and tap **Stop** when done. On a phone with secure hardware, a broadcast is signed with a key
+camera, 20 to 40 cm away, and tap **Stop** when done. While a code is shown the screen is at full brightness, for the camera that reads it, but
+only the code needs that: the rest of the screen is drawn under a dark layer that leaves it looking as dim as the phone's own brightness setting
+had it, with a hole where the code is. The layer is never darker than what keeps the controls to be seen, and there is none when the phone is
+already at full brightness. This changes how the screen looks, not how much light it gives: an OLED screen gives less light where it is drawn
+dark, an LCD keeps its backlight at full whatever is drawn. On a phone with secure hardware, a broadcast is signed with a key with secure hardware, a broadcast is signed with a key
 the phone made for it and vouched for by the phone's own key, which never leaves the hardware; a phone without it
 broadcasts unsigned.
 
