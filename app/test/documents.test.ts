@@ -155,3 +155,20 @@ test('the page pictures are small: a long side of 120 pixels, so a page costs a 
   assert.equal(PAGE_SIDE, 120);
   assert.ok(PAGE_SIDE * PREVIEW_PAGES <= 1200);
 });
+
+// The phone's JavaScript engine decodes UTF-8 only; Node knows more, so a label other than UTF-8 passes here and fails there.
+test('a PDF is told apart where TextDecoder knows only UTF-8', () => {
+  const real = globalThis.TextDecoder;
+  globalThis.TextDecoder = class {
+    constructor(label = 'utf-8') { if (!/^utf-?8$/i.test(label)) throw new RangeError(`Unknown encoding: ${label}`); this.inner = new real(); }
+    decode(bytes?: Uint8Array) { return this.inner.decode(bytes); }
+  } as unknown as typeof TextDecoder;
+  try {
+    const pdf = (head: string, tail: string) => { const b = new Uint8Array(2000).fill(32); b.set(new TextEncoder().encode(head)); b.set(new TextEncoder().encode(tail), 2000 - tail.length); return b; };
+    assert.equal(looksLikePdf(pdf('%PDF-1.7\n', '%%EOF\n')), true);
+    assert.equal(looksLikePdf(pdf('%PDF-1.7\n', 'startxref\n12\n')), false, 'no end marker');
+    assert.equal(looksLikePdf(pdf('PK\x03\x04', '%%EOF')), false, 'not a PDF at the start');
+  } finally {
+    globalThis.TextDecoder = real;
+  }
+});
