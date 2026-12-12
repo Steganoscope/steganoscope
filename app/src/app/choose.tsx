@@ -8,6 +8,7 @@ import { ActivityIndicator, BackHandler, Image, Pressable, Text, View, useWindow
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Back } from '../components/Back.tsx';
 import { SamplePreview } from '../components/Sample.tsx';
+import { useHello } from '../components/useHello.ts';
 import { useSound } from '../components/useSound.ts';
 import { useVideo } from '../components/useVideo.ts';
 import { RoundButton, icons, kb, rounded, useColors, type Icon } from '../components/ui.tsx';
@@ -37,6 +38,8 @@ export default function Choose() {
   const item = offer && offer.kind !== 'photo' ? offer.items[at] ?? null : null;
   // The broadcast opens over this screen, which stays under it: a sample stops being played while it is.
   const focused = useIsFocused();
+  // The greeting holds the phone's sound session for its microphone: while a sample is played and while it is shrunk to be sent, it stands down.
+  useHello(focused);
   useSound(item, muted, focused, !playing || busy);
   const seen = useVideo(item, focused, !playing || busy);
   useEffect(() => watchPreparing(setBusy), []);

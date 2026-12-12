@@ -13,6 +13,7 @@ export type Ears = {
   play(pcm: Uint8Array, rate: number): void; // 16-bit mono, queued and played
   playAudible?(pcm: Uint8Array, rate: number): void; // the same, for sound meant to be heard: it follows the silent switch
   listen(): void; // starts keeping the last seconds the microphone hears; throws when it may not
+  revive?(): void; // starts the microphone again from nothing, whoever else is using it (when something took the sound over and it went dead)
   heard(): { rate: number; samples: Uint8Array };
   stop(): void;
   info?(): string; // how the phone's sound is set up (category, mode, rate, volume, route), for the notes
@@ -29,8 +30,8 @@ export type Deps = {
   failed(why: string): void; // it cannot run, and has stopped
   note?(what: string, detail: string): void; // what it is doing, step by step, for a build made for measuring
   // A trial, for a build made for measuring: each greeting goes out in the next of these tunes (a band and a level), the reader listens in all of
-  // their bands, and the notes say which was sent and which heard. The greetings come every 3 to 6 seconds, and nothing is replayed (the replay
-  // is made for the plain band).
+  // their bands, and the notes say which was sent and which heard. The greetings come every 3 to 6 seconds, and what is heard is played back as
+  // usual (the replay is made for the plain band, whichever band it was heard in).
   trial?: Tune[];
   // Keeps what was sent (`sent`, each greeting) and what was heard (`heard`, the recording, every fourth look), as 16-bit mono samples, in one of
   // `slot` files used in turn (12 for what is sent, 3 for what is heard), so that it can be read afterwards on a computer. A failure is ignored.
@@ -44,6 +45,7 @@ const ON_AIR_MS = 2300; // a greeting lasts about two seconds
 const OVERLAP_MS = 3000; // a look reads this much of what came before the last look as well, so that a greeting it cut in two is whole (one lasts about 2.1 s)
 const SENT_SLOTS = 12, HEARD_SLOTS = 3, DUMP_EVERY = 4; // files kept for what was sent and heard, and how often the recording is kept
 const TRIAL_PAUSE = 3000, TRIAL_SPREAD = 3000;
+const TAIL_BYTES = 8192, REVIVE_EVERY_MS = 15000; // the end of the recording that is compared from look to look, and the least time between two restarts
 
 // A greeting as heard: whose fingerprint, how loud it came in, what it was sent with, which app key read it and in which band.
 type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
@@ -175,6 +177,35 @@ export class Hello {
   private samples = 0; // what the look being read has: samples and the rate they were taken at, for the note
   private rate = 0;
 
+  private tail: Uint8Array | null = null; // the end of the recording at the last look
+  private revivedAt = 0;
+
+  // A microphone that another sound user has taken the session from goes on giving the same last seconds, which is not what a room sounds like:
+  // the end of the recording is the same as at the last look. Digital silence is not taken for it.
+  private stale(samples: Uint8Array): boolean {
+    if (samples.length < TAIL_BYTES) { this.tail = null; return false; }
+    const now = samples.slice(samples.length - TAIL_BYTES), before = this.tail;
+    this.tail = now;
+    if (!before || this.d.now() - this.revivedAt < REVIVE_EVERY_MS) return false;
+    let same = true, silent = true;
+    for (let i = 0; i < TAIL_BYTES; i++) { if (now[i] !== before[i]) { same = false; break; } if (now[i] !== 0) silent = false; }
+    return same && !silent;
+  }
+
+  private revive() {
+    this.revivedAt = this.d.now();
+    this.tail = null;
+    this.lastLook = 0;
+    this.d.note?.('restarted', 'the microphone gave the same sound twice');
+    try {
+      if (this.d.ears.revive) this.d.ears.revive();
+      else { this.d.ears.stop(); this.d.ears.listen(); }
+    } catch (e) {
+      return this.fail('listening again', e);
+    }
+    this.cancels.push(this.d.after(POLL_MS, () => this.poll()));
+  }
+
   private poll() {
     if (!this.running) return;
     this.cancels = [];
@@ -183,6 +214,7 @@ export class Hello {
     try {
       const heard = this.d.ears.heard();
       rate = heard.rate;
+      if (this.stale(heard.samples)) return this.revive();
       if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, heard.samples, rate);
       // Only what came in since the last look (and what the greeting it may have cut needs) is read; the first look reads all there is.
       const fresh = this.lastLook ? Math.min(heard.samples.length >> 1, Math.ceil((rate * (began - this.lastLook + OVERLAP_MS)) / 1000)) : heard.samples.length >> 1;
@@ -219,8 +251,7 @@ export class Hello {
           const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
           this.roster = hear(this.roster, h.id, now, h.level);
           if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
-          // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes (not in a trial: see `trial`).
-          if (this.d.trial?.length) continue;
+          // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes.
           try {
             const rate = this.d.ears.rate();
             when(

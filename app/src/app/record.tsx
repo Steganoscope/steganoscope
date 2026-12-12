@@ -1,4 +1,5 @@
 // Record sound to broadcast: one button to start and to stop; the take is then kept, to hear, to redo or to broadcast.
+import { useHello } from '../components/useHello.ts';
 import { AudioQuality, IOSOutputFormat, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState, type RecordingOptions } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -35,6 +36,7 @@ function Side({ icon, title, onPress }: { icon: 'undo' | 'play' | 'pause'; title
 }
 
 export default function Record() {
+  useHello(true); // recording and playing a take need the phone's sound session, which the greeting holds for its microphone
   useKeepAwake();
   const c = useColors(), inset = useSafeAreaInsets();
   const recorder = useAudioRecorder(OPTIONS);

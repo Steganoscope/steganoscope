@@ -436,6 +436,7 @@ test('after the first look, a phone reads only the new sound and the length of o
 
 test('a microphone that stops giving sound is started again, and the phone goes on hearing the others', () => {
   const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  a.noise = 0.002; // a real microphone is never silent to the last sample
   const ha = hello(room, a, key(1), [], [], notes), hb = hello(room, b, key(2));
   ha.start(); hb.start();
   room.run(40_000);
