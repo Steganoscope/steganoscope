@@ -30,13 +30,13 @@ export function commandOf(kind: string): { art: Art; grey: boolean } | null {
 
 // What each picture is drawn from, in order: the name of an icon (components/ui.tsx) and whether it is the amber one that carries
 // the meaning. Plain shapes, no words.
-export type Glyph = 'gauge' | 'down' | 'up' | 'gridMany' | 'gridFew' | 'right' | 'hole' | 'begin' | 'done';
+export type Glyph = 'gauge' | 'down' | 'up' | 'gridMany' | 'gridFew' | 'right' | 'hole' | 'question' | 'begin' | 'done';
 export type Shape = { icon: Glyph; arrow?: boolean };
 const SHAPES: Record<Art, Shape[]> = {
   slower: [{ icon: 'gauge' }, { icon: 'down', arrow: true }],
   lessDense: [{ icon: 'gridMany' }, { icon: 'right', arrow: true }, { icon: 'gridFew' }],
   faster: [{ icon: 'gauge' }, { icon: 'up', arrow: true }],
-  missed: [{ icon: 'hole' }, { icon: 'down', arrow: true }],
+  missed: [{ icon: 'hole' }, { icon: 'question', arrow: true }],
   began: [{ icon: 'begin' }],
   done: [{ icon: 'done' }],
 };
