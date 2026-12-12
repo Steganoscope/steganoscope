@@ -660,8 +660,8 @@ static void streaming() {
       for (uint32_t i = 0; i < 12; i++) all[i] = i;
       longer = all;
       longer.resize(12 * 8 + 1, 0);
-      std::vector<uint32_t> missing(all.begin(), all.end() - 1), outside = all;
-      outside.push_back(12);
+      std::vector<uint32_t> missing(all.begin(), all.end() - 1), outside(13);  // 0 to 12: names a segment that is not there
+      for (uint32_t i = 0; i < 13; i++) outside[i] = i;
       for (const auto *bad : {&missing, &outside, &longer})
         CHECK(!error([&] { Sender s(id, picture, tiles, &key, REPAIR, *bad); }).empty(), "order: refused, " + std::to_string(bad->size()) + " entries");
       longer.resize(12 * 8);
