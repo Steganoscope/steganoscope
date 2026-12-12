@@ -5,7 +5,7 @@ import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
 import { BackHandler, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
-import { BUTTON, fan, type Point } from '../lib/fan.ts';
+import { BUTTON, CLOSE, fan, type Point } from '../lib/fan.ts';
 import { icons, useColors, type Icon } from './ui.tsx';
 
 export type Choice = { title: string; icon: Icon; onPress: () => void };
@@ -35,8 +35,8 @@ export function ChooseSheet({ choices, anchor, onClose }: { choices: Choice[]; a
           </Animated.View>
         ))}
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onClose}
-          style={({ pressed }) => [styles.button, styles.fill, { backgroundColor: c.accent, opacity: pressed ? 0.7 : 1, left: anchor.x - BUTTON / 2, top: anchor.y - BUTTON / 2 }]}>
-          <SymbolView name={icons.close} size={30} tintColor={c.onAccent} />
+          style={({ pressed }) => [styles.button, styles.fill, { backgroundColor: c.accent, opacity: pressed ? 0.7 : 1, width: CLOSE, height: CLOSE, borderRadius: CLOSE / 2, left: anchor.x - CLOSE / 2, top: anchor.y - CLOSE / 2 }]}>
+          <SymbolView name={icons.close} size={22} tintColor={c.onAccent} />
         </Pressable>
       </View>
     </View>
