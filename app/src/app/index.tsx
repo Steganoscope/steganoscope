@@ -257,7 +257,7 @@ export default function Camera() {
       )}
       {/* Roaming anywhere, before anyone sends or receives; none while something is arriving. */}
       {!asking && !item && <Greeters roster={hello.roster} place={{ width: screen.width, height: screen.height, avoid: null, top: inset.top }} />}
-      {choosing && <ChooseSheet choices={choices} onClose={close} />}
+      {choosing && <ChooseSheet choices={choices} anchor={{ x: screen.width / 2, y: screen.height - (inset.bottom + 16) - 36 }} onClose={close} />}
     </View>
   );
 }
