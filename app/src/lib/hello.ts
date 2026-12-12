@@ -105,9 +105,10 @@ export class Hello {
     }
   }
 
-  private fail(e: unknown) {
+  // `step` is what was being done, so that a failure says where it happened, not only what the system said.
+  private fail(step: string, e: unknown) {
     this.stop();
-    this.giveUp(String((e as Error)?.message ?? e));
+    this.giveUp(`${step}: ${String((e as Error)?.message ?? e)}`);
   }
 
   private giveUp(why: string) {
@@ -126,17 +127,22 @@ export class Hello {
   private chirp() {
     this.chirpTimer = null;
     if (!this.running) return;
+    let step = 'speaker rate';
     try {
-      const now = this.d.now(), rate = this.d.ears.rate(), nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
+      const now = this.d.now(), rate = this.d.ears.rate();
+      step = 'making the sound';
+      const nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
       const tune = this.d.trial?.length ? this.d.trial[this.sent % this.d.trial.length] : undefined;
       const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate, tune), pcm = toPcm16(sound);
       this.busyUntil = now + ON_AIR_MS;
+      step = 'playing';
       this.d.ears.play(pcm, rate);
+      step = 'noting';
       this.d.note?.('chirped', tune ? `${rate} Hz, drop ${tune.drop} Hz, level ${tune.level}` : `${rate} Hz`);
       this.dump('sent', this.sent % SENT_SLOTS, pcm, rate);
       if (++this.sent === 1) this.noteSession();
     } catch (e) {
-      return this.fail(e);
+      return this.fail(step, e);
     }
     this.chirpLater(this.d.trial?.length ? TRIAL_PAUSE + this.d.random() * TRIAL_SPREAD : pauseBefore(this.d.random()));
   }
