@@ -401,3 +401,18 @@ test('with a pause given, a look at the recording hands the thread back often an
   assert.ok(pauses >= 100, `${pauses} pauses`);
   assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
 });
+
+// Reading the whole recording again every few seconds is most of the work a phone does for the greeting. After its first look, a phone reads
+// only what came in since the last one, and a little of what came before so that a greeting cut by the last look is whole.
+test('after the first look, a phone reads only the new sound and the length of one greeting before it, and still finds the others', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  const ha = hello(room, a, key(1), [], [], notes), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(90_000);
+  const sizes = notes.filter(([what]) => what === 'listened').map(([, detail]) => Number(detail.split(' ')[0]));
+  assert.ok(sizes.length >= 10, `${sizes.length} looks`);
+  for (const n of sizes.slice(1)) assert.ok(n <= 48000 * (3 + 3.5), `${n} samples in a look`);
+  assert.ok(sizes.slice(1).some(n => n > 48000 * 4), 'a look is long enough to hold a whole greeting');
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+  assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
+});

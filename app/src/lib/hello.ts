@@ -44,6 +44,7 @@ const FIRST_MS = 1500, FIRST_SPREAD = 1500; // the first greeting, after startin
 const REPLY_MS = 2000, REPLY_SPREAD = 4000; // an answer to a phone just heard
 const POLL_MS = 3000; // how often the recording is looked through
 const ON_AIR_MS = 2300; // a greeting lasts about two seconds
+const OVERLAP_MS = 3000; // a look reads this much of what came before the last look as well, so that a greeting it cut in two is whole (one lasts about 2.1 s)
 const SENT_SLOTS = 12, HEARD_SLOTS = 3, DUMP_EVERY = 4; // files kept for what was sent and heard, and how often the recording is kept
 const TRIAL_PAUSE = 3000, TRIAL_SPREAD = 3000;
 
@@ -84,6 +85,7 @@ export class Hello {
   stop() {
     if (!this.running) return;
     this.running = false;
+    this.lastLook = 0; // after a stop the recording is new
     this.looking++; // a look still being read is dropped
     for (const c of this.cancels) c();
     this.cancels = [];
@@ -151,6 +153,7 @@ export class Hello {
     this.chirpLater(this.d.trial?.length ? TRIAL_PAUSE + this.d.random() * TRIAL_SPREAD : pauseBefore(this.d.random()));
   }
 
+  private lastLook = 0; // when the last look began, or 0 before the first
   private looking = 0; // which look at the recording is being read, so that one that is overtaken by stop() is dropped
   private samples = 0; // what the look being read has: samples and the rate they were taken at, for the note
   private rate = 0;
@@ -163,8 +166,12 @@ export class Hello {
     try {
       const { rate, samples } = this.d.ears.heard();
       if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, samples, rate);
-      steps = decodeLevelsSteps(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
-      this.samples = samples.length / 2; this.rate = rate;
+      // Only what came in since the last look (and what the greeting it may have cut needs) is read; the first look reads all there is.
+      const fresh = this.lastLook ? Math.min(samples.length >> 1, Math.ceil((rate * (began - this.lastLook + OVERLAP_MS)) / 1000)) : samples.length >> 1;
+      this.lastLook = began;
+      const kept = samples.subarray(samples.length - fresh * 2);
+      steps = decodeLevelsSteps(fromPcm16(kept), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
+      this.samples = fresh; this.rate = rate;
     } catch {
       // what the microphone gave could not be read: left, and tried again with the next
     }
