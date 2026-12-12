@@ -47,7 +47,7 @@ class Room {
 
 // One phone's speaker and microphone. What a phone plays, the others hear (with a little silence round it), when `deaf` is not set.
 class Phone {
-  played = 0; stopped = 0; audible: { pcm: Uint8Array; rate: number }[] = []; listening = false; failListen = false; deaf = false; frozen = false; revived = 0; rate = 48000; gain = 1; noise = 0;
+  played = 0; stopped = 0; audible: { pcm: Uint8Array; rate: number }[] = []; listening = false; failListen = false; deaf = false; frozen = false; revived = 0; refuseAudible = ''; rate = 48000; gain = 1; noise = 0;
   private ring: Float32Array = new Float32Array(0);
   room: Room;
   constructor(room: Room) { this.room = room; room.phones.push(this); }
@@ -61,6 +61,7 @@ class Phone {
       for (const p of this.room.phones) if (p.listening && !p.deaf) p.hear(air);
     },
     playAudible: (pcm, rate) => {
+      if (this.refuseAudible) throw new Error(this.refuseAudible);
       this.audible.push({ pcm, rate });
       // what is played in the range of hearing goes into the air too: the other phones' microphones must not take it for a greeting
       const sound = fromPcm16(pcm), air = new Float32Array(sound.length + Math.round(rate * 0.8));
@@ -290,6 +291,25 @@ test('the greeting notes that it started, each greeting it sent, what the microp
   const heard = kinds('heard');
   assert.ok(heard.some(([, d]) => d.startsWith(idOf(key(2)).slice(0, 8))), `the other phone is noted by its print: ${JSON.stringify(heard)}`);
   assert.ok(heard.some(([, d]) => d.startsWith('itself')), 'and its own greeting is noted as its own');
+});
+
+// A replay that is never heard says nothing in the log today: whether it was made, played or refused (and why) has to be there.
+test('the greeting notes each replay of a chirp, and why one was not played', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  const ha = hello(room, a, key(1), [], [], notes), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(30_000);
+  const kinds = (what: string) => notes.filter(([w]) => w === what);
+  assert.ok(kinds('replayed').length >= 1, `replays noted: ${JSON.stringify(notes.map(([w]) => w))}`);
+  assert.match(kinds('replayed')[0][1], /^\d+ samples at 48000 Hz, gain 0\.\d+$/);
+  const room2 = new Room(), c = new Phone(room2), d = new Phone(room2), notes2: [string, string][] = [];
+  c.refuseAudible = 'the system could not take the sound';
+  const hc = hello(room2, c, key(1), [], [], notes2), hd = hello(room2, d, key(2));
+  hc.start(); hd.start();
+  room2.run(30_000);
+  const refused = notes2.filter(([w]) => w === 'replay failed');
+  assert.ok(refused.length >= 1, 'a replay that is refused is noted');
+  assert.equal(refused[0][1], 'playing: the system could not take the sound');
 });
 
 test('a phone that cannot hear notes why it gave up', () => {
