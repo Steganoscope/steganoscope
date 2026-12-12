@@ -8,5 +8,8 @@ export const after = ({ choosing, fresh }: { choosing: boolean; fresh: boolean }
 // Whether a navigation action that removes a screen is going back: the button, the system's back, or the swipe from the edge.
 export const isBack = (type: string) => type === 'GO_BACK' || type === 'POP';
 
+// How a screen was left, in words for the send log: the button, the swipe or the system's back, or what else removed it.
+export const leftBy = (type: string) => type === 'GO_BACK' ? 'back button' : type === 'POP' ? 'swipe or system back' : type === 'REPLACE' ? 'replaced' : type;
+
 // Going back to the start screen opens the menu again, where the person came from.
 export const backedTo = (previous: string | undefined) => previous === 'index';

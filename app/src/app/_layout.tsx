@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { useIncomingShare } from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
@@ -7,6 +7,8 @@ import { Label, Screen } from '../components/ui.tsx';
 import { sharingEnabled } from '../lib/config.ts';
 import { engineError } from '../lib/engine.ts';
 import { cannot, send, sendText } from '../lib/outbox.ts';
+import { leftBy } from '../lib/route.ts';
+import { SendLog } from '../lib/sendlog.ts';
 import { readShared } from '../lib/shared.ts';
 import { keepSendLog } from '../lib/sendlogfile.ts';
 
@@ -44,11 +46,14 @@ function IncomingShare() {
 }
 
 export default function Layout() {
+  const path = usePathname();
+  useEffect(() => { SendLog.note('screen', path); }, [path]); // for the send log: which screen is in front
   if (engineError) return <Screen style={{ justifyContent: 'center' }}><Label>{engineError}</Label></Screen>;
   return (
     <>
       <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false }}
+        screenListeners={({ route }) => ({ beforeRemove: e => { SendLog.note('left', route.name, leftBy(e.data.action.type)); } })}>
         <Stack.Screen name="index" />
         <Stack.Screen name="message" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />
         <Stack.Screen name="record" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />

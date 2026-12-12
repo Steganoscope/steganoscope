@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { after, backedTo, isBack } from '../src/lib/route.ts';
+import { after, backedTo, isBack, leftBy } from '../src/lib/route.ts';
 
 test('a send from a screen goes on over it; one from outside the app starts fresh', () => {
   assert.deepEqual(after({ choosing: false, fresh: false }), { dismiss: false, to: '/broadcast' });
@@ -20,4 +20,11 @@ test('the menu opens again only when going back lands on the start screen', () =
   assert.equal(backedTo('choose'), false);
   assert.equal(backedTo('message'), false);
   assert.equal(backedTo(undefined), false);
+});
+
+test('the log says how a screen was left: by the back button, by the swipe or the system back, or by something else', () => {
+  assert.equal(leftBy('GO_BACK'), 'back button');
+  assert.equal(leftBy('POP'), 'swipe or system back');
+  assert.equal(leftBy('REPLACE'), 'replaced');
+  assert.equal(leftBy('POP_TO_TOP'), 'POP_TO_TOP'); // anything else is named as it is
 });
