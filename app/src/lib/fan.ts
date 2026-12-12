@@ -2,7 +2,7 @@
 // up. No React Native imports, so it is tested in Node (test/fan.test.ts).
 export type Point = { x: number; y: number };
 
-export const BUTTON = 72, REACH = 125, SPREAD = 80, MARGIN = 4;
+export const BUTTON = 72, CLOSE = 52, REACH = 125, SPREAD = 80, MARGIN = 4;
 
 // The centres of `n` buttons, left to right. The arc shrinks on a narrow screen so that the outer ones stay on it.
 export function fan(n: number, anchor: Point, width: number, button = BUTTON): Point[] {
