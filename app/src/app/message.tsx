@@ -5,12 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Back } from '../components/Back.tsx';
 import { RoundButton, rounded, useColors } from '../components/ui.tsx';
 import { cannot, sendText } from '../lib/outbox.ts';
+import { SendLog } from '../lib/sendlog.ts';
 
 export default function Message() {
   const c = useColors(), inset = useSafeAreaInsets();
   const [text, setText] = useState('');
 
-  const broadcast = () => sendText(text).catch(cannot);
+  const broadcast = () => { SendLog.note('tap', 'Broadcast'); sendText(text).catch(cannot); };
 
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }}>
