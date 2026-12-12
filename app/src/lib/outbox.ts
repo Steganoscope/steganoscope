@@ -11,6 +11,7 @@ import { SendLog } from './sendlog.ts';
 import { isStill, prepare, prepareLooks, preparePhoto } from './prepare.ts';
 import type { Item } from './receive.ts';
 import { SOUND_START, VIDEO_START } from './qualities.ts';
+import { after } from './route.ts';
 import { checkSendable } from './shared.ts';
 
 let next: Parcel | null = null;
@@ -52,7 +53,8 @@ const checkSize = (name: string, size: number) => {
 
 const sizeOf = (p: Parcel) => p.segments.reduce((n, s) => n + s.length, 0);
 
-export async function send(content: Content) {
+// `fresh`: it comes from outside the app, and starts over whatever screens are open.
+export async function send(content: Content, fresh = false) {
   checkSendable(content.name, content.mime);
   content = { ...content, mime: typeOf(content.name, content.mime, content.bytes) };
   const mine = ++latest;
@@ -129,13 +131,14 @@ export async function send(content: Content) {
   } finally {
     if (mine === latest) { waited(kind, began); preparing(false); }
   }
-  if (router.canDismiss()) router.dismissAll();
-  if (choosing) router.push('/choose');
-  else router.push('/broadcast');
+  const go = after({ choosing, fresh });
+  if (go.dismiss && router.canDismiss()) router.dismissAll();
+  router.push(go.to);
 }
 
 // The sizes on offer. Choosing one cuts it into what is sent, which takes a moment, and moves on to the
-// broadcast screen's source: `outgoing()`.
+// broadcast screen's source: `outgoing()`. The offer stays, for coming back from the broadcast to choose another size;
+// leaving the screen discards it.
 export const offering = () => offered;
 export async function choose(i: number) {
   if (!offered) return;
@@ -150,7 +153,6 @@ export async function choose(i: number) {
     waited('strips', began);
     preparing(false);
   }
-  discard();
 }
 export function discard() {
   offered = null;
@@ -175,4 +177,4 @@ export async function sendFile(uri: string, name: string, mime: string, temporar
   }
 }
 
-export const sendText = (text: string) => send({ name: 'message.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) });
+export const sendText = (text: string, fresh = false) => send({ name: 'message.txt', mime: 'text/plain', bytes: new TextEncoder().encode(text) }, fresh);

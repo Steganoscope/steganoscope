@@ -1,11 +1,12 @@
 // Between picking a photo, a sound or a clip and broadcasting it: it in up to three levels, and how that trades off: quicker or
 // sharper. A magnifier shows a detail as the chosen level will arrive, and a sound or clip can be tried for a few seconds at the level
 // chosen. The middle level is what each was sent as before there was a choice.
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Back } from '../components/Back.tsx';
 import { SamplePreview } from '../components/Sample.tsx';
 import { useSound } from '../components/useSound.ts';
 import { useVideo } from '../components/useVideo.ts';
@@ -34,22 +35,24 @@ export default function Choose() {
   // A sound or clip is tried only when asked, a clip without its sound until that is asked for too; a new level starts afresh.
   const [playing, setPlaying] = useState(false), [muted, setMuted] = useState(offer?.kind === 'video');
   const item = offer && offer.kind !== 'photo' ? offer.items[at] ?? null : null;
-  useSound(item, muted, true, !playing || busy);
-  const seen = useVideo(item, true, !playing || busy);
+  // The broadcast opens over this screen, which stays under it: a sample stops being played while it is.
+  const focused = useIsFocused();
+  useSound(item, muted, focused, !playing || busy);
+  const seen = useVideo(item, focused, !playing || busy);
   useEffect(() => watchPreparing(setBusy), []);
-  const back = useCallback(() => { if (busy) return; discard(); if (router.canGoBack()) router.back(); else router.replace('/'); }, [busy]);
+  // Leaving this screen, by any way back, discards the sizes on offer (unless another picture has replaced them).
+  useEffect(() => () => { if (offering() === offer) discard(); }, [offer]);
+  const back = useCallback(() => { if (busy) return; if (router.canGoBack()) router.back(); else router.replace('/'); }, [busy]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => sub.remove();
   }, [back]);
   if (!offer) return null;
   const sizes = offer.sizes, symbol = icons[offer.kind === 'photo' ? 'photo' : offer.kind === 'sound' ? 'sound' : 'clip'];
-  const go = () => { if (!busy) choose(at).then(() => router.replace('/broadcast'), cannot); };
+  const go = () => { if (!busy) choose(at).then(() => router.push('/broadcast'), cannot); };
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top + 8, paddingBottom: inset.bottom + 16, paddingHorizontal: 16 }}>
-      <Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} style={{ width: 44, height: 44, justifyContent: 'center' }}>
-        <SymbolView name={icons.back} size={24} tintColor={c.dim} />
-      </Pressable>
+      <Back onPress={back} />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 24 }}>
         {offer.kind === 'photo' ? (
           <View style={{ width: width - 32, height: Math.min(width - 32, height * 0.4), borderRadius: 18, overflow: 'hidden', backgroundColor: c.card }}>
