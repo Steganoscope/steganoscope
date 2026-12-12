@@ -77,3 +77,52 @@ test('of sound in rungs, where the lowest rung came in is kept, for starting the
   assert.equal(item(reception).low, 1, 'the first of the lowest rung to arrive, not the first of all');
   assert.equal(item(reception).first, 4);
 });
+
+test('dropped content can be brought back, with what had arrived', () => {
+  const { rx, forgotten } = standIn(), reception = new Reception(rx);
+  reception.scan('a 0');
+  reception.scan('a 2');
+  assert.equal(reception.canUndo, false, 'nothing dropped yet');
+  const had = item(reception);
+  reception.dismiss();
+  assert.equal(reception.shown.kind, 'waiting');
+  assert.equal(reception.canUndo, true);
+  assert.equal(reception.undo(), true);
+  assert.equal(item(reception), had, 'the very same item, parts and all');
+  assert.equal(reception.canUndo, false, 'only once');
+  assert.equal(forgotten(), 1, 'the engine forgot it when it was dropped');
+});
+
+test('after bringing it back, the same broadcast goes on from where it was, not from nothing', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('a 0');
+  reception.scan('a 2');
+  reception.dismiss();
+  reception.undo();
+  reception.scan('a 0'); // the engine forgot the broadcast, so it opens it again
+  reception.scan('a 3');
+  assert.deepEqual(item(reception).parts.map(p => p?.[0]), [undefined, 2, 3]);
+  assert.equal(item(reception).got, 2);
+});
+
+test('what is dropped cannot be brought back once something else is shown, or the time is up', () => {
+  const reception = new Reception(standIn().rx);
+  reception.scan('a 0');
+  reception.dismiss();
+  reception.scan('b 0');
+  assert.equal(reception.canUndo, false, 'another broadcast took its place');
+  assert.equal(reception.undo(), false);
+  assert.equal(item(reception).id, 'b');
+  reception.dismiss();
+  reception.drop();
+  assert.equal(reception.canUndo, false, 'the time is up');
+  assert.equal(reception.undo(), false);
+  assert.equal(reception.shown.kind, 'waiting');
+});
+
+test('nothing shown, nothing to bring back', () => {
+  const reception = new Reception(standIn().rx);
+  reception.dismiss();
+  assert.equal(reception.canUndo, false);
+  assert.equal(reception.undo(), false);
+});
