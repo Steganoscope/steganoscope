@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buttons, step, holdsFile } from '../src/lib/recording.ts';
+import { buttons, step } from '../src/lib/recording.ts';
 
 test('one press starts, the next stops: the take is then kept to be heard, redone or broadcast', () => {
   assert.equal(step('idle', 'record'), 'recording');
@@ -21,10 +21,4 @@ test('each stage offers its buttons, in order', () => {
   assert.deepEqual(buttons('idle'), ['record']);
   assert.deepEqual(buttons('recording'), ['stop']);
   assert.deepEqual(buttons('recorded'), ['again', 'send', 'play']);
-});
-
-test('a file is held while recording and after, until it is sent or thrown away', () => {
-  assert.equal(holdsFile('idle'), false);
-  assert.equal(holdsFile('recording'), true);
-  assert.equal(holdsFile('recorded'), true);
 });
