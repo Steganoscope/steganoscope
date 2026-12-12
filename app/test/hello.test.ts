@@ -388,3 +388,16 @@ test('the greeting notes how the phone is set up for sound when it starts and af
   assert.deepEqual(set.map(([, d]) => d), ['category=playAndRecord mode=measurement rate=48000', 'category=playAndRecord mode=measurement rate=48000']);
   assert.ok(notes.findIndex(([w]) => w === 'session') < notes.findIndex(([w]) => w === 'chirped'), 'once before the first greeting');
 });
+
+// The screen is drawn by the thread that reads the recording: with a `pause` given, each look at the recording hands the thread back
+// many times, and finds the same phones as a look made in one go.
+test('with a pause given, a look at the recording hands the thread back often and still finds the others', async () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room);
+  let pauses = 0;
+  const pause = () => new Promise<void>(done => { pauses++; setImmediate(done); });
+  const ha = hello(room, a, key(1), [], [], undefined, { pause }), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  for (let i = 0; i < 40; i++) { room.run(1000); await new Promise(r => setImmediate(r)); for (let k = 0; k < 400; k++) await new Promise(r => setImmediate(r)); }
+  assert.ok(pauses >= 100, `${pauses} pauses`);
+  assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+});

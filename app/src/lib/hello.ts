@@ -3,7 +3,7 @@
 // there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the keyed stream are given
 // to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). No React Native
 // imports.
-import { MAX_SECONDS, decodeLevels, dropsOf, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Hush, type Tune } from './chirp.ts';
+import { MAX_SECONDS, decodeLevelsSteps, dropsOf, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Heard, type Hush, type Tune } from './chirp.ts';
 import { fingerprintOf } from './fingerprint.ts';
 import { emptyRoster, hear, replayGain, type Roster } from './greeters.ts';
 
@@ -28,6 +28,9 @@ export type Deps = {
   changed(roster: Roster): void; // a phone was heard for the first time
   failed(why: string): void; // it cannot run, and has stopped
   note?(what: string, detail: string): void; // what it is doing, step by step, for a build made for measuring
+  // Given the thread back between small steps of reading the recording (a promise that is settled once other work has had its turn), so that
+  // the screen is not held up while it is read. Without it a look is made in one go.
+  pause?(): Promise<void>;
   // A trial, for a build made for measuring: each greeting goes out in the next of these tunes (a band and a level), the reader listens in all of
   // their bands, and the notes say which was sent and which heard. The greetings come every 3 to 6 seconds, and nothing is replayed (the replay
   // is made for the plain band).
@@ -81,6 +84,7 @@ export class Hello {
   stop() {
     if (!this.running) return;
     this.running = false;
+    this.looking++; // a look still being read is dropped
     for (const c of this.cancels) c();
     this.cancels = [];
     this.chirpTimer?.();
@@ -147,39 +151,70 @@ export class Hello {
     this.chirpLater(this.d.trial?.length ? TRIAL_PAUSE + this.d.random() * TRIAL_SPREAD : pauseBefore(this.d.random()));
   }
 
+  private looking = 0; // which look at the recording is being read, so that one that is overtaken by stop() is dropped
+  private samples = 0; // what the look being read has: samples and the rate they were taken at, for the note
+  private rate = 0;
+
   private poll() {
     if (!this.running) return;
     this.cancels = [];
-    const began = this.d.now();
-    let news = false;
+    const began = this.d.now(), look = ++this.looking;
+    let steps: Generator<void, Heard[], void> | null = null;
     try {
       const { rate, samples } = this.d.ears.heard();
       if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, samples, rate);
-      const heard = decodeLevels(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
-      this.d.note?.('listened', `${samples.length / 2} samples at ${rate} Hz, ${heard.length} ${heard.length === 1 ? 'chirp' : 'chirps'}`);
-      for (const h of heard) {
-        const now = this.d.now(), name = `${h.id.join(',')}:${h.nonce[0]},${h.nonce[1]}`;
-        // The same chirp is in the recording for as long as it is kept, and is looked at again at each poll: it counts once.
-        for (const [k, at] of this.seen) if (now - at > MAX_SECONDS * 1000) this.seen.delete(k);
-        if (this.seen.has(name)) continue;
-        this.seen.set(name, now);
-        const own = h.id.every((v, i) => v === this.print[i]);
-        this.d.note?.('heard', own ? 'itself' : `${Array.from(h.id.slice(0, 4), b => b.toString(16).padStart(2, '0')).join('')} at level ${h.level}${this.d.trial?.length ? `, drop ${h.drop} Hz` : ''}`);
-        if (own) continue; // the phone's own, heard by its own microphone
-        const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
-        this.roster = hear(this.roster, h.id, now, h.level);
-        if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
-        // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes (not in a trial: see `trial`).
-        if (this.d.trial?.length) continue;
-        try {
-          const rate = this.d.ears.rate();
-          this.d.ears.playAudible?.(toPcm16(replay(h.id, h.minute, h.nonce, this.d.hushes[h.hush], rate, replayGain(h.level))), rate);
-        } catch {
-          // a replay that cannot be played is left out; the greeting goes on
+      steps = decodeLevelsSteps(fromPcm16(samples), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
+      this.samples = samples.length / 2; this.rate = rate;
+    } catch {
+      // what the microphone gave could not be read: left, and tried again with the next
+    }
+    if (!steps) return this.settle(null, began);
+    const read = steps;
+    const go = () => {
+      if (!this.running || look !== this.looking) return;
+      try {
+        for (;;) {
+          const r = read.next();
+          if (r.done) return this.settle(r.value, began);
+          if (this.d.pause) { this.d.pause().then(go, go); return; }
+        }
+      } catch {
+        this.settle(null, began);
+      }
+    };
+    go();
+  }
+
+  // What a look at the recording found (`null`: it could not be read), and then the next look is set up.
+  private settle(heard: Heard[] | null, began: number) {
+    let news = false;
+    try {
+      if (heard) {
+        this.d.note?.('listened', `${this.samples} samples at ${this.rate} Hz, ${heard.length} ${heard.length === 1 ? 'chirp' : 'chirps'}`);
+        for (const h of heard) {
+          const now = this.d.now(), name = `${h.id.join(',')}:${h.nonce[0]},${h.nonce[1]}`;
+          // The same chirp is in the recording for as long as it is kept, and is looked at again at each poll: it counts once.
+          for (const [k, at] of this.seen) if (now - at > MAX_SECONDS * 1000) this.seen.delete(k);
+          if (this.seen.has(name)) continue;
+          this.seen.set(name, now);
+          const own = h.id.every((v, i) => v === this.print[i]);
+          this.d.note?.('heard', own ? 'itself' : `${Array.from(h.id.slice(0, 4), b => b.toString(16).padStart(2, '0')).join('')} at level ${h.level}${this.d.trial?.length ? `, drop ${h.drop} Hz` : ''}`);
+          if (own) continue; // the phone's own, heard by its own microphone
+          const before = this.roster.greeters.find(g => g.print.length === h.id.length && g.print.every((v, i) => v === h.id[i]));
+          this.roster = hear(this.roster, h.id, now, h.level);
+          if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
+          // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes (not in a trial: see `trial`).
+          if (this.d.trial?.length) continue;
+          try {
+            const rate = this.d.ears.rate();
+            this.d.ears.playAudible?.(toPcm16(replay(h.id, h.minute, h.nonce, this.d.hushes[h.hush], rate, replayGain(h.level))), rate);
+          } catch {
+            // a replay that cannot be played is left out; the greeting goes on
+          }
         }
       }
     } catch {
-      // what the microphone gave could not be read: left, and tried again with the next
+      // a greeting that cannot be taken in is left out
     }
     this.d.note?.('worked', `${this.d.now() - began} ms`);
     if (news) {

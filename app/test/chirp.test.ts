@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, decodeLevels, dropsOf, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { encode, decode, decodeLevels, decodeLevelsSteps, dropsOf, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
 
 // A stand-in for the keyed stream the native core makes from the app key: the same bytes for the same (key, minute,
 // nonce), unrelated bytes otherwise.
@@ -371,4 +371,27 @@ test('the trial sends each band at a quiet and a loud level, and a reader listen
   assert.deepEqual(dropsOf(TRIAL_TUNES), [0, 2000, 3500]);
   assert.equal(TRIAL_TUNES.length, 6);
   for (const d of [0, 2000, 3500]) assert.deepEqual(TRIAL_TUNES.filter(t => t.drop === d).map(t => t.level), [ULTRA_LEVEL, 0.8]);
+});
+
+// A phone's screen is drawn by the same thread that reads the recording, so the reading must hand the thread back often, and give
+// the same answer as when it is read in one go.
+test('reading a long recording in steps gives what reading it in one go gives, and hands back the thread many times on the way', () => {
+  const ka = key(40), kb = key(41), a = encode(ka, MINUTE, Uint8Array.of(1, 2), HUSH, 48000), b = encode(kb, MINUTE, Uint8Array.of(3, 4), HUSH, 48000);
+  const x = new Float32Array(48000 * 16);
+  x.set(a, 48000 * 2); x.set(b, 48000 * 9);
+  const minutes = [MINUTE - 1, MINUTE, MINUTE + 1], drops = dropsOf(TRIAL_TUNES);
+  const whole = decodeLevels(x, 48000, minutes, [HUSH], drops);
+  assert.equal(whole.length >= 2, true);
+  const steps = decodeLevelsSteps(x, 48000, minutes, [HUSH], drops);
+  let handed = 0, r = steps.next();
+  while (!r.done) { handed++; r = steps.next(); }
+  assert.ok(handed >= 300, `${handed} times in 16 s of recording read in three bands`);
+  assert.deepEqual(r.value, whole);
+});
+
+test('even a recording of silence is read in steps, a few seconds of it in tens of them', () => {
+  const steps = decodeLevelsSteps(new Float32Array(48000 * 3), 48000, [MINUTE], [HUSH]);
+  let handed = 0;
+  while (!steps.next().done) handed++;
+  assert.ok(handed >= 40, `${handed}`);
 });
