@@ -24,6 +24,8 @@ export class Reception {
   private rx: StreamReceiver;
   private id = '';
   private early = new Map<number, Uint8Array>(); // segments that came before the header
+  private dropped: Shown | null = null;           // what dismiss() threw away, until something else is shown or drop()
+  private restored = false;                       // brought back by undo(): the engine has forgotten it and will open it again
 
   constructor(rx: StreamReceiver) {
     this.rx = rx;
@@ -41,20 +43,41 @@ export class Reception {
     return r;
   }
 
-  // Throws away what arrived. A broadcast still in view is received again from the start.
+  // Throws away what arrived. A broadcast still in view is received again from the start. What was thrown away can be brought
+  // back by undo() until something else is shown or drop() is called.
   dismiss() {
+    const was = this.shown.kind === 'content' ? this.shown : null;
     this.start('');
     this.rx.forget();
     this.set({ kind: 'waiting' });
+    this.dropped = was;
   }
+
+  get canUndo() { return this.dropped !== null && this.shown.kind === 'waiting'; }
+
+  // Brings back what dismiss() threw away, with what had arrived. The same broadcast, still in view, goes on from there.
+  undo(): boolean {
+    const back = this.dropped;
+    if (!back || back.kind !== 'content' || this.shown.kind !== 'waiting') return false;
+    this.dropped = null;
+    this.id = back.item.id;
+    this.restored = true;
+    this.set(back);
+    return true;
+  }
+
+  // The time to undo is up.
+  drop() { this.dropped = null; }
 
   private start(id: string) {
     this.id = id;
+    this.restored = false;
     this.early.clear();
   }
 
   private take(r: Arrival) {
     const shown = this.shown.kind === 'content' && this.shown.item.id === this.id ? this.shown.item : null;
+    if (r.header && this.restored && shown) { this.restored = false; return; } // opened again after undo(): it goes on as it was
     if (r.header) {
       const h = r.header, parts = new Array<Uint8Array | undefined>(h.segments || 1).fill(undefined);
       const item: Item = { id: this.id, header: h, parts, got: 0, first: 0, latest: 0 };
@@ -81,6 +104,7 @@ export class Reception {
   }
 
   private set(next: Shown) {
+    if (next.kind === 'content' && next !== this.dropped) this.dropped = null;
     this.shown = next;
     this.changed(next);
   }

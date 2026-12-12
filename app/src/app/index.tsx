@@ -11,7 +11,7 @@ import { SymbolView } from 'expo-symbols';
 import { ActivityIndicator, Alert, Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
-import { CloseButton, SaveButton } from '../components/Controls.tsx';
+import { CloseButton, SaveButton, UndoButton } from '../components/Controls.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { Hint, type Hinting } from '../components/Hint.tsx';
 import { Greeters } from '../components/Greeters.tsx';
@@ -48,6 +48,7 @@ const buzz = () => (Platform.OS === 'android'
 // Without a code of it for this long, the code is out of view. The camera repeats an unchanged code
 // in the same place only twice a second, so this must be longer than that.
 const GONE_MS = 900;
+const UNDO_MS = 5000; // how long closed content can be brought back
 
 // A picture or a short video from the library, or one taken now with the system's camera.
 async function pickPicture(take: boolean) {
@@ -74,6 +75,7 @@ export default function Camera() {
   useEffect(() => { ScanLog.active = scanLog.current; return () => { ScanLog.active = null; }; }, []);
   const [, redraw] = useState(0);
   const [choosing, setChoosing] = useState(false);
+  const [undoing, setUndoing] = useState(false); // for a few seconds after what was shown is closed, it can be brought back
   // Pinching the view zooms the camera; the badge shows for a moment after the last change.
   const [zoom, setZoom] = useState(0), [zooming, setZooming] = useState(false);
   const pinch = useRef<{ gap: number; zoom: number } | null>(null), zoomNow = useRef(0), zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -158,6 +160,7 @@ export default function Camera() {
     }
   };
 
+  useEffect(() => { if (shown.kind !== 'waiting') setUndoing(false); }, [shown]);
   const asking = !!permission && !permission.granted;
   // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played; so does feedback, which shares its sound.
   const known = useKnown();
@@ -190,7 +193,10 @@ export default function Camera() {
     stats.current = new Stats();
     setMuted(false); setStopped(false); setSticker(null); setChoosing(false);
     reception.dismiss();
+    setUndoing(reception.canUndo);
   };
+  const undo = () => { reception.undo(); setUndoing(false); };
+  const expire = () => { reception.drop(); setUndoing(false); };
 
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
@@ -234,6 +240,7 @@ export default function Camera() {
         <View style={{ alignSelf: 'stretch', alignItems: 'center' }} pointerEvents="box-none">
           <RoundButton icon="broadcast" title="Broadcast" onPress={() => setChoosing(true)} />
           {(item || shown.kind === 'error') && <View style={styles.close}><CloseButton onPress={startOver} /></View>}
+          {undoing && shown.kind === 'waiting' && <View style={styles.close}><UndoButton ms={UNDO_MS} onPress={undo} onExpire={expire} /></View>}
           {item && <View style={styles.save}><SaveButton progress={doc ? fileProgress(item) : item.got / item.parts.length} early={!doc && previewing(item)} onPress={save} /></View>}
         </View>
       </View>
