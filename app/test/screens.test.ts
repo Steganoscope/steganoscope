@@ -2,7 +2,7 @@
 // modal cannot be swiped away on iOS). Read from the source, so that adding a screen without them fails here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 const SCREENS = ['message', 'record', 'choose', 'broadcast'];
@@ -23,6 +23,6 @@ for (const name of SCREENS) {
 }
 
 test('every screen with a back button is listed above', () => {
-  const found = ['index', ...SCREENS].filter(n => /components\/Back\.tsx/.test(read(`app/${n}.tsx`)));
-  assert.deepEqual(found, SCREENS);
+  const found = readdirSync(new URL('../src/app/', import.meta.url)).filter(f => f.endsWith('.tsx') && /components\/Back\.tsx/.test(read(`app/${f}`))).map(f => f.replace('.tsx', ''));
+  assert.deepEqual(found.sort(), [...SCREENS].sort());
 });

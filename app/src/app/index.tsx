@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SymbolView } from 'expo-symbols';
 import { ActivityIndicator, Alert, Image, Linking, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { takeMenu } from '../lib/menu.ts';
 import { cameraAction } from '../lib/permission.ts';
 import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
 import { CloseButton, SaveButton, UndoButton } from '../components/Controls.tsx';
@@ -52,18 +53,22 @@ const GONE_MS = 900;
 const UNDO_MS = 5000; // how long closed content can be brought back
 
 // A picture or a short video from the library, or one taken now with the system's camera.
-async function pickPicture(take: boolean) {
+// Each says whether something was picked: cancelling brings the menu back.
+async function pickPicture(take: boolean): Promise<boolean> {
   if (take && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
   const open = take ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
   const r = await open(pickerOptions(take));
-  if (r.canceled) return;
+  if (r.canceled) return false;
   const a = r.assets[0], movie = a.type === 'video';
   await sendFile(a.uri, a.fileName ?? (movie ? 'video.mov' : 'photo.jpg'), a.mimeType ?? (movie ? 'video/quicktime' : 'image/jpeg'), true);
+  return true;
 }
 
-async function pickFile() {
+async function pickFile(): Promise<boolean> {
   const r = await File.pickFileAsync({ mimeTypes: FILES });
-  if (!r.canceled) await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
+  if (r.canceled) return false;
+  await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
+  return true;
 }
 
 export default function Camera() {
@@ -94,13 +99,14 @@ export default function Camera() {
   const [taking, setTaking] = useState(false); // the system's camera needs ours to let go
   const close = useCallback(() => setChoosing(false), []);
   const choices: Choice[] = [
-    { title: 'Take a picture', icon: 'camera', onPress: () => { setTaking(true); pickPicture(true).catch(cannot).finally(() => setTaking(false)); } },
-    { title: 'Photos', icon: 'photo', onPress: () => { pickPicture(false).catch(cannot); } },
-    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().catch(cannot); } },
+    { title: 'Take a picture', icon: 'camera', onPress: () => { setTaking(true); pickPicture(true).then(sent => !sent && setChoosing(true), cannot).finally(() => setTaking(false)); } },
+    { title: 'Photos', icon: 'photo', onPress: () => { pickPicture(false).then(sent => !sent && setChoosing(true), cannot); } },
+    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().then(sent => !sent && setChoosing(true), cannot); } },
     { title: 'Record audio', icon: 'mic', onPress: () => router.push('/record') },
     { title: 'Type a message', icon: 'keyboard', onPress: () => router.push('/message') },
   ];
   useEffect(() => { reception.changed = setShown; }, [reception]);
+  useEffect(() => { if (focused && takeMenu()) setChoosing(true); }, [focused]); // back from a screen the menu opened
   useEffect(forgetSaved, []);
   useEffect(() => { if (!statsEnabled) return; const t = setInterval(() => redraw(x => x + 1), 1000); return () => clearInterval(t); }, []); // so the numbers clear when no code comes
 

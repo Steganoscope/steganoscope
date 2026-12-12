@@ -12,6 +12,7 @@ import { PixelRatio, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SkImage } from '@shopify/react-native-skia';
+import { Back } from '../components/Back.tsx';
 import { Greeters } from '../components/Greeters.tsx';
 import { QrCode, codeImage } from '../components/QrCode.tsx';
 import { Said } from '../components/Said.tsx';
@@ -213,6 +214,7 @@ export default function Broadcast() {
       <Greeters roster={hello.roster} says={feedback.say} place={free ? { width, height: free.bottom, avoid: free.stack, top: inset.top } : null} />
       {/* What the reading phone just said, above the code and never over it. */}
       {free && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: Math.max(inset.top + 4, free.stack.y - 64), alignItems: 'center' }}><Said say={feedback.say} plate={false} ink={grey} /></View>}
+      <View style={{ position: 'absolute', left: 16, top: inset.top + 8 }}><Back color={grey} /></View>
       <RoundButton icon="stop" title="Stop" onPress={stop} />
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {around({ width, height }, hole).map((r, i) => (

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SymbolView } from 'expo-symbols';
 import { Alert, Linking, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Close } from '../components/Close.tsx';
+import { Back } from '../components/Back.tsx';
 import { Caption, RoundButton, icons, useColors } from '../components/ui.tsx';
 import { cannot, sendFile } from '../lib/outbox.ts';
 import { buttons, step, type Stage } from '../lib/recording.ts';
@@ -122,7 +122,7 @@ export default function Record() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: inset.top + 8, paddingBottom: inset.bottom + 16, paddingHorizontal: 16 }}>
-      <Close />
+      <Back />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 32 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, height: 120 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {levels.map((level, i) => (

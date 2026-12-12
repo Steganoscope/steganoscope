@@ -24,13 +24,13 @@ function IncomingShare() {
     (async () => {
       try {
         if (raw.shareType === 'text' || raw.shareType === 'url') {
-          await sendText(raw.value);
+          await sendText(raw.value, true);
           return;
         }
         // The resolved copy first, then the address the other app gave.
         const uris = [found?.contentUri, raw.value].filter((u): u is string => !!u && /^(file|content):/.test(u));
         const bytes = await readShared(found?.contentSize ?? null, uris.map(uri => () => new File(uri).bytes()));
-        await send({ name: found?.originalName ?? 'file', mime: found?.contentMimeType ?? raw.mimeType ?? 'application/octet-stream', bytes });
+        await send({ name: found?.originalName ?? 'file', mime: found?.contentMimeType ?? raw.mimeType ?? 'application/octet-stream', bytes }, true);
       } catch (e) {
         cannot(e);
       } finally {
@@ -50,10 +50,10 @@ export default function Layout() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
-        <Stack.Screen name="message" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="record" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="choose" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="broadcast" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="message" options={{ gestureEnabled: true }} />
+        <Stack.Screen name="record" options={{ gestureEnabled: true }} />
+        <Stack.Screen name="choose" options={{ gestureEnabled: true }} />
+        <Stack.Screen name="broadcast" options={{ gestureEnabled: true }} />
       </Stack>
       {sharingEnabled && <IncomingShare />}
     </>
