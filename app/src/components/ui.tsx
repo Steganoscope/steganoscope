@@ -64,6 +64,7 @@ export const icons = {
   gridFew: { ios: 'square.grid.2x2.fill', android: 'grid_view' },
   right: { ios: 'arrow.right', android: 'arrow_forward' },
   hole: { ios: 'square.dashed', android: 'check_box_outline_blank' },
+  question: { ios: 'questionmark', android: 'question_mark' },
   begin: { ios: 'backward.end.fill', android: 'skip_previous' },
   done: { ios: 'checkmark.circle', android: 'check_circle' },
 } satisfies Record<string, SymbolViewProps['name']>;

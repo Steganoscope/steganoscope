@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandOf, speakerOf } from '../src/lib/says.ts';
+import { commandOf, shapesOf, speakerOf } from '../src/lib/says.ts';
 import type { Roster } from '../src/lib/greeters.ts';
 
 const roster = (...prints: number[][]): Roster => ({
@@ -35,4 +35,18 @@ test('each thing a reader says has its icon: slower, less dense, missed, began a
 test('what has no icon is not shown', () => {
   assert.equal(commandOf('word'), null);
   assert.equal(commandOf(''), null);
+});
+
+test('"missed" is a hole with an amber question mark, so that it is not mistaken for "slower", which has the down arrow', () => {
+  assert.deepEqual(shapesOf('missed'), [{ icon: 'hole' }, { icon: 'question', arrow: true }]);
+  const withDown = (['slower', 'lessDense', 'faster', 'missed', 'began', 'done'] as const).filter(a => shapesOf(a).some(s => s.icon === 'down'));
+  assert.deepEqual(withDown, ['slower']);
+});
+
+test('the other pictures keep their shapes', () => {
+  assert.deepEqual(shapesOf('slower'), [{ icon: 'gauge' }, { icon: 'down', arrow: true }]);
+  assert.deepEqual(shapesOf('faster'), [{ icon: 'gauge' }, { icon: 'up', arrow: true }]);
+  assert.deepEqual(shapesOf('lessDense'), [{ icon: 'gridMany' }, { icon: 'right', arrow: true }, { icon: 'gridFew' }]);
+  assert.deepEqual(shapesOf('began'), [{ icon: 'begin' }]);
+  assert.deepEqual(shapesOf('done'), [{ icon: 'done' }]);
 });
