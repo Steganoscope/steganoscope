@@ -1,5 +1,5 @@
 // A short name for a phone's key: the first eight bytes of its SHA-256 under a label. The greeting carries this and not
-// the key (lib/chirp.ts), since the whole key already travels in every signed broadcast, and a receiver that has the key
+// the key (lib/air.ts, native/core/chirp.cpp), since the whole key already travels in every signed broadcast, and a receiver that has the key
 // can work out the fingerprint and see whether a phone with it greeted. A shorter name is easier to imitate than the
 // key: someone can make keys until one has a fingerprint, or a creature, that looks like another. It is a name, not a
 // proof. No React Native imports, so it is tested in Node (test/fingerprint.test.ts).

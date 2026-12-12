@@ -117,6 +117,9 @@ codegen -w @steganoscope/native` generates the bindings into `nitrogen/generated
 `cpp/HybridTransfer.cpp` implements them over `core/`. Expo links it into both platforms. The app
 runs on it only (`app/src/lib/engine.ts`): a file goes in on one side and comes out on the other. A
 build without it shows an error instead of starting.
+The sound of the greeting, and of the feedback that rides on its modem, is made and read there too (`core/chirp.cpp`), on a thread of its
+own, so that reading a recording never holds up the screen. Its arithmetic is also written out in JavaScript (`app/test/helpers/chirp.ts`),
+which the tests keep: `test/chirp-core.test.mjs` checks that each reads what the other made and that both make the same sound.
 Expo Go cannot load it, so use a development build. Node cannot load it either, so the app's tests
 use a small stand-in.
 

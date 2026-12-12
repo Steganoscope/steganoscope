@@ -1,4 +1,4 @@
-// The greeting, running: a phone listens for the ultrasound greetings of others (lib/chirp.ts), sends its own fingerprint now
+// The greeting, running: a phone listens for the ultrasound greetings of others (lib/air.ts, native/core/chirp.cpp), sends its own fingerprint now
 // and then, and answers a phone it has just heard for the first time, so that a newcomer sees the others soon. Who is
 // there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the modem (lib/air.ts) are given
 // to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). The modem may answer

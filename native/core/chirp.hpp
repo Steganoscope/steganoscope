@@ -3,7 +3,7 @@
 // direction and pitch, the bits and the order of the tones come from a stream keyed with an app key (`hush`), the minute and a two-byte
 // nonce sent as it is. It is not secrecy: anything holding the app key reads it.
 // The platform only plays and records (modules/steganoscope-audio); making and reading are here, so that reading, which is most of the
-// work, runs in native code and off the thread that draws the screen. app/src/lib/chirp.ts is the reference this is checked against
+// work, runs in native code and off the thread that draws the screen. app/test/helpers/chirp.ts is the reference this is checked against
 // (test/chirp-core.test.mjs). Errors are thrown as std::runtime_error.
 #pragma once
 

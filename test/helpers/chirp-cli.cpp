@@ -1,5 +1,5 @@
 // A small command line over native/core/chirp.hpp, so that test/chirp-core.test.mjs can check it against the reference in
-// app/src/lib/chirp.ts: each reads what the other made. The keyed stream is a stand-in both sides compute the same way.
+// app/test/helpers/chirp.ts: each reads what the other made. The keyed stream is a stand-in both sides compute the same way.
 //   make <shape> <hexdata> <minute> <hexnonce> <rate> <drop> <level> <out>   writes float32 samples
 //   replay <shape> <hexdata> <minute> <hexnonce> <rate> <gain> <out>
 //   read <in> <rate> <minutes,> <drops,>                                      prints one line per frame found

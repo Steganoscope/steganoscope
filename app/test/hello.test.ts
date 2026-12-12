@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { Hello, type Deps, type Ears } from '../src/lib/hello.ts';
-import { fromPcm16, toPcm16, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { fromPcm16, toPcm16, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from './helpers/chirp.ts';
 import { laterAir, referenceAir } from './helpers/air.ts';
 import { fingerprintOf } from '../src/lib/fingerprint.ts';
 import { present, type Roster } from '../src/lib/greeters.ts';

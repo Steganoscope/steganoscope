@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, toPcm16, fromPcm16, type Hush } from '../src/lib/chirp.ts';
+import { encode, decode, toPcm16, fromPcm16, type Hush } from './helpers/chirp.ts';
 import { WORD, sendFrame as sendOn, hearFrames as hearOn, replayFrame as replayOn, type Frame } from '../src/lib/feedback.ts';
 import { hearFrames, referenceAir, replayFrame, sendFrame } from './helpers/air.ts';
 

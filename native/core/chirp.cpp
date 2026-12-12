@@ -1,4 +1,4 @@
-// The greeting as sound: see chirp.hpp. A translation of app/src/lib/chirp.ts, which is the reference it is checked against: the same
+// The greeting as sound: see chirp.hpp. A translation of app/test/helpers/chirp.ts, which is the reference it is checked against: the same
 // constants, the same arithmetic (in double, with the samples kept as float, as the reference keeps them in Float32Array) and the same
 // order of tries, so that the two read the same recordings the same way.
 #include "chirp.hpp"

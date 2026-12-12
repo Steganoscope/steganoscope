@@ -1,5 +1,5 @@
 // Feedback by sound: a phone that is reading a broadcast tells the phone that is sending it how it is going, in three kinds of short frame
-// on the greeting's modem (lib/chirp.ts, shapes). A bind says who is reading and where it began; a word is a quick command ("slower"); a
+// on the greeting's modem (lib/air.ts, shapes). A bind says who is reading and where it began; a word is a quick command ("slower"); a
 // missed names a stretch of pieces that did not arrive. Each kind has its own label mixed into the keyed stream, so each has a sweep and
 // tones of its own and none is taken for a greeting or for another kind. Nothing here signs a frame or keeps a secret: see docs/protocol.md.
 // No React Native imports, so it is tested in Node (test/feedback.test.ts).

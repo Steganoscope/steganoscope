@@ -7,11 +7,13 @@
 // the order of the tones all come from a stream keyed with the app's key (native/, `hush`), the minute and a two-byte
 // nonce sent as it is. It is not secrecy: anything holding the app key reads it. A wrong key, or a minute that is more
 // than one off, reads nothing, because the check at the end fails.
-// No React Native imports, so it is tested in Node (test/chirp.test.ts).
+// This is the reference: the same arithmetic as native/core/chirp.cpp, in JS, kept for the tests. The app does not contain it: it makes and
+// reads sound through the native core (src/lib/air.ts). test/chirp-core.test.mjs checks the two against each other; test/chirp.test.ts holds
+// the cases they must both pass.
 
 // What the app and the tests share with this reference is in lib/air.ts; this is the same arithmetic as native/core/chirp.cpp, in JS.
-import { GREETING, MAX_DROP, MAX_LEVEL, MAX_RATE, MAX_SECONDS, MIN_RATE, NONCE_BYTES, ID_BYTES, PLAIN, REPLAY_SHIFT, ULTRA_LEVEL, type Found, type Heard, type Hush, type Shape, type Tune } from './air.ts';
-export * from './air.ts';
+import { GREETING, MAX_DROP, MAX_LEVEL, MAX_RATE, MAX_SECONDS, MIN_RATE, NONCE_BYTES, ID_BYTES, PLAIN, REPLAY_SHIFT, ULTRA_LEVEL, type Found, type Heard, type Hush, type Shape, type Tune } from '../../src/lib/air.ts';
+export * from '../../src/lib/air.ts';
 
 
 const FIRST = 17600, STEP = 100, TONES = 16, SYMBOL = 0.08, CHIRP = 0.06, LEVEL = 0.8;

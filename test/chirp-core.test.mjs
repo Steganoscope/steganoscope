@@ -1,4 +1,4 @@
-// The greeting made and read by the C++ core (native/core/chirp.cpp) against the reference in app/src/lib/chirp.ts: each reads what the
+// The greeting made and read by the C++ core (native/core/chirp.cpp) against the reference in app/test/helpers/chirp.ts: each reads what the
 // other made, and what they make is the same sound, so the app can use the native one and still hear phones that use the other.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decodeShapes, encodeShape, replayShape, GREETING } from '../app/src/lib/chirp.ts';
+import { decodeShapes, encodeShape, replayShape, GREETING } from '../app/test/helpers/chirp.ts';
 
 const root = new URL('..', import.meta.url).pathname;
 const works = c => spawnSync(c, ['--version']).status === 0;

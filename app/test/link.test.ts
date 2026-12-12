@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { fromPcm16, toPcm16, type Hush } from '../src/lib/chirp.ts';
+import { fromPcm16, toPcm16, type Hush } from './helpers/chirp.ts';
 import { laterAir, referenceAir } from './helpers/air.ts';
 import type { Air } from '../src/lib/air.ts';
 import { Adapt } from '../src/lib/adapt.ts';

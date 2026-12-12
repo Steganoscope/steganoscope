@@ -1,6 +1,6 @@
 // The greeting's modem as the app sees it: what a frame on the air is (a shape), what is made of it and read from it, and the `Air` that does so.
 // The sound is made and read in native code (native/core/chirp.cpp), off the thread that draws the screen, so every answer may come later; the
-// JS reference of the same arithmetic (lib/chirp.ts) is what the tests check it against. No React Native imports.
+// JS reference of the same arithmetic (app/test/helpers/chirp.ts) is what the tests check it against. No React Native imports.
 
 export const ID_BYTES = 8; // the fingerprint of a phone's key, which is what a greeting carries
 export const NONCE_BYTES = 2;

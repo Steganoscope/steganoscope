@@ -1,4 +1,4 @@
-// Who has greeted, and where their creatures are on the screen. A phone nearby that greets (lib/chirp.ts) shows up as
+// Who has greeted, and where their creatures are on the screen. A phone nearby that greets (lib/air.ts, native/core/chirp.cpp) shows up as
 // its creature, which walks in the free ground of the screen and sniffs when it arrives, or, with reduced motion, stands
 // where it is. This holds no sound and draws nothing; it only says who is on the screen and where. The phone's own
 // creature is never shown. A greeting carries the fingerprint of a phone's key (lib/fingerprint.ts), so the roster is of
@@ -11,7 +11,7 @@ export const REMEMBER = 64; // greeters kept for the crest while the app is open
 export const LEAVE_MS = 75_000; // a close phone not heard for this long leaves...
 export const QUIET_LEAVE_MS = 30_000; // ...a barely heard one, for this long...
 export const FADE_MS = 600; // ...fading out over this long
-export const QUIET_DB = 25, CLOSE_DB = 45; // the levels of lib/chirp.ts that count as barely heard and as close (to be tuned on phones)
+export const QUIET_DB = 25, CLOSE_DB = 45; // the levels of lib/air.ts that count as barely heard and as close (to be tuned on phones)
 export const CYCLE_MS = 20_000; // a creature that is not close goes round: a visit to the screen, then time away
 const MIN_ON = 0.4, MIN_OFF_MS = 5000; // the least share of a round a heard creature is on the screen, and the least time away
 export const EXIT_MS = 2500; // the walk off the screen at the end of a visit
@@ -34,7 +34,7 @@ export const presence = (level: number) => (Number.isFinite(level) ? Math.min(1,
 // How long a phone may go unheard before its creature leaves for good: less for a quieter one.
 export const leaveMs = (p: number) => QUIET_LEAVE_MS + (LEAVE_MS - QUIET_LEAVE_MS) * p;
 
-// A greeting heard at `now` (milliseconds), at `level` decibels (see lib/chirp.ts; one given none is taken as close). Fingerprints
+// A greeting heard at `now` (milliseconds), at `level` decibels (see lib/air.ts; one given none is taken as close). Fingerprints
 // of the wrong size, and the phone's own, are left out. A level is blended with the one before it, so that a single odd
 // greeting does not change a creature's ways. A phone heard again after its creature left comes in as new.
 export function hear(r: Roster, print: Uint8Array, now: number, level = CLOSE_DB): Roster {

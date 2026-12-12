@@ -1,5 +1,5 @@
 // Samples as a WAV file, so that what a phone heard or played can be opened on a computer: 16-bit little-endian mono, as
-// the greeting's sound side gives and takes them (lib/chirp.ts). No React Native imports, so it is tested in Node.
+// the greeting's sound side gives and takes them (lib/air.ts, native/core/chirp.cpp). No React Native imports, so it is tested in Node.
 export function wavOf(pcm: Uint8Array, rate: number): Uint8Array {
   const out = new Uint8Array(44 + pcm.length), v = new DataView(out.buffer);
   const text = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };

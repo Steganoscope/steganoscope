@@ -1,6 +1,6 @@
 // The greeting's modem as the Node tests have it: the JS reference (src/lib/chirp.ts) behind the same `Air` the app gets from the native core
 // (native/core/chirp.cpp), so that the greeting and feedback run here against it, with two simulated phones sharing the air.
-import { decodeShapes, encodeShape, fromPcm16, replayShape, toPcm16, type Hush, type Shape } from '../../src/lib/chirp.ts';
+import { decodeShapes, encodeShape, fromPcm16, replayShape, toPcm16, type Hush, type Shape } from './chirp.ts';
 import type { Air } from '../../src/lib/air.ts';
 import { pack, SHAPES, unpack, type Frame, type HeardFrame } from '../../src/lib/feedback.ts';
 
