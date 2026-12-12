@@ -25,7 +25,7 @@ for (const name of SCREENS) {
   // moving across the screen, then starts to leave it. Only the swipe from the edge goes back.
   test(`${name} is left by a swipe from the edge only, never by one from the middle of the screen`, () => {
     const line = read('app/_layout.tsx').split('\n').find(l => l.includes(`<Stack.Screen name="${name}"`));
-    assert.match(line!, /fullScreenSwipeEnabled: false/);
+    assert.match(line!, /fullScreenGestureEnabled: false/);
   });
 }
 
