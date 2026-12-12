@@ -9,45 +9,21 @@
 // than one off, reads nothing, because the check at the end fails.
 // No React Native imports, so it is tested in Node (test/chirp.test.ts).
 
-export const ID_BYTES = 8; // the fingerprint of a phone's key, which is what a greeting carries
-export const NONCE_BYTES = 2;
-export const REPLAY_SHIFT = 16000; // Hz: what a heard greeting is lowered by to be played back where it can be heard
-export const MAX_SECONDS = 40; // of recording looked at, counted back from its end
-export const MIN_RATE = 40000, MAX_RATE = 192000; // the band reaches 20 kHz, so the rate must be well over 40 kHz
+// What the app and the tests share with this reference is in lib/air.ts; this is the same arithmetic as native/core/chirp.cpp, in JS.
+import { GREETING, MAX_DROP, MAX_LEVEL, MAX_RATE, MAX_SECONDS, MIN_RATE, NONCE_BYTES, ID_BYTES, PLAIN, REPLAY_SHIFT, ULTRA_LEVEL, type Found, type Heard, type Hush, type Shape, type Tune } from './air.ts';
+export * from './air.ts';
 
-// ULTRA_LEVEL is the peak of what the speaker is asked for in the band above 17 kHz: a quarter of the full scale, 12 dB under it. The value is
-// a round number chosen as a starting point, not worked out from a limit or from reach: at 30 cm from a Mac's microphone it still read, and
-// between two phones, or farther away, it has not been tried. It is a
-// cap on what people and animals nearby are exposed to, and it costs reach, which is not measured on a device yet; the level at the
-// speaker, in sound pressure, is not measured either (that needs a calibrated microphone good to 20 kHz). LEVEL is the peak of the
-// replay, which is meant to be heard and follows the ringer volume.
-export const ULTRA_LEVEL = 0.25;
+
 const FIRST = 17600, STEP = 100, TONES = 16, SYMBOL = 0.08, CHIRP = 0.06, LEVEL = 0.8;
 
-// A greeting can be sent lower than the plain band, by `drop` Hz, and at a peak of its own `level` (0 to 1), to find out where phones hear
-// one another: the plain band is {drop: 0, level: ULTRA_LEVEL}. A reader listens in each band it is given (`drops`), and says which it read.
-export type Tune = { drop: number; level: number };
-export const PLAIN: Tune = { drop: 0, level: ULTRA_LEVEL };
-const MAX_DROP = 8000;
-// What a trial sends, in turn: each of three bands (the plain one, and two lower) at the plain level and at a loud one. The loud level is only for
-// a trial: it is audible to some people and animals nearby.
-export const TRIAL_TUNES: Tune[] = [0, 2000, 3500].flatMap(drop => [{ drop, level: ULTRA_LEVEL }, { drop, level: 0.8 }]);
-export const dropsOf = (tunes: Tune[]): number[] => [...new Set(tunes.map(t => t.drop))].sort((a, b) => a - b);
 const CHIRP_BASE = 17500, CHIRP_SPAN = 2100;
 
-// What a frame looks like on the air: the plain nonce, then `data` bytes and a two-byte check, masked and shuffled by the keyed stream. The
-// label is mixed into that stream (and into the sweep's), so each kind of frame has a sweep and tones of its own: a reader of one kind does not
-// read another's, and no byte is spent on saying which kind it is. The greeting's label is empty, which keeps it as it always was.
-export type Shape = { label: Uint8Array; nonce: number; data: number };
-export const GREETING: Shape = { label: new Uint8Array(0), nonce: NONCE_BYTES, data: ID_BYTES };
 const payloadOf = (sh: Shape) => sh.data + 2; // the data and its check
 const symbolsOf = (sh: Shape) => sh.nonce * 2 + payloadOf(sh) * 2;
 const streamOf = (sh: Shape) => payloadOf(sh) + payloadOf(sh) * 2 * (TONES - 1); // bytes of mask, then fifteen for each tone shuffle
 const GATE_TONES = [17700, 18300, 18900, 19500];
 const POWER_RATIO = 8, MIN_SCORE = 0.15, MAX_ATTEMPTS = 60;
 
-// The bytes keyed by the app key, for a minute and a nonce: the same for the same three, unrelated otherwise.
-export type Hush = (minute: number, nonce: Uint8Array, n: number) => Uint8Array;
 
 const EMPTY = new Uint8Array(0);
 
@@ -154,11 +130,6 @@ export const decode = (pcm: Float32Array, rate: number, minutes: number[], hushe
 // tones of the same symbol (the room's noise in the same band), averaged over the greeting, in decibels from 0 to 60.
 // It does not depend on how loud the recording is overall, only on the greeting against its room, so it is a rough
 // guide to distance, which a phone's speaker, its case and the way it lies also change.
-export const MAX_LEVEL = 60;
-// `minute` and `nonce` are what the greeting was sent with, so that the same sound can be made again (`encode`).
-// `hush` is which of the keyed streams given read it (its place in `hushes`).
-// `drop` is the band it was read in (0 is the plain one).
-export type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
 export const decodeLevels = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], drops: number[] = [0]): Heard[] =>
   finish(decodeLevelsSteps(pcm, rate, minutes, hushes, drops));
 // The same, in steps: each `next()` does a small share of the work (about 10 ms of a phone's time) and the last one gives the answer, so that
@@ -168,9 +139,6 @@ export function* decodeLevelsSteps(pcm: Float32Array, rate: number, minutes: num
   return found.map(h => ({ id: h.data, level: h.level, minute: h.minute, nonce: h.nonce, hush: h.hush, drop: h.drop }));
 }
 
-// A frame of one of the `shapes` as it was heard: which shape (its place in the list given), its data, how loud (as above), and what it was
-// sent with. Frames of different shapes can share a sweep, and then the check tells which it was.
-export type Found = { shape: number; data: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
 // `drops` are the bands to listen in, each as many Hz below the plain one; a frame is looked for in each in turn.
 export const decodeShapes = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drops: number[] = [0]): Found[] =>
   finish(decodeShapesSteps(pcm, rate, minutes, hushes, shapes, drops));
@@ -333,21 +301,3 @@ function* decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes:
   return found;
 }
 
-// Samples as the phone's side takes and gives them: 16-bit little-endian, mono.
-export function toPcm16(x: Float32Array): Uint8Array {
-  const out = new Uint8Array(x.length * 2), view = new DataView(out.buffer);
-  for (let i = 0; i < x.length; i++) view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, x[i])) * 32767), true);
-  return out;
-}
-export function fromPcm16(bytes: Uint8Array): Float32Array {
-  const n = bytes.length >> 1, out = new Float32Array(n), view = new DataView(bytes.buffer, bytes.byteOffset, n * 2);
-  for (let i = 0; i < n; i++) out[i] = view.getInt16(i * 2, true) / 32768;
-  return out;
-}
-
-// The minutes a sender's clock may be at, given ours (milliseconds since 1970): its own, and one either side.
-export const minutesAround = (now: number) => { const m = Math.floor(now / 60000); return [m - 1, m, m + 1]; };
-
-// How long to wait before greeting again, in milliseconds, from `r` between 0 and 1 (a random number): 9 to 18 s, so
-// that two phones that began together do not go on greeting over each other.
-export const pauseBefore = (r: number) => 9000 + Math.floor(9000 * Math.max(0, Math.min(0.999999, Number.isFinite(r) ? r : 0)));

@@ -40,8 +40,8 @@ export function useSending(o: Sending): { say: Say | null; setUser(axis: Axis, n
   const adapt = useRef<Adapt | null>(null);
   const { sender, still, hello } = o;
   useEffect(() => {
-    const now = latest.current, transfer = now.recent.transfer(), hushes = engine.hushes();
-    if (!sender || still || !hello.ears || !transfer || !hushes.length || now.pieces < 1) return;
+    const now = latest.current, transfer = now.recent.transfer(), air = engine.air();
+    if (!sender || still || !hello.ears || !transfer || !air.keys || now.pieces < 1) return;
     const a = new Adapt({
       transfer, pieces: now.pieces, loop: now.loop,
       greeted: alias => greetedBy(latest.current.hello.roster(), alias),
@@ -50,7 +50,7 @@ export function useSending(o: Sending): { say: Say | null; setUser(axis: Axis, n
     });
     adapt.current = a;
     const link = new SenderLink({
-      ears: hello.ears, hushes, adapt: a, now: Date.now, after,
+      ears: hello.ears, air, adapt: a, now: Date.now, after,
       levels: (s, d) => latest.current.levels(s, d),
       order: (first, replay) => {
         const list: number[] = [];
@@ -79,13 +79,13 @@ export function useReading(o: Reading): { scan(raw: string): void; say: Say | nu
   const scans = useRef<Scans | null>(null);
   const { hold, hello } = o, id = o.item?.id;
   useEffect(() => {
-    const hushes = engine.hushes();
-    if (!id || hold || !hello.ears || !hello.own || !hushes.length) return;
+    const air = engine.air();
+    if (!id || hold || !hello.ears || !hello.own || !air.keys) return;
     const reader = new Reader(), s = new Scans(reader, id), transfer = s.transfer();
     if (!transfer) return;
     scans.current = s;
     const link = new ReaderLink({
-      ears: hello.ears, hushes, reader, now: Date.now, after, random: Math.random,
+      ears: hello.ears, air, reader, now: Date.now, after, random: Math.random,
       transfer, alias: fingerprintOf(hello.own).slice(0, 2),
       fresh: () => s.fresh(Date.now()),
       started: () => { const it = latest.current.item; return it ? s.started(it) : 0; },

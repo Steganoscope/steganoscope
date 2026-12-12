@@ -9,7 +9,7 @@ import audio from '../../modules/steganoscope-audio';
 import keys from '../../modules/steganoscope-keys';
 import { engine } from '../lib/engine.ts';
 import { emptyRoster, greeted as isGreeted, type Roster } from '../lib/greeters.ts';
-import { TRIAL_TUNES } from '../lib/chirp.ts';
+import { TRIAL_TUNES } from '../lib/air.ts';
 import { statsEnabled } from '../lib/config.ts';
 import { Hello, type Ears } from '../lib/hello.ts';
 import { keepHeard } from '../lib/heardfile.ts';
@@ -52,15 +52,14 @@ async function build() {
     const own = await keys.publicKey(); // makes the phone's key on first use; rejects where there is no secure hardware
     publish(own);
     const sound = ears();
-    if (!sound || !engine.hushes().length) { note('gave up', sound ? 'this build has no app key' : 'this build has no sound for the greeting'); gaveUp = true; return; }
+    if (!sound || !engine.air().keys) { note('gave up', sound ? 'this build has no app key' : 'this build has no sound for the greeting'); gaveUp = true; return; }
     let allowed = (await getRecordingPermissionsAsync()).granted;
     if (!allowed) allowed = (await requestRecordingPermissionsAsync()).granted;
     if (!allowed) { note('gave up', 'the microphone is not allowed'); gaveUp = true; return; }
     publish(own, sound);
     hello = new Hello({
-      own, ears: sound, hushes: engine.hushes(), now: Date.now, random: Math.random,
+      own, ears: sound, air: engine.air(), now: Date.now, random: Math.random,
       after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
-      pause: () => new Promise<void>(done => setTimeout(done, 0)), // the screen is drawn between the small steps of reading the recording
       changed: () => publish(),
       note,
       // A build made for measuring greets in several bands and levels in turn, and keeps what it sent and heard (see lib/hello.ts).
