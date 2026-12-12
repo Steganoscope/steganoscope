@@ -35,9 +35,9 @@ export function codeOf(raw: string): (Code & { id: string }) | null {
   return { id: f[1], unit, seed, symbols: Math.max(1, Math.round(bytes / b)) };
 }
 
-// The first four bytes of a broadcast's identifier (written as sixteen hexadecimal digits in its codes), which is what a bind names it by.
+// The first four bytes of a broadcast's identifier (written as sixteen hexadecimal digits in its codes, in upper case as the core writes them), which is what a bind names it by.
 export function transferOf(id: string): Uint8Array | null {
-  return /^[0-9a-f]{16}$/.test(id) ? Uint8Array.from({ length: 4 }, (_, i) => parseInt(id.slice(i * 2, i * 2 + 2), 16)) : null;
+  return /^[0-9a-fA-F]{16}$/.test(id) ? Uint8Array.from({ length: 4 }, (_, i) => parseInt(id.slice(i * 2, i * 2 + 2), 16)) : null;
 }
 
 export class Reader {

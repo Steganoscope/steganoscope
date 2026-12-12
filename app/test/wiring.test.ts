@@ -17,6 +17,15 @@ test('the identifier of a broadcast gives its first four bytes; anything else gi
   assert.equal(transferOf('zzzzzzzzzzzzzzzz'), null);
 });
 
+test('the identifier is read the way the core writes it, in upper case', () => {
+  const upper = 'ABCDEF0123456789'; // the core writes its hexadecimal digits in upper case (steganoscope.cpp hex)
+  assert.deepEqual([...transferOf(upper)!], [0xab, 0xcd, 0xef, 0x01]);
+  const r = new Recent();
+  r.note(code(5, 0, upper), 0);
+  assert.deepEqual([...r.transfer()!], [0xab, 0xcd, 0xef, 0x01], 'a sender names the broadcast it showed');
+  assert.deepEqual([...new Scans(new Reader(), upper).transfer()!], [0xab, 0xcd, 0xef, 0x01], 'a reader names the broadcast it reads');
+});
+
 test('a sender knows its broadcast and which codes it showed a moment ago', () => {
   const r = new Recent();
   assert.equal(r.transfer(), null);
