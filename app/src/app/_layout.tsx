@@ -50,10 +50,10 @@ export default function Layout() {
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
-        <Stack.Screen name="message" options={{ gestureEnabled: true }} />
-        <Stack.Screen name="record" options={{ gestureEnabled: true }} />
-        <Stack.Screen name="choose" options={{ gestureEnabled: true }} />
-        <Stack.Screen name="broadcast" options={{ gestureEnabled: true }} />
+        <Stack.Screen name="message" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />
+        <Stack.Screen name="record" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />
+        <Stack.Screen name="choose" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />
+        <Stack.Screen name="broadcast" options={{ gestureEnabled: true, fullScreenGestureEnabled: false }} />
       </Stack>
       {sharingEnabled && <IncomingShare />}
     </>

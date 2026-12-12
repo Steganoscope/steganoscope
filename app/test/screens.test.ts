@@ -20,6 +20,13 @@ for (const name of SCREENS) {
     assert.match(line!, /gestureEnabled: true/);
     assert.doesNotMatch(line!, /presentation/);
   });
+
+  // From iOS 26 the stack lets a drag from anywhere on the screen go back unless it is told not to: a finger on a slider, or a hand
+  // moving across the screen, then starts to leave it. Only the swipe from the edge goes back.
+  test(`${name} is left by a swipe from the edge only, never by one from the middle of the screen`, () => {
+    const line = read('app/_layout.tsx').split('\n').find(l => l.includes(`<Stack.Screen name="${name}"`));
+    assert.match(line!, /fullScreenGestureEnabled: false/);
+  });
 }
 
 test('every screen with a back button is listed above', () => {
