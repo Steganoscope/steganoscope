@@ -34,6 +34,7 @@ export const icons = {
   stop: { ios: 'stop.fill', android: 'stop' },
   camera: { ios: 'camera.fill', android: 'photo_camera' },
   close: { ios: 'xmark', android: 'close' },
+  gear: { ios: 'gearshape.fill', android: 'settings' },
   undo: { ios: 'arrow.counterclockwise', android: 'undo' },
   save: { ios: 'arrow.down.to.line', android: 'download' },
   sound: { ios: 'speaker.wave.2.fill', android: 'volume_up' },

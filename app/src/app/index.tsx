@@ -8,8 +8,9 @@ import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Alert, Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { cameraAction } from '../lib/permission.ts';
 import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
 import { CloseButton, SaveButton, UndoButton } from '../components/Controls.tsx';
 import { Mark } from '../components/Mark.tsx';
@@ -216,7 +217,9 @@ export default function Camera() {
           <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 24 }}>
             <Mark width={260} />
             <SymbolView name={icons.scan} size={110} tintColor={c.accent} />
-            <RoundButton icon="camera" title="Allow camera" onPress={requestPermission} />
+            {cameraAction(permission) === 'settings'
+              ? <RoundButton icon="gear" title="Open Settings to allow the camera" onPress={() => Linking.openSettings()} />
+              : <RoundButton icon="camera" title="Allow camera" onPress={requestPermission} />}
           </View>
         ) : (
           <>
