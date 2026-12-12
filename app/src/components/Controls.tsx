@@ -3,7 +3,9 @@
 // filling until it is whole, and close. Sound has pause and mute too, drawn under it.
 import { Canvas, Path } from '@shopify/react-native-skia';
 import { SymbolView } from 'expo-symbols';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
+import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { icons, useColors } from './ui.tsx';
 
 // A circle drawn clockwise from the top.
@@ -31,6 +33,26 @@ export function CloseButton({ onPress }: { onPress: () => void }) {
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Close"
       style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
       <SymbolView name={icons.close} size={20} tintColor="#fff" />
+    </Pressable>
+  );
+}
+
+// Where Close was, for a few seconds after it: brings back what was just closed, and a ring around it drains as the time runs out.
+export function UndoButton({ ms, onPress, onExpire }: { ms: number; onPress: () => void; onExpire: () => void }) {
+  const left = useSharedValue(1);
+  useEffect(() => {
+    left.value = 1;
+    left.value = withTiming(0, { duration: ms, easing: Easing.linear });
+    const timer = setTimeout(onExpire, ms);
+    return () => clearTimeout(timer);
+  }, [ms]);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Undo"
+      style={({ pressed }) => [styles.round, { backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: pressed ? 0.7 : 1 }]}>
+      <Canvas style={styles.ring} pointerEvents="none">
+        <Path path={RING} color="#FFFFFF" style="stroke" strokeWidth={3} end={left} />
+      </Canvas>
+      <SymbolView name={icons.undo} size={20} tintColor="#fff" />
     </Pressable>
   );
 }
