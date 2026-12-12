@@ -10,6 +10,12 @@ export function shareEars(ears: Ears): Ears {
       if (users === 0) ears.listen();
       users++;
     },
+    // Whoever notices that the microphone has gone dead may start it again for all of them.
+    revive() {
+      if (users === 0) return;
+      ears.stop();
+      ears.listen();
+    },
     stop() {
       if (users === 0) return;
       users--;

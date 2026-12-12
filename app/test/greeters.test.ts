@@ -116,6 +116,24 @@ test('with nothing to keep clear a creature walks over the whole screen, below t
   assert.ok(low >= AREA.top);
 });
 
+test('a creature wanders up and down as much as across, over most of the free height, and not only from side to side', () => {
+  const free: Area = { width: 390, height: 760, avoid: null, gap: 12, top: 60 };
+  const height = free.height - free.gap - (free.top + free.gap) - SPRITE;
+  let across = 0, along = 0, least = Infinity;
+  for (let s = 0; s < 30; s++) {
+    let last = walk(`w${s}`, 6000, free)!, low = Infinity, high = -Infinity;
+    for (let t = 6050; t <= 120_000; t += 50) {
+      const p = walk(`w${s}`, t, free)!;
+      across += Math.abs(p.x - last.x); along += Math.abs(p.y - last.y);
+      low = Math.min(low, p.y); high = Math.max(high, p.y);
+      last = p;
+    }
+    least = Math.min(least, high - low);
+  }
+  assert.ok(along / across >= 0.6, `up and down ${(along / across).toFixed(2)} of across`);
+  assert.ok(least >= 0.5 * height, `the least any creature covered of the height: ${least.toFixed(0)} of ${height}`);
+});
+
 test('with no room nothing walks and nothing stands', () => {
   const crammed: Area = { width: 390, height: 300, avoid: { x: 20, y: 70, w: 350, h: 220 }, gap: 8, top: 60 };
   assert.equal(walk('x', 5000, crammed), null);

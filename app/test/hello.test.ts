@@ -47,7 +47,7 @@ class Room {
 
 // One phone's speaker and microphone. What a phone plays, the others hear (with a little silence round it), when `deaf` is not set.
 class Phone {
-  played = 0; stopped = 0; audible: { pcm: Uint8Array; rate: number }[] = []; listening = false; failListen = false; deaf = false; rate = 48000; gain = 1; noise = 0;
+  played = 0; stopped = 0; audible: { pcm: Uint8Array; rate: number }[] = []; listening = false; failListen = false; deaf = false; frozen = false; revived = 0; rate = 48000; gain = 1; noise = 0;
   private ring: Float32Array = new Float32Array(0);
   room: Room;
   constructor(room: Room) { this.room = room; room.phones.push(this); }
@@ -70,8 +70,11 @@ class Phone {
     listen: () => { if (this.failListen) throw new Error('the microphone is not allowed'); this.listening = true; },
     heard: () => ({ rate: this.rate, samples: toPcm16(this.ring) }),
     stop: () => { this.stopped++; this.listening = false; this.ring = new Float32Array(0); },
+    // starts the microphone again from nothing, whatever else is using it
+    revive: () => { this.revived++; this.frozen = false; this.listening = true; this.ring = new Float32Array(0); },
   };
   hear(heard: Float32Array) {
+    if (this.frozen) return; // a microphone that has stopped giving sound: what it kept stays as it was
     let seed = 99;
     const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     const air = heard.map(v => v * this.gain + (this.noise ? this.noise * Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd()) : 0));
@@ -342,7 +345,7 @@ test('in a trial each greeting goes out in the next tune, and is noted with its 
   assert.match(sent[TRIAL_TUNES.length], new RegExp(`drop ${TRIAL_TUNES[0].drop} Hz, level ${TRIAL_TUNES[0].level}$`), 'and after the last it begins again');
 });
 
-test('in a trial the other phone hears every band, says which, and plays nothing back', () => {
+test('in a trial the other phone hears every band, says which, and plays each chirp back', () => {
   const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
   hello(room, a, key(1), [], [], undefined, { trial: TRIAL_TUNES }).start();
   const hb = hello(room, b, key(2), [], [], notes, { trial: TRIAL_TUNES });
@@ -350,7 +353,7 @@ test('in a trial the other phone hears every band, says which, and plays nothing
   room.run(120_000);
   const heard = notes.filter(([w, d]) => w === 'heard' && d.startsWith(idOf(key(1)).slice(0, 8))).map(([, d]) => d);
   for (const drop of [0, 2000, 3500]) assert.ok(heard.some(d => d.endsWith(`, drop ${drop} Hz`)), `heard at ${drop}: ${JSON.stringify(heard)}`);
-  assert.equal(b.audible.length, 0, 'a trial does not replay: the replay is made for the plain band');
+  assert.ok(hb.roster.greeters[0].heard >= 4 && b.audible.length >= hb.roster.greeters[0].heard - 1, `${b.audible.length} played back of ${hb.roster.greeters[0].heard} heard`);
   assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
 });
 
@@ -429,4 +432,29 @@ test('after the first look, a phone reads only the new sound and the length of o
   assert.ok(sizes.slice(1).some(n => n > 48000 * 4), 'a look is long enough to hold a whole greeting');
   assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
   assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
+});
+
+test('a microphone that stops giving sound is started again, and the phone goes on hearing the others', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  a.noise = 0.002; // a real microphone is never silent to the last sample
+  const ha = hello(room, a, key(1), [], [], notes), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(40_000);
+  const before = ha.roster.greeters[0].heard;
+  assert.ok(before >= 2, `${before} heard before`);
+  a.frozen = true; // as when something else takes the sound over: the microphone keeps the last seconds and no more
+  room.run(60_000);
+  assert.equal(a.revived >= 1, true, 'the microphone was started again');
+  assert.equal(notes.some(([w]) => w === 'restarted'), true, 'and it is noted');
+  assert.ok(ha.roster.greeters[0].heard >= before + 3, `${ha.roster.greeters[0].heard} heard after, ${before} before`);
+});
+
+test('a quiet room is not a stopped microphone: no restart while the sound only changes little, or is silent', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room);
+  const ha = hello(room, a, key(1)), hb = hello(room, b, key(2));
+  ha.start(); hb.start();
+  room.run(30_000);
+  b.deaf = true; a.deaf = true; // nothing reaches either microphone for a while
+  room.run(120_000);
+  assert.equal(a.revived + b.revived, 0);
 });
