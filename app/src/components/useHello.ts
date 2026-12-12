@@ -60,6 +60,7 @@ async function build() {
     hello = new Hello({
       own, ears: sound, hushes: engine.hushes(), now: Date.now, random: Math.random,
       after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+      pause: () => new Promise<void>(done => setTimeout(done, 0)), // the screen is drawn between the small steps of reading the recording
       changed: () => publish(),
       note,
       // A build made for measuring greets in several bands and levels in turn, and keeps what it sent and heard (see lib/hello.ts).

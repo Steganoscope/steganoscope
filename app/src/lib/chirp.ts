@@ -160,16 +160,35 @@ export const MAX_LEVEL = 60;
 // `drop` is the band it was read in (0 is the plain one).
 export type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
 export const decodeLevels = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], drops: number[] = [0]): Heard[] =>
-  decodeShapes(pcm, rate, minutes, hushes, [GREETING], drops).map(h => ({ id: h.data, level: h.level, minute: h.minute, nonce: h.nonce, hush: h.hush, drop: h.drop }));
+  finish(decodeLevelsSteps(pcm, rate, minutes, hushes, drops));
+// The same, in steps: each `next()` does a small share of the work (about 10 ms of a phone's time) and the last one gives the answer, so that
+// the thread that draws the screen can do its own work in between (lib/hello.ts).
+export function* decodeLevelsSteps(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], drops: number[] = [0]): Generator<void, Heard[], void> {
+  const found = yield* decodeShapesSteps(pcm, rate, minutes, hushes, [GREETING], drops);
+  return found.map(h => ({ id: h.data, level: h.level, minute: h.minute, nonce: h.nonce, hush: h.hush, drop: h.drop }));
+}
 
 // A frame of one of the `shapes` as it was heard: which shape (its place in the list given), its data, how loud (as above), and what it was
 // sent with. Frames of different shapes can share a sweep, and then the check tells which it was.
 export type Found = { shape: number; data: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
 // `drops` are the bands to listen in, each as many Hz below the plain one; a frame is looked for in each in turn.
 export const decodeShapes = (pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drops: number[] = [0]): Found[] =>
-  drops.filter(d => Number.isFinite(d) && d >= 0 && d <= MAX_DROP).flatMap(d => decodeBand(pcm, rate, minutes, hushes, shapes, d));
+  finish(decodeShapesSteps(pcm, rate, minutes, hushes, shapes, drops));
+function* decodeShapesSteps(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drops: number[]): Generator<void, Found[], void> {
+  const found: Found[] = [];
+  for (const d of drops) if (Number.isFinite(d) && d >= 0 && d <= MAX_DROP) found.push(...(yield* decodeBand(pcm, rate, minutes, hushes, shapes, d)));
+  return found;
+}
+function finish<T>(steps: Generator<void, T, void>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+// How much work is done between two steps, counted in multiply-and-adds: about 10 ms on a phone.
+const SLICE = 15000;
 
-function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drop: number): Found[] {
+function* decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: Hush[], shapes: Shape[], drop: number): Generator<void, Found[], void> {
+  let work = 0;
   if (!check(rate) || !hushes.length || !minutes.length || !shapes.length) return [];
   const x0 = pcm.length > MAX_SECONDS * rate ? pcm.subarray(pcm.length - Math.floor(MAX_SECONDS * rate)) : pcm;
   const chirpN = Math.round(rate * CHIRP), symN = Math.round(rate * SYMBOL), frameOf = (sh: Shape) => chirpN + symbolsOf(sh) * symN;
@@ -178,7 +197,10 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
 
   // What was heard, without what is far below the band: twice differenced, so a hum or a voice cannot bury a greeting.
   const x = new Float32Array(x0.length);
-  for (let i = 2; i < x.length; i++) x[i] = x0[i] - 2 * x0[i - 1] + x0[i - 2];
+  for (let i = 2; i < x.length; i++) {
+    x[i] = x0[i] - 2 * x0[i - 1] + x0[i - 2];
+    if (++work >= SLICE) { work = 0; yield; }
+  }
 
   // How loud the band is, every 10 ms.
   const hop = Math.round(rate * 0.01), win = hop, hops = Math.floor((x0.length - win) / hop);
@@ -195,6 +217,7 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
       e += re * re + im * im;
     }
     env[j] = e;
+    if ((work += gates.length * win) >= SLICE) { work = 0; yield; }
   }
   const floor = Float64Array.from(env).sort()[Math.floor(env.length * 0.2)] ?? 0;
   const gate = Math.max(floor * POWER_RATIO, 1e-9);
@@ -202,20 +225,21 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
   // The sweeps of every shape, minute and key that may be on the air, once each.
   type Pick = { sweep: Float32Array; norm: number; tries: { hush: number; minute: number; shape: number }[] };
   const picks = new Map<string, Pick>();
-  hushes.forEach((h, hi) => {
+  for (let hi = 0; hi < hushes.length; hi++) {
     for (const minute of minutes) {
-      shapes.forEach((sh, si) => {
-        const s = sweepOf(h, minute, sh.label), id = `${s.up}${s.from}`;
+      for (let si = 0; si < shapes.length; si++) {
+        const s = sweepOf(hushes[hi], minute, shapes[si].label), id = `${s.up}${s.from}`;
         let p = picks.get(id);
         if (!p) {
           const sweep = chirpSamples(s, rate, drop);
           let norm = 0; for (const v of sweep) norm += v * v;
           picks.set(id, (p = { sweep, norm: Math.sqrt(norm), tries: [] }));
+          if ((work += 3 * sweep.length) >= SLICE) { work = 0; yield; }
         }
         p.tries.push({ hush: hi, minute, shape: si });
-      });
+      }
     }
-  });
+  }
 
   // How well a sweep fits the recording at `o`, from 0 to 1.
   const fit = (p: Pick, o: number) => {
@@ -229,6 +253,7 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
     const w = (2 * Math.PI * (FIRST + v * STEP - drop)) / rate;
     tones.push(Float32Array.from({ length: m1 - m0 }, (_, i) => Math.cos(w * (m0 + i)) * hann(i, m1 - m0)));
     toneSin.push(Float32Array.from({ length: m1 - m0 }, (_, i) => Math.sin(w * (m0 + i)) * hann(i, m1 - m0)));
+    if ((work += 2 * (m1 - m0)) >= SLICE) { work = 0; yield; }
   }
 
   const found: Found[] = [];
@@ -243,9 +268,15 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
       const scored: { p: Pick; at: number; score: number }[] = [];
       for (const p of picks.values()) {
         let best = 0, at = lo;
-        for (let o = lo; o <= hi; o += 8) { const s = fit(p, o); if (s > best) { best = s; at = o; } }
+        for (let o = lo; o <= hi; o += 8) {
+          const s = fit(p, o); if (s > best) { best = s; at = o; }
+          if ((work += 2 * chirpN) >= SLICE) { work = 0; yield; }
+        }
         let refined = at;
-        for (let o = Math.max(lo, at - 8); o <= Math.min(hi, at + 8); o++) { const s = fit(p, o); if (s > best) { best = s; refined = o; } }
+        for (let o = Math.max(lo, at - 8); o <= Math.min(hi, at + 8); o++) {
+          const s = fit(p, o); if (s > best) { best = s; refined = o; }
+          if ((work += 2 * chirpN) >= SLICE) { work = 0; yield; }
+        }
         if (best >= MIN_SCORE) scored.push({ p, at: refined, score: best });
       }
       scored.sort((a, b) => b.score - a.score);
@@ -275,7 +306,9 @@ function decodeBand(pcm: Float32Array, rate: number, minutes: number[], hushes: 
         for (const t of p.tries) {
           const sh = shapes[t.shape], count = symbolsOf(sh);
           if (start + count * symN > x.length || count > longest) continue;
+          const had = read.length;
           readTo(count);
+          if ((work += (count - had) * TONES * 2 * (m1 - m0)) >= SLICE) { work = 0; yield; }
           const nonce = Uint8Array.from({ length: sh.nonce }, (_, i) => (read[2 * i] << 4) | read[2 * i + 1]);
           const s = stream(hushes[t.hush], t.minute, nonce, sh), P = payloadOf(sh), bytes = new Uint8Array(P);
           const nib = read.slice(sh.nonce * 2, count).map((tone, k) => shuffle(s, k, sh).indexOf(tone));
