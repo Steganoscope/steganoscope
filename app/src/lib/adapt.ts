@@ -73,11 +73,15 @@ export class Adapt {
     return b ? Uint8Array.from(b.alias.match(/../g) ?? [], h => parseInt(h, 16)) : null;
   }
 
+  refusal = ''; // why the last frame was refused, for the log
+
   // What was heard, and when. Says whether it was taken in; a refused frame changes nothing.
   hear(f: Frame, t: number): boolean {
+    this.refusal = '';
     if (f.kind === 'bind') {
-      if (f.transfer.length !== this.own.transfer.length || !f.transfer.every((v, i) => v === this.own.transfer[i])) return false;
-      if (!this.own.greeted(f.alias) || !this.own.shown(f.fresh)) return false;
+      if (f.transfer.length !== this.own.transfer.length || !f.transfer.every((v, i) => v === this.own.transfer[i])) { this.refusal = 'another broadcast'; return false; }
+      if (!this.own.greeted(f.alias)) { this.refusal = 'has not greeted'; return false; }
+      if (!this.own.shown(f.fresh)) { this.refusal = 'no such code was shown'; return false; }
       const alias = hex(f.alias);
       this.binds.set(alias, { alias, handle: f.handle, at: t });
       if (!this.replayed.has(alias)) {
@@ -87,9 +91,9 @@ export class Adapt {
       return true;
     }
     const b = this.resolve(f.handle, t);
-    if (!b) return false;
+    if (!b) { this.refusal = 'it has not bound'; return false; }
     if (f.kind === 'missed') {
-      if (f.length < 1 || f.start + f.length > this.own.pieces) return false;
+      if (f.length < 1 || f.start + f.length > this.own.pieces) { this.refusal = 'pieces out of range'; return false; }
       b.at = t;
       if (!this.missedNow.some(r => r.start === f.start && r.length === f.length) && this.missedNow.length < MAX_QUEUE) this.missedNow.push({ start: f.start, length: f.length });
       return true;
@@ -97,7 +101,7 @@ export class Adapt {
     const w = f.word;
     if (w === WORD.STILL_HERE) { b.at = t; return true; }
     if (w === WORD.ALL_RECEIVED) { b.at = t; this.done.set(b.alias, t); return true; }
-    if (!(w in DOWN) && !(w in UP)) return false; // reserved
+    if (!(w in DOWN) && !(w in UP)) { this.refusal = 'reserved word'; return false; } // reserved
     b.at = t;
     this.votes = this.votes.filter(v => !(v.alias === b.alias && (DOWN[v.word] ?? UP[v.word]) === (DOWN[w] ?? UP[w])));
     this.votes.push({ alias: b.alias, word: w, at: t, used: false });
