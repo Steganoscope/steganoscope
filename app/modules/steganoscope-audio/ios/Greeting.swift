@@ -21,9 +21,7 @@ final class Greeting {
   // Done once: setting the category again while the engine runs changes the route under it.
   private func prepare() throws {
     if prepared { return }
-    let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
-    try session.setActive(true)
+    try SoundSession.open()
     if !attached {
       engine.attach(node)
       attached = true
@@ -133,7 +131,6 @@ final class Greeting {
     stopListening()
     node.stop()
     engine.stop()
-    prepared = false
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if prepared { prepared = false; SoundSession.close() }
   }
 }
