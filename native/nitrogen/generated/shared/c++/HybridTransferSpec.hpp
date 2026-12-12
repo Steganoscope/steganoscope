@@ -17,6 +17,10 @@
 namespace margelo::nitro::steganoscopenative { class HybridTransferReceiverSpec; }
 // Forward declaration of `HybridTransferSigningSpec` to properly resolve imports.
 namespace margelo::nitro::steganoscopenative { class HybridTransferSigningSpec; }
+// Forward declaration of `ChirpShape` to properly resolve imports.
+namespace margelo::nitro::steganoscopenative { struct ChirpShape; }
+// Forward declaration of `ChirpFound` to properly resolve imports.
+namespace margelo::nitro::steganoscopenative { struct ChirpFound; }
 // Forward declaration of `HybridTransferSenderSpec` to properly resolve imports.
 namespace margelo::nitro::steganoscopenative { class HybridTransferSenderSpec; }
 
@@ -24,9 +28,12 @@ namespace margelo::nitro::steganoscopenative { class HybridTransferSenderSpec; }
 #include "HybridTransferReceiverSpec.hpp"
 #include "HybridTransferSigningSpec.hpp"
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Promise.hpp>
+#include "ChirpShape.hpp"
+#include "ChirpFound.hpp"
+#include <vector>
 #include "HybridTransferSenderSpec.hpp"
 #include <string>
-#include <vector>
 #include <optional>
 
 namespace margelo::nitro::steganoscopenative {
@@ -64,6 +71,9 @@ namespace margelo::nitro::steganoscopenative {
       virtual std::shared_ptr<HybridTransferSigningSpec> createSigning() = 0;
       virtual double hushKeys() = 0;
       virtual std::shared_ptr<ArrayBuffer> hush(double key, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double n) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chirpMake(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double drop, double level) = 0;
+      virtual std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chirpReplay(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double gain) = 0;
+      virtual std::shared_ptr<Promise<std::vector<ChirpFound>>> chirpRead(const std::shared_ptr<ArrayBuffer>& samples, double rate, const std::vector<double>& minutes, const std::vector<ChirpShape>& shapes, const std::vector<double>& drops) = 0;
       virtual std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height, const std::string& levels, const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview, const std::vector<std::shared_ptr<ArrayBuffer>>& segments, const std::vector<double>& order, double repair, const std::optional<std::shared_ptr<HybridTransferSigningSpec>>& signing) = 0;
 
     protected:

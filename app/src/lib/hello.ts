@@ -1,9 +1,9 @@
-// The greeting, running: a phone listens for the ultrasound greetings of others (lib/chirp.ts), sends its own fingerprint now
+// The greeting, running: a phone listens for the ultrasound greetings of others (lib/air.ts, native/core/chirp.cpp), sends its own fingerprint now
 // and then, and answers a phone it has just heard for the first time, so that a newcomer sees the others soon. Who is
-// there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the keyed stream are given
-// to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). No React Native
-// imports.
-import { MAX_SECONDS, decodeLevelsSteps, dropsOf, encode, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, type Heard, type Hush, type Tune } from './chirp.ts';
+// there is kept in a roster (lib/greeters.ts). The sound side, the clock, the timers and the modem (lib/air.ts) are given
+// to it, so that it is tested in Node with two simulated phones sharing the air (test/hello.test.ts). The modem may answer
+// later (the native core works on another thread), so that the screen is not held up. No React Native imports.
+import { GREETING, MAX_SECONDS, dropsOf, minutesAround, pauseBefore, when, type Air, type Found, type Tune } from './air.ts';
 import { fingerprintOf } from './fingerprint.ts';
 import { emptyRoster, hear, replayGain, type Roster } from './greeters.ts';
 
@@ -21,16 +21,13 @@ export type Ears = {
 export type Deps = {
   own: Uint8Array; // this phone's key, 33 bytes; what it greets with is its fingerprint
   ears: Ears;
-  hushes: Hush[]; // the keyed streams of the app keys this build holds
+  air: Air; // makes and reads the sound of a greeting
   now(): number; // milliseconds since 1970
   random(): number; // 0 up to 1
   after(ms: number, fn: () => void): () => void; // a timer, and how to cancel it
   changed(roster: Roster): void; // a phone was heard for the first time
   failed(why: string): void; // it cannot run, and has stopped
   note?(what: string, detail: string): void; // what it is doing, step by step, for a build made for measuring
-  // Given the thread back between small steps of reading the recording (a promise that is settled once other work has had its turn), so that
-  // the screen is not held up while it is read. Without it a look is made in one go.
-  pause?(): Promise<void>;
   // A trial, for a build made for measuring: each greeting goes out in the next of these tunes (a band and a level), the reader listens in all of
   // their bands, and the notes say which was sent and which heard. The greetings come every 3 to 6 seconds, and nothing is replayed (the replay
   // is made for the plain band).
@@ -47,6 +44,10 @@ const ON_AIR_MS = 2300; // a greeting lasts about two seconds
 const OVERLAP_MS = 3000; // a look reads this much of what came before the last look as well, so that a greeting it cut in two is whole (one lasts about 2.1 s)
 const SENT_SLOTS = 12, HEARD_SLOTS = 3, DUMP_EVERY = 4; // files kept for what was sent and heard, and how often the recording is kept
 const TRIAL_PAUSE = 3000, TRIAL_SPREAD = 3000;
+
+// A greeting as heard: whose fingerprint, how loud it came in, what it was sent with, which app key read it and in which band.
+type Heard = { id: Uint8Array; level: number; minute: number; nonce: Uint8Array; hush: number; drop: number };
+const heardOf = (f: Found): Heard => ({ id: f.data, level: f.level, minute: f.minute, nonce: f.nonce, hush: f.hush, drop: f.drop });
 
 export class Hello {
   roster: Roster;
@@ -69,7 +70,7 @@ export class Hello {
 
   start() {
     if (this.running) return;
-    if (!this.d.hushes.length) return this.giveUp('this build has no app key');
+    if (!this.d.air.keys) return this.giveUp('this build has no app key');
     try {
       this.d.ears.listen();
     } catch (e) {
@@ -87,6 +88,7 @@ export class Hello {
     this.running = false;
     this.lastLook = 0; // after a stop the recording is new
     this.looking++; // a look still being read is dropped
+    this.chirping++; // and so is a greeting still being made
     for (const c of this.cancels) c();
     this.cancels = [];
     this.chirpTimer?.();
@@ -130,18 +132,33 @@ export class Hello {
     this.chirpTimer = this.d.after(at - this.d.now(), () => this.chirp());
   }
 
+  private chirping = 0; // which greeting is being made, so that one that is overtaken by stop() is dropped
+
   private chirp() {
     this.chirpTimer = null;
     if (!this.running) return;
-    let step = 'speaker rate';
+    const token = ++this.chirping;
+    let rate = 0, nonce: Uint8Array, tune: Tune | undefined;
     try {
-      const now = this.d.now(), rate = this.d.ears.rate();
-      step = 'making the sound';
-      const nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
-      const tune = this.d.trial?.length ? this.d.trial[this.sent % this.d.trial.length] : undefined;
-      const sound = encode(this.print, Math.floor(now / 60000), nonce, this.d.hushes[0], rate, tune), pcm = toPcm16(sound);
-      this.busyUntil = now + ON_AIR_MS;
-      step = 'playing';
+      rate = this.d.ears.rate();
+      nonce = Uint8Array.of(Math.floor(this.d.random() * 256), Math.floor(this.d.random() * 256));
+      tune = this.d.trial?.length ? this.d.trial[this.sent % this.d.trial.length] : undefined;
+    } catch (e) {
+      return this.fail('speaker rate', e);
+    }
+    const minute = Math.floor(this.d.now() / 60000), at = tune;
+    when(
+      () => this.d.air.make(GREETING, this.print, minute, nonce, rate, at),
+      pcm => { if (this.running && token === this.chirping) this.onAir(pcm, rate, at); },
+      e => { if (this.running && token === this.chirping) this.fail('making the sound', e); },
+    );
+  }
+
+  // The sound of our greeting is made: it is played, and the next is set up.
+  private onAir(pcm: Uint8Array, rate: number, tune: Tune | undefined) {
+    let step = 'playing';
+    try {
+      this.busyUntil = this.d.now() + ON_AIR_MS;
       this.d.ears.play(pcm, rate);
       step = 'noting';
       this.d.note?.('chirped', tune ? `${rate} Hz, drop ${tune.drop} Hz, level ${tune.level}` : `${rate} Hz`);
@@ -162,34 +179,26 @@ export class Hello {
     if (!this.running) return;
     this.cancels = [];
     const began = this.d.now(), look = ++this.looking;
-    let steps: Generator<void, Heard[], void> | null = null;
+    let kept: Uint8Array, rate: number;
     try {
-      const { rate, samples } = this.d.ears.heard();
-      if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, samples, rate);
+      const heard = this.d.ears.heard();
+      rate = heard.rate;
+      if (this.d.dump && ++this.looks % DUMP_EVERY === 0) this.dump('heard', (this.looks / DUMP_EVERY - 1) % HEARD_SLOTS, heard.samples, rate);
       // Only what came in since the last look (and what the greeting it may have cut needs) is read; the first look reads all there is.
-      const fresh = this.lastLook ? Math.min(samples.length >> 1, Math.ceil((rate * (began - this.lastLook + OVERLAP_MS)) / 1000)) : samples.length >> 1;
+      const fresh = this.lastLook ? Math.min(heard.samples.length >> 1, Math.ceil((rate * (began - this.lastLook + OVERLAP_MS)) / 1000)) : heard.samples.length >> 1;
       this.lastLook = began;
-      const kept = samples.subarray(samples.length - fresh * 2);
-      steps = decodeLevelsSteps(fromPcm16(kept), rate, minutesAround(this.d.now()), this.d.hushes, this.d.trial?.length ? dropsOf(this.d.trial) : [0]);
+      kept = heard.samples.subarray(heard.samples.length - fresh * 2);
       this.samples = fresh; this.rate = rate;
     } catch {
       // what the microphone gave could not be read: left, and tried again with the next
+      return this.settle(null, began);
     }
-    if (!steps) return this.settle(null, began);
-    const read = steps;
-    const go = () => {
-      if (!this.running || look !== this.looking) return;
-      try {
-        for (;;) {
-          const r = read.next();
-          if (r.done) return this.settle(r.value, began);
-          if (this.d.pause) { this.d.pause().then(go, go); return; }
-        }
-      } catch {
-        this.settle(null, began);
-      }
-    };
-    go();
+    const drops = this.d.trial?.length ? dropsOf(this.d.trial) : [0];
+    when(
+      () => this.d.air.read(kept, rate, minutesAround(this.d.now()), [GREETING], drops),
+      found => { if (this.running && look === this.looking) this.settle(found.map(heardOf), began); },
+      () => { if (this.running && look === this.looking) this.settle(null, began); },
+    );
   }
 
   // What a look at the recording found (`null`: it could not be read), and then the next look is set up.
@@ -214,7 +223,11 @@ export class Hello {
           if (this.d.trial?.length) continue;
           try {
             const rate = this.d.ears.rate();
-            this.d.ears.playAudible?.(toPcm16(replay(h.id, h.minute, h.nonce, this.d.hushes[h.hush], rate, replayGain(h.level))), rate);
+            when(
+              () => this.d.air.replay(GREETING, h.id, h.minute, h.nonce, h.hush, rate, replayGain(h.level)),
+              pcm => { try { if (this.running) this.d.ears.playAudible?.(pcm, rate); } catch { /* a replay that cannot be played is left out */ } },
+              () => { /* a replay that cannot be made is left out; the greeting goes on */ },
+            );
           } catch {
             // a replay that cannot be played is left out; the greeting goes on
           }

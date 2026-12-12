@@ -1,10 +1,12 @@
 #include "HybridTransfer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <stdexcept>
 
 #include "AppKeys.hpp"
+#include "chirp.hpp"
 #include "qr.hpp"
 
 namespace margelo::nitro::steganoscopenative {
@@ -52,6 +54,77 @@ std::shared_ptr<ArrayBuffer> HybridTransfer::hush(double key, double minute, con
   const uint32_t k = whole(key, 0, double(keys.size()) - 1, "key"), m = whole(minute, 0, 4294967295.0, "minute");
   const uint32_t count = whole(n, 0, double(::steganoscope::MAX_HUSH), "stream");
   return ArrayBuffer::copy(::steganoscope::hush(keys[k], m, copy(nonce), count));
+}
+
+// ---- The greeting as sound (core/chirp.hpp). Sound crosses as 16-bit little-endian mono samples, as the audio module takes and gives it. ----
+// The work runs on a pool thread, so what is read from JavaScript's buffers is copied first, here.
+
+static constexpr size_t MAX_SHAPES = 8, MAX_LABEL = 48, MAX_NONCE = 16, MAX_FRAME = 64, MAX_LIST = 8, MAX_SAMPLES_BYTES = size_t(32) << 20;
+
+static ::steganoscope::Shape shapeOf(const ChirpShape& s) {
+  ::steganoscope::Shape out{copy(s.label), size_t(whole(s.nonce, 0, double(MAX_NONCE), "nonce")), size_t(whole(s.data, 1, double(MAX_FRAME), "data"))};
+  if (out.label.size() > MAX_LABEL) throw std::invalid_argument("label too long");
+  return out;
+}
+
+static ::steganoscope::Hush hushOf(double key) {
+  auto keys = appKeys();
+  const uint32_t k = whole(key, 0, double(keys.size()) - 1, "key");
+  const ::steganoscope::Key chosen = keys[k];
+  return [chosen](uint32_t minute, const ::steganoscope::Bytes& nonce, size_t n) { return ::steganoscope::hush(chosen, minute, nonce, n); };
+}
+
+static std::shared_ptr<ArrayBuffer> pcm16(const std::vector<float>& x) {
+  std::vector<uint8_t> out(x.size() * 2);
+  for (size_t i = 0; i < x.size(); i++) {
+    const double v = std::max(-1.0, std::min(1.0, double(x[i])));
+    const int16_t q = int16_t(std::floor(v * 32767 + 0.5));
+    out[i * 2] = uint8_t(q & 255);
+    out[i * 2 + 1] = uint8_t((uint16_t(q) >> 8) & 255);
+  }
+  return ArrayBuffer::copy(out);
+}
+
+std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridTransfer::chirpMake(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute,
+                                                                                const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double drop, double level) {
+  const auto sh = shapeOf(shape);
+  const auto d = copy(data), n = copy(nonce);
+  const uint32_t m = whole(minute, 0, 4294967295.0, "minute");
+  const auto keyed = hushOf(key);
+  return Promise<std::shared_ptr<ArrayBuffer>>::async([sh, d, m, n, keyed, rate, drop, level]() { return pcm16(::steganoscope::chirpMake(sh, d, m, n, keyed, rate, ::steganoscope::Tune{drop, level})); });
+}
+
+std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridTransfer::chirpReplay(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute,
+                                                                                  const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double gain) {
+  const auto sh = shapeOf(shape);
+  const auto d = copy(data), n = copy(nonce);
+  const uint32_t m = whole(minute, 0, 4294967295.0, "minute");
+  const auto keyed = hushOf(key);
+  return Promise<std::shared_ptr<ArrayBuffer>>::async([sh, d, m, n, keyed, rate, gain]() { return pcm16(::steganoscope::chirpReplay(sh, d, m, n, keyed, rate, gain)); });
+}
+
+std::shared_ptr<Promise<std::vector<ChirpFound>>> HybridTransfer::chirpRead(const std::shared_ptr<ArrayBuffer>& samples, double rate, const std::vector<double>& minutes,
+                                                                          const std::vector<ChirpShape>& shapes, const std::vector<double>& drops) {
+  if (samples->size() > MAX_SAMPLES_BYTES) throw std::invalid_argument("too much sound");
+  if (minutes.size() > MAX_LIST || drops.size() > MAX_LIST || shapes.size() > MAX_SHAPES) throw std::invalid_argument("too many to look for");
+  std::vector<uint32_t> ms;
+  for (double m : minutes) ms.push_back(whole(m, 0, 4294967295.0, "minute"));
+  std::vector<::steganoscope::Shape> sh;
+  for (const auto& s : shapes) sh.push_back(shapeOf(s));
+  std::vector<::steganoscope::Hush> hushes;
+  const size_t held = appKeys().size();
+  for (size_t k = 0; k < held; k++) hushes.push_back(hushOf(double(k)));
+  // 16-bit little-endian to -1..1, as the audio module's side does it
+  std::vector<float> pcm(samples->size() / 2);
+  const uint8_t* b = samples->data();
+  for (size_t i = 0; i < pcm.size(); i++) pcm[i] = float(int16_t(uint16_t(b[i * 2]) | (uint16_t(b[i * 2 + 1]) << 8))) / 32768.0f;
+  return Promise<std::vector<ChirpFound>>::async([pcm = std::move(pcm), rate, ms, hushes, sh, drops]() {
+    const auto found = ::steganoscope::chirpRead(pcm.data(), pcm.size(), rate, ms, hushes, sh, drops);
+    std::vector<ChirpFound> out;
+    for (const auto& f : found)
+      out.push_back(ChirpFound(double(f.shape), ArrayBuffer::copy(f.data), f.level, double(f.minute), ArrayBuffer::copy(f.nonce), double(f.hush), f.drop));
+    return out;
+  });
 }
 
 std::shared_ptr<HybridTransferReceiverSpec> HybridTransfer::createReceiver() { return std::make_shared<HybridTransferReceiver>(); }

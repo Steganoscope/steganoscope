@@ -7,12 +7,14 @@
 // Usage: test <vectors file>...
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <random>
 #include <set>
 #include <sstream>
 
+#include "chirp.hpp"
 #include "containers.hpp"
 #include "monocypher.h"
 #include "qr.hpp"
@@ -1162,6 +1164,180 @@ static void greeting() {
   CHECK(ones > base.size() * 8 * 0.47 && ones < base.size() * 8 * 0.53, "hush: about half the bits are set");
 }
 
+// ---- The greeting as sound (chirp.hpp; docs/protocol.md, Greeting). The same cases as the reference in app/test/chirp.test.ts. ----
+
+namespace {
+struct Rng {
+  uint32_t state;
+  double next() { state = state * 1664525u + 1013904223u; return double(state) / 4294967296.0; }
+  double gauss() { return std::sqrt(-2 * std::log(next() + 1e-12)) * std::cos(2 * M_PI * next()); }
+};
+Key chirpKey(uint8_t seed) { Key k{}; for (size_t i = 0; i < k.size(); i++) k[i] = uint8_t(seed * 31 + i * 7); return k; }
+Hush hushFor(const Key &k) { return [k](uint32_t minute, const Bytes &nonce, size_t n) { return hush(k, minute, nonce, n); }; }
+Bytes printOf(int seed) { Bytes b(8); for (size_t i = 0; i < 8; i++) b[i] = uint8_t(seed * 31 + i * 7 + (i == 0 ? 2 : 0)); return b; }
+constexpr uint32_t MINUTE = 29000123;
+const std::vector<uint32_t> AROUND = {MINUTE - 1, MINUTE, MINUTE + 1};
+
+struct Air { double snr = -1000, ppm = 0, echoMs = 0, echoGain = 0.4, lead = 0.3, tail = 0.5, gain = 1, hum = 0; };
+// What a microphone might hear: the sound, a little late, quieter, with an echo, white noise at `snr` dB under it, and a loud low hum.
+std::vector<float> airOf(const std::vector<float> &sound, double rate, const Air &o, Rng &rng) {
+  const size_t lead = size_t(std::lround(rate * o.lead)), tail = size_t(std::lround(rate * o.tail)), d = size_t(std::lround(rate * o.echoMs / 1000));
+  std::vector<double> x(lead + sound.size() + tail, 0.0);
+  const double stretch = 1 + o.ppm * 1e-6;
+  for (size_t i = 0; i < sound.size(); i++) {
+    const size_t j = lead + size_t(std::llround(double(i) * stretch));
+    x[j] += sound[i] * o.gain;
+    if (d && j + d < x.size()) x[j + d] += sound[i] * o.gain * o.echoGain;
+  }
+  if (o.snr > -999) {
+    double p = 0; for (const float v : sound) p += double(v) * v;
+    p = (p / double(sound.size())) * o.gain * o.gain;
+    const double sigma = std::sqrt(p / std::pow(10.0, o.snr / 10));
+    for (double &v : x) v += rng.gauss() * sigma;
+  }
+  if (o.hum > 0) for (size_t i = 0; i < x.size(); i++) x[i] += o.hum * (std::sin(2 * M_PI * 120 * double(i) / rate) + 0.7 * std::sin(2 * M_PI * 1000 * double(i) / rate) + 0.5 * std::sin(2 * M_PI * 3100 * double(i) / rate));
+  return std::vector<float>(x.begin(), x.end());
+}
+std::vector<Found> readAll(const std::vector<float> &pcm, double rate, const std::vector<uint32_t> &minutes, const std::vector<Hush> &hushes, const std::vector<Shape> &shapes = {GREETING}, const std::vector<double> &drops = {0}) {
+  return chirpRead(pcm.data(), pcm.size(), rate, minutes, hushes, shapes, drops);
+}
+}  // namespace
+
+static void chirpTests() {
+  const Hush H = hushFor(chirpKey(1)), OTHER = hushFor(chirpKey(2));
+  const Bytes nonce = {0x12, 0xab};
+  Rng rng{23};
+
+  {  // a greeting is the fingerprint, read back from what the air carries, in about two seconds
+    const Bytes id = printOf(1);
+    const auto sound = chirpMake(GREETING, id, MINUTE, nonce, H, 48000);
+    const double seconds = double(sound.size()) / 48000;
+    CHECK(seconds > 1.8 && seconds < 2.2, "chirp: a greeting lasts about two seconds");
+    const auto got = readAll(airOf(sound, 48000, {}, rng), 48000, AROUND, {H});
+    CHECK(got.size() == 1 && got[0].data == id && got[0].nonce == nonce && got[0].minute == MINUTE && got[0].hush == 0 && got[0].drop == 0, "chirp: read back with its nonce and minute");
+    CHECK(got.size() == 1 && got[0].level >= 0 && got[0].level <= 60, "chirp: a level is from 0 to 60 decibels");
+  }
+  for (const double rate : {44100.0, 48000.0, 96000.0}) {  // the rates phones record at
+    const Bytes id = printOf(4);
+    const auto got = readAll(airOf(chirpMake(GREETING, id, MINUTE, nonce, H, rate), rate, {}, rng), rate, AROUND, {H});
+    CHECK(got.size() == 1 && got[0].data == id, "chirp: works at " + std::to_string(int(rate)) + " Hz");
+  }
+  {  // a rate that cannot carry the band is refused
+    bool refused = false;
+    try { chirpMake(GREETING, printOf(1), MINUTE, nonce, H, 32000); } catch (const std::exception &) { refused = true; }
+    CHECK(refused, "chirp: 32 kHz cannot carry the band");
+    CHECK(readAll(std::vector<float>(48000 * 3), 32000, AROUND, {H}).empty(), "chirp: nothing is read at a refused rate");
+  }
+  {  // noise, an echo, a clock that is a little off and a loud hum
+    int right = 0;
+    const int trials = 12;
+    for (int t = 0; t < trials; t++) {
+      const double rate = t % 2 ? 44100 : 48000;
+      const Bytes id = printOf(10 + t);
+      Air o; o.snr = 0; o.ppm = 80; o.echoMs = 4 + rng.next() * 20; o.lead = 0.1 + rng.next() * 0.5; o.gain = 0.1; o.hum = 0.15;
+      const auto got = readAll(airOf(chirpMake(GREETING, id, MINUTE, Bytes{uint8_t(t), uint8_t(255 - t)}, H, rate), rate, o, rng), rate, AROUND, {H});
+      if (got.size() == 1 && got[0].data == id) right++;
+    }
+    CHECK(right >= 11, "chirp: survives noise, echo, clock drift and hum: " + std::to_string(right) + " of 12");
+  }
+  {  // the minute before and after still reads; two minutes away does not
+    const Bytes id = printOf(5);
+    for (const int off : {-1, 0, 1}) CHECK(readAll(airOf(chirpMake(GREETING, id, MINUTE + off, nonce, H, 48000), 48000, {}, rng), 48000, AROUND, {H}).size() == 1, "chirp: a minute off by " + std::to_string(off));
+    for (const int off : {-2, 2}) CHECK(readAll(airOf(chirpMake(GREETING, id, MINUTE + off, nonce, H, 48000), 48000, {}, rng), 48000, AROUND, {H}).empty(), "chirp: a minute off by " + std::to_string(off) + " reads nothing");
+  }
+  {  // another build of the app, with another key, hears nothing; with both keys, it says which read it
+    const auto sound = airOf(chirpMake(GREETING, printOf(6), MINUTE, nonce, H, 48000), 48000, {}, rng);
+    CHECK(readAll(sound, 48000, AROUND, {OTHER}).empty(), "chirp: another key reads nothing");
+    const auto both = readAll(sound, 48000, AROUND, {OTHER, H});
+    CHECK(both.size() == 1 && both[0].hush == 1, "chirp: which key read it");
+  }
+  {  // two greetings in one recording are both read
+    const Bytes a = printOf(20), b = printOf(21);
+    const auto x = chirpMake(GREETING, a, MINUTE, Bytes{9, 9}, H, 48000), y = chirpMake(GREETING, b, MINUTE, Bytes{8, 8}, H, 48000);
+    std::vector<float> rec(48000 * 2 + x.size() + y.size() + 48000, 0.f);
+    std::copy(x.begin(), x.end(), rec.begin() + 24000);
+    std::copy(y.begin(), y.end(), rec.begin() + 24000 + long(x.size()) + 48000);
+    const auto got = readAll(rec, 48000, AROUND, {H});
+    CHECK(got.size() == 2 && got[0].data == a && got[1].data == b, "chirp: two greetings in one recording");
+  }
+  {  // silence, room noise and music are not greetings
+    CHECK(readAll(std::vector<float>(48000 * 5), 48000, AROUND, {H}).empty(), "chirp: silence");
+    std::vector<float> noise(48000 * 6), music(48000 * 6);
+    for (auto &v : noise) v = float(rng.gauss() * 0.2);
+    for (size_t i = 0; i < music.size(); i++) music[i] = float(0.3 * std::sin(2 * M_PI * 440 * double(i) / 48000) + 0.2 * std::sin(2 * M_PI * 660 * double(i) / 48000));
+    CHECK(readAll(noise, 48000, AROUND, {H}).empty(), "chirp: room noise");
+    CHECK(readAll(music, 48000, AROUND, {H}).empty(), "chirp: music");
+  }
+  {  // a steady tone in the band (a pest repeller) is not a greeting and does not keep the reader busy
+    std::vector<float> tone(48000 * 16);
+    for (size_t i = 0; i < tone.size(); i++) tone[i] = float(0.3 * std::sin(2 * M_PI * 18300 * double(i) / 48000));
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(readAll(tone, 48000, AROUND, {H}, {GREETING}, {0, 2000, 3500}).empty(), "chirp: a steady tone in the band");
+    CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 2.0, "chirp: a steady tone does not keep it busy");
+  }
+  {  // a burst that damages the greeting gives nothing, not another key
+    auto sound = chirpMake(GREETING, printOf(7), MINUTE, nonce, H, 48000);
+    for (size_t i = sound.size() / 2; i < sound.size() / 2 + 4000; i++) sound[i] = float(rng.gauss() * 0.5);
+    for (const auto &f : readAll(airOf(sound, 48000, {}, rng), 48000, AROUND, {H})) CHECK(f.data == printOf(7), "chirp: a damaged greeting is not another key");
+  }
+  {  // a recording longer than the bound is read from its end
+    const Bytes id = printOf(8);
+    const auto s = chirpMake(GREETING, id, MINUTE, nonce, H, 48000);
+    std::vector<float> rec(48000 * 50, 0.f);
+    std::copy(s.begin(), s.end(), rec.begin() + 48000 * 3);       // in the first ten seconds: out of reach
+    CHECK(readAll(rec, 48000, AROUND, {H}).empty(), "chirp: only the last 40 seconds are read");
+    std::copy(s.begin(), s.end(), rec.begin() + 48000 * 20);
+    CHECK(readAll(rec, 48000, AROUND, {H}).size() == 1, "chirp: a greeting in the last 40 seconds is read");
+  }
+  {  // a frame of another shape has a sweep and tones of its own: only a reader of that shape reads it
+    const Shape other{Bytes{'x', 'y'}, 2, 4};
+    const Bytes data = {1, 2, 3, 4};
+    const auto sound = airOf(chirpMake(other, data, MINUTE, nonce, H, 48000), 48000, {}, rng);
+    const auto got = readAll(sound, 48000, AROUND, {H}, {GREETING, other});
+    CHECK(got.size() == 1 && got[0].shape == 1 && got[0].data == data, "chirp: a frame of another shape says which shape it is");
+    CHECK(readAll(sound, 48000, AROUND, {H}, {GREETING}).empty(), "chirp: the greeting's reader does not read another shape");
+  }
+  {  // a greeting sent lower is read in that band, and says which
+    const Bytes id = printOf(9);
+    const auto sound = airOf(chirpMake(GREETING, id, MINUTE, nonce, H, 48000, Tune{2000, 0.8}), 48000, {}, rng);
+    CHECK(readAll(sound, 48000, AROUND, {H}, {GREETING}, {0}).empty(), "chirp: a lowered greeting is not read in the plain band");
+    const auto got = readAll(sound, 48000, AROUND, {H}, {GREETING}, {0, 2000, 3500});
+    CHECK(got.size() == 1 && got[0].data == id && got[0].drop == 2000, "chirp: a lowered greeting says which band");
+  }
+  {  // the replay is the same greeting 16 kHz lower: the same length, and not a greeting in the band
+    const Bytes id = printOf(11);
+    const auto plain = chirpMake(GREETING, id, MINUTE, nonce, H, 48000), low = chirpReplay(GREETING, id, MINUTE, nonce, H, 48000, 0.5);
+    CHECK(plain.size() == low.size(), "chirp: a replay is as long as the greeting");
+    float peak = 0; for (const float v : low) peak = std::max(peak, std::fabs(v));
+    CHECK(peak <= 0.5f + 1e-6f && peak > 0.3f, "chirp: a replay is at most `gain` of the full scale");
+    CHECK(readAll(airOf(low, 48000, {}, rng), 48000, AROUND, {H}).empty(), "chirp: a replay is not a greeting");
+  }
+  {  // how loud a greeting came in against its room: louder in the same room reads higher
+    const Bytes id = printOf(12);
+    const auto sound = chirpMake(GREETING, id, MINUTE, nonce, H, 48000);
+    Air quiet; quiet.snr = 3; Air loud; loud.snr = 25;
+    const auto a = readAll(airOf(sound, 48000, quiet, rng), 48000, AROUND, {H}), b = readAll(airOf(sound, 48000, loud, rng), 48000, AROUND, {H});
+    CHECK(a.size() == 1 && b.size() == 1 && b[0].level > a[0].level, "chirp: a louder greeting reads higher");
+  }
+  {  // bounds: arguments that cannot be sent are refused
+    auto refuses = [&](auto f) { try { f(); } catch (const std::exception &) { return true; } return false; };
+    CHECK(refuses([&] { chirpMake(GREETING, Bytes(7), MINUTE, nonce, H, 48000); }), "chirp: data of the wrong length");
+    CHECK(refuses([&] { chirpMake(GREETING, printOf(1), MINUTE, Bytes(3), H, 48000); }), "chirp: a nonce of the wrong length");
+    CHECK(refuses([&] { chirpMake(GREETING, printOf(1), MINUTE, nonce, H, 48000, Tune{9000, 0.25}); }), "chirp: a band lowered too far");
+  }
+  {  // fast: 16 seconds of recording with a greeting in it, read in three bands, well within a second even unoptimised
+    std::vector<float> rec(48000 * 16, 0.f);
+    const auto s = chirpMake(GREETING, printOf(13), MINUTE, nonce, H, 48000);
+    std::copy(s.begin(), s.end(), rec.begin() + 48000 * 5);
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto got = readAll(rec, 48000, AROUND, {H}, {GREETING}, {0, 2000, 3500});
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(got.size() == 1, "chirp: read in three bands");
+    CHECK(secs < 1.0, "chirp: 16 seconds of recording read in " + std::to_string(secs) + " s");
+    std::printf("chirp: 16 s of recording, three bands: %.1f ms\n", secs * 1000);
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "no vectors file\n"); return 2; }
   for (int i = 1; i < argc; i++) runFile(argv[i]);
@@ -1174,6 +1350,7 @@ int main(int argc, char **argv) {
   streaming();
   signing();
   greeting();
+  chirpTests();
   smallPieces();
   sameGrid();
 

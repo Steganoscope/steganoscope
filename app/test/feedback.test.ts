@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, toPcm16, fromPcm16, type Hush } from '../src/lib/chirp.ts';
-import { sendFrame, replayFrame, hearFrames, WORD, type Frame } from '../src/lib/feedback.ts';
+import { encode, decode, toPcm16, fromPcm16, type Hush } from './helpers/chirp.ts';
+import { WORD, sendFrame as sendOn, hearFrames as hearOn, replayFrame as replayOn, type Frame } from '../src/lib/feedback.ts';
+import { hearFrames, referenceAir, replayFrame, sendFrame } from './helpers/air.ts';
 
 // A stand-in for the keyed stream the native core makes from the app key.
 const hushOf = (appKey: string): Hush => (minute, nonce, n) => {
@@ -217,4 +218,26 @@ test('silence, room noise and music are not feedback, and a steady tone in the b
 
 test('the words are numbered as the protocol says, and a word of all zeros is "still here"', () => {
   assert.deepEqual([WORD.STILL_HERE, WORD.SLOWER, WORD.LESS_DENSE, WORD.FASTER, WORD.MORE_DENSE, WORD.ALL_RECEIVED], [0, 1, 2, 3, 4, 5]);
+});
+
+// What the app has: the same frames made and read through an `Air` (the native core, or here the reference behind it), as 16-bit samples.
+test('through an air, a frame is made, read back and replayed lower as the reference does', () => {
+  const on = referenceAir([HUSH]);
+  for (const f of [bind(), word(WORD.SLOWER), missed()]) {
+    const nonce = nonceFor(f, 3), sound = sendOn(on, f, MINUTE, nonce, 48000) as Uint8Array;
+    assert.deepEqual(sound, toPcm16(sendFrame(f, MINUTE, nonce, HUSH, 48000)), f.kind);
+    const got = hearOn(on, toPcm16(air(fromPcm16(sound), 48000)), 48000, MINUTES) as ReturnType<typeof hearFrames>;
+    assert.equal(got.length, 1, f.kind);
+    assert.ok(sameFrame(got[0].frame, f), f.kind);
+    assert.deepEqual(got[0].nonce, nonce);
+    const low = replayOn(on, f, MINUTE, nonce, 0, 48000, 0.5) as Uint8Array;
+    assert.equal(low.length, sound.length);
+    assert.deepEqual(hearOn(on, toPcm16(air(fromPcm16(low), 48000)), 48000, MINUTES), [], 'the replay is not a frame');
+  }
+});
+
+test('through an air, what is not a frame is not one, and a greeting is not taken for one', () => {
+  const on = referenceAir([HUSH]);
+  assert.deepEqual(hearOn(on, new Uint8Array(48000 * 2 * 4), 48000, MINUTES), []);
+  assert.deepEqual(hearOn(on, toPcm16(air(encode(bytes(8, 4), MINUTE, Uint8Array.of(1, 2), HUSH, 48000), 48000)), 48000, MINUTES), []);
 });

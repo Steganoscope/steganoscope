@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { fromPcm16, toPcm16, type Hush } from '../src/lib/chirp.ts';
+import { fromPcm16, toPcm16, type Hush } from './helpers/chirp.ts';
+import { laterAir, referenceAir } from './helpers/air.ts';
+import type { Air } from '../src/lib/air.ts';
 import { Adapt } from '../src/lib/adapt.ts';
 import { Reader } from '../src/lib/reader.ts';
 import { ReaderLink, SenderLink, type LinkEvent } from '../src/lib/link.ts';
@@ -72,11 +74,11 @@ class Phone {
 }
 
 // A sender with the settings the tests use, and what its link told the screen.
-function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean } = {}) {
+function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean; air?: Air } = {}) {
   const adapt = new Adapt({ transfer: TRANSFER, pieces: 400, loop: o.loop ?? 60, greeted: () => o.greeted ?? true, shown: () => true, speed: { set: 5, min: 0 }, density: { set: 4, min: 0 } });
   const log = { levels: [] as [number, number][], order: [] as { first: { start: number; length: number }[]; replay: number[] }[], events: [] as LinkEvent[], failed: [] as string[] };
   const link = new SenderLink({
-    ears: phone.ears, hushes: [HUSH], adapt, now: () => room.t, after: room.after,
+    ears: phone.ears, air: o.air ?? referenceAir([HUSH]), adapt, now: () => room.t, after: room.after,
     levels: (speed, density) => log.levels.push([speed, density]),
     order: (first, replay) => log.order.push({ first, replay }),
     event: e => log.events.push(e),
@@ -85,11 +87,11 @@ function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean 
   return { adapt, log, link };
 }
 
-function reader(room: Room, phone: Phone, o: { fresh?: number | null; started?: number; who?: number } = {}) {
+function reader(room: Room, phone: Phone, o: { fresh?: number | null; started?: number; who?: number; air?: Air } = {}) {
   const r = new Reader(), events: string[] = [], failed: string[] = [];
   const alias = bytes(2, o.who ?? 1);
   const link = new ReaderLink({
-    ears: phone.ears, hushes: [HUSH], reader: r, now: () => room.t, after: room.after, random: room.random,
+    ears: phone.ears, air: o.air ?? referenceAir([HUSH]), reader: r, now: () => room.t, after: room.after, random: room.random,
     transfer: TRANSFER, alias, fresh: () => (o.fresh === undefined ? 7 : o.fresh), started: () => o.started ?? 0,
     event: e => events.push(e), failed: why => failed.push(why),
   });
@@ -221,4 +223,26 @@ test('stopping cancels everything: nothing is played or heard afterwards', () =>
   assert.equal(b.played, played);
   assert.equal(a.listening, false);
   assert.equal(b.listening, false);
+});
+
+// The native core makes and reads the sound on another thread: its answers come later, as promises. The two ends still find each other.
+test('when the air answers later, a reader still binds and the sender still hears it', async () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), air = laterAir(referenceAir([HUSH]));
+  const s = sender(room, a, { air }), r = reader(room, b, { air });
+  s.link.start(); r.link.start();
+  for (let i = 0; i < 12; i++) { room.run(1000); for (let k = 0; k < 50; k++) await new Promise(res => setImmediate(res)); }
+  assert.equal(s.adapt.readers(room.t), 1);
+  assert.ok(b.played >= 1 && b.played <= 2, `${b.played}`);
+  assert.deepEqual(r.failed, []);
+});
+
+test('when the air answers later, stopping the sender drops a look that was being read', async () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), air = laterAir(referenceAir([HUSH]));
+  const s = sender(room, a, { air }), r = reader(room, b);
+  s.link.start(); r.link.start();
+  room.run(1500);
+  s.link.stop();
+  for (let k = 0; k < 100; k++) await new Promise(res => setImmediate(res));
+  room.run(10_000);
+  assert.equal(s.adapt.readers(room.t), 0, 'nothing is taken in after a stop');
 });

@@ -11,6 +11,7 @@ add_library(${PACKAGE_NAME} SHARED
   ../core/steganoscope.cpp
   ../core/containers.cpp
   ../core/stream.cpp
+  ../core/chirp.cpp
   ../core/qr.cpp
   ../vendor/monocypher/monocypher.c
   ../vendor/qrcodegen/qrcodegen.cpp

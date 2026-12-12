@@ -1,8 +1,9 @@
 // Feedback, running: the two ends of it. A sending phone listens for the frames of readers (lib/feedback.ts), hands them to the rules that
 // decide what to do (lib/adapt.ts), plays what it accepted back where people can hear it, and tells its screen what changed. A reading phone
 // binds itself to the broadcast it is reading and then says what its own rules (lib/reader.ts) ask for. The sound side, the clock and the
-// timers are given to them, so that they are tested in Node with simulated phones sharing the air (test/link.test.ts). No React Native imports.
-import { MAX_SECONDS, fromPcm16, minutesAround, toPcm16, type Hush } from './chirp.ts';
+// timers are given to them, so that they are tested in Node with simulated phones sharing the air (test/link.test.ts). The modem (lib/air.ts) may
+// answer later: the native core makes and reads the sound on another thread. No React Native imports.
+import { MAX_SECONDS, minutesAround, when, type Air } from './air.ts';
 import type { Adapt, Range } from './adapt.ts';
 import { hearFrames, replayFrame, sendFrame, WORD, type Frame, type HeardFrame } from './feedback.ts';
 import { replayGain } from './greeters.ts';
@@ -22,11 +23,11 @@ const WORDS: Record<number, LinkKind> = {
   [WORD.SLOWER]: 'slower', [WORD.LESS_DENSE]: 'lessDense', [WORD.FASTER]: 'faster', [WORD.MORE_DENSE]: 'moreDense', [WORD.ALL_RECEIVED]: 'allReceived',
 };
 
-// The last seconds of what the microphone gave, as samples.
-function recent(ears: Ears): { rate: number; pcm: Float32Array } {
+// The last seconds of what the microphone gave, as 16-bit samples.
+function recent(ears: Ears): { rate: number; samples: Uint8Array } {
   const { rate, samples } = ears.heard();
   const keep = Math.floor(LISTEN_S * rate) * 2;
-  return { rate, pcm: fromPcm16(samples.length > keep ? samples.subarray(samples.length - keep) : samples) };
+  return { rate, samples: samples.length > keep ? samples.subarray(samples.length - keep) : samples };
 }
 
 // A frame is the same one as long as its sound is in the recording: it counts once.
@@ -43,7 +44,7 @@ class Seen {
 
 export type SenderDeps = {
   ears: Ears;
-  hushes: Hush[];
+  air: Air;
   adapt: Adapt;
   now(): number;
   after(ms: number, fn: () => void): () => void;
@@ -81,19 +82,39 @@ export class SenderLink {
     this.d.ears.stop();
   }
 
+  private looking = 0; // which look at the recording is being read, so that one that is overtaken by stop() is dropped
+
   private poll() {
     if (!this.running) return;
     this.cancel = null;
-    const { adapt, ears, hushes } = this.d, first: Range[] = [], replay: number[] = [];
+    const look = ++this.looking;
+    const done = (heard: HeardFrame[]) => { if (this.running && look === this.looking) this.take(heard); };
+    when(
+      () => {
+        const { rate, samples } = recent(this.d.ears);
+        return hearFrames(this.d.air, samples, rate, minutesAround(this.d.now()));
+      },
+      done,
+      () => done([]), // what the microphone gave could not be read: left, and tried again with the next
+    );
+  }
+
+  // What was heard in a look: taken in, and the next look set up.
+  private take(heard: HeardFrame[]) {
+    const { adapt, ears, air } = this.d, first: Range[] = [], replay: number[] = [];
     try {
-      const { rate, pcm } = recent(ears);
-      for (const h of hearFrames(pcm, rate, minutesAround(this.d.now()), hushes)) {
+      for (const h of heard) {
         const now = this.d.now();
         if (!this.seen.fresh(h, now)) continue;
         const f = h.frame;
         if (!adapt.hear(f, now)) continue;
         try {
-          ears.playAudible?.(toPcm16(replayFrame(f, h.minute, h.nonce, hushes[h.hush], ears.rate(), replayGain(h.level))), ears.rate());
+          const rate = ears.rate();
+          when(
+            () => replayFrame(air, f, h.minute, h.nonce, h.hush, rate, replayGain(h.level)),
+            pcm => { try { if (this.running) ears.playAudible?.(pcm, rate); } catch { /* a replay that cannot be played is left out */ } },
+            () => { /* a replay that cannot be made is left out */ },
+          );
         } catch {
           // a replay that cannot be played is left out
         }
@@ -107,7 +128,7 @@ export class SenderLink {
         }
       }
     } catch {
-      // what the microphone gave could not be read: left, and tried again with the next
+      // what was heard could not be taken in: left, and tried again with the next
     }
     adapt.tick(this.d.now());
     first.push(...adapt.takeMissed());
@@ -120,7 +141,7 @@ export class SenderLink {
 
 export type ReaderDeps = {
   ears: Ears;
-  hushes: Hush[];
+  air: Air;
   reader: Reader;
   now(): number;
   after(ms: number, fn: () => void): () => void;
@@ -163,21 +184,44 @@ export class ReaderLink {
     this.d.ears.stop();
   }
 
+  // Says `f`: the sound is made (it may take a moment) and played, and for `ms` the phone counts itself as on the air.
   private send(f: Frame, ms: number) {
-    const now = this.d.now(), rate = this.d.ears.rate();
-    const nonce = Uint8Array.from({ length: f.kind === 'bind' ? 2 : 1 }, () => Math.floor(this.d.random() * 256));
-    this.d.ears.play(toPcm16(sendFrame(f, Math.floor(now / 60000), nonce, this.d.hushes[0], rate)), rate);
+    const d = this.d, now = d.now(), rate = d.ears.rate();
+    const nonce = Uint8Array.from({ length: f.kind === 'bind' ? 2 : 1 }, () => Math.floor(d.random() * 256));
     this.busyUntil = now + ms;
+    when(
+      () => sendFrame(d.air, f, Math.floor(now / 60000), nonce, rate),
+      pcm => { if (!this.running) return; try { d.ears.play(pcm, rate); } catch (e) { this.fail(e); } },
+      e => { if (this.running) this.fail(e); },
+    );
   }
+
+  private fail(e: unknown) {
+    this.stop();
+    this.d.failed(String((e as Error)?.message ?? e));
+  }
+
+  private looking = 0; // which look at the recording is being read, so that one that is overtaken by stop() is dropped
 
   private tick() {
     if (!this.running) return;
     this.cancel = null;
+    const d = this.d, look = ++this.looking;
+    // What other readers say is heard, so that the same thing is not said at once by everyone.
+    when(
+      () => {
+        const { rate, samples } = recent(d.ears);
+        return hearFrames(d.air, samples, rate, minutesAround(d.now()));
+      },
+      heard => { if (this.running && look === this.looking) this.speak(heard); },
+      e => { if (this.running && look === this.looking) this.fail(e); },
+    );
+  }
+
+  private speak(heard: HeardFrame[]) {
     const d = this.d;
     try {
-      // What other readers say is heard, so that the same thing is not said at once by everyone.
-      const { rate, pcm } = recent(d.ears);
-      for (const h of hearFrames(pcm, rate, minutesAround(d.now()), d.hushes)) {
+      for (const h of heard) {
         if (!this.seen.fresh(h, d.now())) continue;
         if (h.frame.kind === 'word' && h.frame.handle !== this.handle >> 8) d.reader.heard(h.frame.word, d.now());
       }
@@ -198,9 +242,8 @@ export class ReaderLink {
         }
       }
     } catch (e) {
-      this.stop();
-      return d.failed(String((e as Error)?.message ?? e));
+      return this.fail(e);
     }
-    this.cancel = d.after(POLL_MS, () => this.tick());
+    if (this.running) this.cancel = d.after(POLL_MS, () => this.tick());
   }
 }

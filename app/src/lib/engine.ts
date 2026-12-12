@@ -1,8 +1,8 @@
 // The engine the app runs on: the native one (native/, C++). It is built into every release; without
 // it the app does not start (_layout.tsx). Sealing and the keys stay in C++.
 import { loadTransfer } from '@steganoscope/native';
-import type { TransferSigning } from '@steganoscope/native';
-import type { Hush } from './chirp.ts';
+import type { ChirpShape, TransferSigning } from '@steganoscope/native';
+import { ULTRA_LEVEL, type Air, type Shape } from './air.ts';
 import type { Signing } from './signing.ts';
 
 // What was picked, shared, typed or recorded.
@@ -75,10 +75,20 @@ export const engine = {
       forget: () => rx.forget(),
     };
   },
-  // The keyed streams of the greeting (lib/chirp.ts), one for each app key this build holds, the current one first.
-  hushes(): Hush[] {
+  // The greeting's modem (lib/air.ts): its sound is made and read in the native core, on another thread, so each answer is a promise. The app keys
+  // are held there, the current one first.
+  air(): Air {
     const t = need();
-    return Array.from({ length: t.hushKeys() }, (_, k): Hush => (minute, nonce, n) => new Uint8Array(t.hush(k, minute, buffer(nonce), n)));
+    const shape = (s: Shape): ChirpShape => ({ label: buffer(s.label), nonce: s.nonce, data: s.data });
+    return {
+      keys: t.hushKeys(),
+      make: async (sh, data, minute, nonce, rate, tune) => new Uint8Array(await t.chirpMake(shape(sh), buffer(data), minute, buffer(nonce), 0, rate, tune?.drop ?? 0, tune?.level ?? ULTRA_LEVEL)),
+      replay: async (sh, data, minute, nonce, key, rate, gain) => new Uint8Array(await t.chirpReplay(shape(sh), buffer(data), minute, buffer(nonce), key, rate, gain)),
+      read: async (samples, rate, minutes, shapes, drops) =>
+        (await t.chirpRead(buffer(samples), rate, minutes, shapes.map(shape), drops)).map(f => ({
+          shape: f.shape, data: new Uint8Array(f.data), level: f.level, minute: f.minute, nonce: new Uint8Array(f.nonce), hush: f.hush, drop: f.drop,
+        })),
+    };
   },
   // The key of a transfer still to be made, which the phone's key vouches for (lib/signing.ts).
   signing(): EngineSigning {

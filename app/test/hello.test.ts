@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { Hello, type Deps, type Ears } from '../src/lib/hello.ts';
-import { fromPcm16, toPcm16, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { fromPcm16, toPcm16, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from './helpers/chirp.ts';
+import { laterAir, referenceAir } from './helpers/air.ts';
 import { fingerprintOf } from '../src/lib/fingerprint.ts';
 import { present, type Roster } from '../src/lib/greeters.ts';
 
@@ -82,7 +83,7 @@ class Phone {
 
 function hello(room: Room, phone: Phone, own: Uint8Array, changes: Roster[] = [], failed: string[] = [], notes?: [string, string][], more: Partial<Deps> = {}) {
   return new Hello({
-    own, ears: phone.ears, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after,
+    own, ears: phone.ears, air: referenceAir([HUSH]), now: () => room.t, random: room.random, after: room.after,
     changed: r => changes.push(r), failed: why => failed.push(why), note: notes && ((what, detail) => notes.push([what, detail])), ...more,
   });
 }
@@ -176,7 +177,7 @@ test('stopping ends it: no more greetings, no more listening, and starting again
 
 test('a build that holds no app key does not start', () => {
   const room = new Room(), a = new Phone(room), failed: string[] = [];
-  const h = new Hello({ own: key(1), ears: a.ears, hushes: [], now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: why => failed.push(why) });
+  const h = new Hello({ own: key(1), ears: a.ears, air: referenceAir([]), now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: why => failed.push(why) });
   h.start();
   room.run(30_000);
   assert.equal(a.listening, false);
@@ -187,12 +188,12 @@ test('a build that holds no app key does not start', () => {
 test('what the microphone gives that is not a greeting is just left', () => {
   const room = new Room(), a = new Phone(room);
   const noisy: Ears = { ...a.ears, heard: () => ({ rate: 48000, samples: new Uint8Array(48000 * 2 * 10).map((_, i) => (i * 7919) & 255) }) };
-  const h = new Hello({ own: key(1), ears: noisy, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
+  const h = new Hello({ own: key(1), ears: noisy, air: referenceAir([HUSH]), now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
   h.start();
   room.run(30_000);
   assert.deepEqual(present(h.roster, room.t), []);
   const odd: Ears = { ...a.ears, heard: () => ({ rate: 0, samples: new Uint8Array(3) }) };
-  const g = new Hello({ own: key(1), ears: odd, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
+  const g = new Hello({ own: key(1), ears: odd, air: referenceAir([HUSH]), now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
   g.start();
   room.run(10_000);
 });
@@ -264,7 +265,7 @@ test('the replay is not mistaken for a greeting: nobody makes a creature of it, 
 test('a phone that cannot play in the range of hearing still greets and hears', () => {
   const room = new Room(), a = new Phone(room), b = new Phone(room);
   const ears: Ears = { ...a.ears, playAudible: undefined };
-  const ha = new Hello({ own: key(1), ears, hushes: [HUSH], now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
+  const ha = new Hello({ own: key(1), ears, air: referenceAir([HUSH]), now: () => room.t, random: room.random, after: room.after, changed: () => {}, failed: () => assert.fail('no failure') });
   const hb = hello(room, b, key(2));
   ha.start(); hb.start();
   room.run(60_000);
@@ -389,17 +390,30 @@ test('the greeting notes how the phone is set up for sound when it starts and af
   assert.ok(notes.findIndex(([w]) => w === 'session') < notes.findIndex(([w]) => w === 'chirped'), 'once before the first greeting');
 });
 
-// The screen is drawn by the thread that reads the recording: with a `pause` given, each look at the recording hands the thread back
-// many times, and finds the same phones as a look made in one go.
-test('with a pause given, a look at the recording hands the thread back often and still finds the others', async () => {
-  const room = new Room(), a = new Phone(room), b = new Phone(room);
-  let pauses = 0;
-  const pause = () => new Promise<void>(done => { pauses++; setImmediate(done); });
-  const ha = hello(room, a, key(1), [], [], undefined, { pause }), hb = hello(room, b, key(2));
+// The native core makes and reads the greeting on another thread, so that the screen is not held up: its answers come later, as promises. The
+// greeting goes on the same, and finds the same phones.
+test('when the air answers later, the phones still find each other, and every look at the recording is asked for', async () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), counts = { reads: 0 }, notes: [string, string][] = [];
+  const ha = hello(room, a, key(1), [], [], notes, { air: laterAir(referenceAir([HUSH]), counts) }), hb = hello(room, b, key(2), [], [], undefined, { air: laterAir(referenceAir([HUSH])) });
   ha.start(); hb.start();
-  for (let i = 0; i < 40; i++) { room.run(1000); await new Promise(r => setImmediate(r)); for (let k = 0; k < 400; k++) await new Promise(r => setImmediate(r)); }
-  assert.ok(pauses >= 100, `${pauses} pauses`);
+  for (let i = 0; i < 60; i++) { room.run(1000); for (let k = 0; k < 50; k++) await new Promise(r => setImmediate(r)); }
+  assert.ok(counts.reads >= 15, `${counts.reads} looks`);
+  assert.ok(a.played >= 3, `${a.played} greetings`);
   assert.deepEqual(keysShown(ha, room), [idOf(key(2))]);
+  assert.deepEqual(keysShown(hb, room), [idOf(key(1))]);
+  assert.ok(notes.some(([w]) => w === 'worked'));
+});
+
+test('when the air answers later, stopping drops the look that was being read', async () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), notes: [string, string][] = [];
+  const ha = hello(room, a, key(1), [], [], notes, { air: laterAir(referenceAir([HUSH])) });
+  ha.start(); hello(room, b, key(2)).start();
+  room.run(8000);
+  ha.stop();
+  const before = notes.length;
+  for (let k = 0; k < 100; k++) await new Promise(r => setImmediate(r));
+  room.run(20_000);
+  assert.equal(notes.slice(before).filter(([w]) => w === 'heard' || w === 'worked').length, 0, 'nothing is taken in after a stop');
 });
 
 // Reading the whole recording again every few seconds is most of the work a phone does for the greeting. After its first look, a phone reads

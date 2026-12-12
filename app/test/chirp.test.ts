@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { encode, decode, decodeLevels, decodeLevelsSteps, dropsOf, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from '../src/lib/chirp.ts';
+import { encode, decode, decodeLevels, decodeLevelsSteps, dropsOf, fromPcm16, minutesAround, pauseBefore, replay, toPcm16, MAX_SECONDS, REPLAY_SHIFT, TRIAL_TUNES, ULTRA_LEVEL, type Hush } from './helpers/chirp.ts';
 
 // A stand-in for the keyed stream the native core makes from the app key: the same bytes for the same (key, minute,
 // nonce), unrelated bytes otherwise.

@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.source_files = [
     "ios/**/*.{h,m,mm}",
     "cpp/**/*.{hpp,cpp}",
-    "core/{steganoscope,containers,stream,qr}.{hpp,cpp}",
+    "core/{steganoscope,containers,stream,qr,chirp}.{hpp,cpp}",
     "vendor/monocypher/monocypher.{h,c}",
     "vendor/qrcodegen/qrcodegen.{hpp,cpp}",
   ]
