@@ -11,6 +11,7 @@ import { Reader } from '../lib/reader.ts';
 import type { Recent } from '../lib/recent.ts';
 import type { Item } from '../lib/receive.ts';
 import { Scans } from '../lib/scans.ts';
+import { SendLog } from '../lib/sendlog.ts';
 import type { useHello } from './useHello.ts';
 
 type Hello = ReturnType<typeof useHello>;
@@ -19,6 +20,8 @@ type Hello = ReturnType<typeof useHello>;
 export type Say = { kind: LinkKind | string; alias: Uint8Array | null; at: number };
 
 const MAX_FIRST = 4096; // pieces named to the sender at once (native/cpp/HybridTransfer.cpp)
+// What feedback does, in the send log of a build made for measuring (a line is `link`, what, and its detail, without commas).
+const note = (what: string, detail = '') => SendLog.note('link', what, detail.replace(/,/g, ';'));
 const after = (ms: number, fn: () => void) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); };
 
 type Sending = {
@@ -41,7 +44,11 @@ export function useSending(o: Sending): { say: Say | null; setUser(axis: Axis, n
   const { sender, still, hello } = o;
   useEffect(() => {
     const now = latest.current, transfer = now.recent.transfer(), air = engine.air();
-    if (!sender || still || !hello.ears || !transfer || !air.keys || now.pieces < 1) return;
+    if (!sender || still || !hello.ears || !transfer || !air.keys || now.pieces < 1) {
+      if (sender) note('sender idle', [still && 'one code only', !hello.ears && 'no microphone', !transfer && 'no code shown yet', !air.keys && 'no app key', now.pieces < 1 && 'no pieces'].filter(Boolean).join(' and '));
+      return;
+    }
+    note('sender listening');
     const a = new Adapt({
       transfer, pieces: now.pieces, loop: now.loop,
       greeted: alias => greetedBy(latest.current.hello.roster(), alias),
@@ -59,7 +66,8 @@ export function useSending(o: Sending): { say: Say | null; setUser(axis: Axis, n
         if (list.length) sender.prefer(list);
       },
       event: e => setSay({ kind: e.kind, alias: e.alias, at: Date.now() }),
-      failed: () => {},
+      failed: why => note('sender stopped', why),
+      note,
     });
     link.start();
     return () => { link.stop(); adapt.current = null; };
@@ -80,17 +88,22 @@ export function useReading(o: Reading): { scan(raw: string): void; say: Say | nu
   const { hold, hello } = o, id = o.item?.id;
   useEffect(() => {
     const air = engine.air();
-    if (!id || hold || !hello.ears || !hello.own || !air.keys) return;
+    if (!id || hold || !hello.ears || !hello.own || !air.keys) {
+      if (id) note('reader idle', [hold && 'sound is playing', !hello.ears && 'no microphone', !hello.own && 'no key of its own', !air.keys && 'no app key'].filter(Boolean).join(' and '));
+      return;
+    }
     const reader = new Reader(), s = new Scans(reader, id), transfer = s.transfer();
-    if (!transfer) return;
+    if (!transfer) { note('reader idle', 'no broadcast id'); return; }
     scans.current = s;
+    note('reader listening');
     const link = new ReaderLink({
       ears: hello.ears, air, reader, now: Date.now, after, random: Math.random,
       transfer, alias: fingerprintOf(hello.own).slice(0, 2),
       fresh: () => s.fresh(Date.now()),
       started: () => { const it = latest.current.item; return it ? s.started(it) : 0; },
       event: kind => setSay({ kind, alias: null, at: Date.now() }),
-      failed: () => {},
+      failed: why => note('reader stopped', why),
+      note,
     });
     const progress = setInterval(() => {
       const it = latest.current.item;

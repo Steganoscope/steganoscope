@@ -74,8 +74,8 @@ class Phone {
 }
 
 // A sender with the settings the tests use, and what its link told the screen.
-function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean; air?: Air } = {}) {
-  const adapt = new Adapt({ transfer: TRANSFER, pieces: 400, loop: o.loop ?? 60, greeted: () => o.greeted ?? true, shown: () => true, speed: { set: 5, min: 0 }, density: { set: 4, min: 0 } });
+function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean; shown?: boolean; air?: Air; notes?: [string, string][] } = {}) {
+  const adapt = new Adapt({ transfer: TRANSFER, pieces: 400, loop: o.loop ?? 60, greeted: () => o.greeted ?? true, shown: () => o.shown ?? true, speed: { set: 5, min: 0 }, density: { set: 4, min: 0 } });
   const log = { levels: [] as [number, number][], order: [] as { first: { start: number; length: number }[]; replay: number[] }[], events: [] as LinkEvent[], failed: [] as string[] };
   const link = new SenderLink({
     ears: phone.ears, air: o.air ?? referenceAir([HUSH]), adapt, now: () => room.t, after: room.after,
@@ -83,17 +83,19 @@ function sender(room: Room, phone: Phone, o: { loop?: number; greeted?: boolean;
     order: (first, replay) => log.order.push({ first, replay }),
     event: e => log.events.push(e),
     failed: why => log.failed.push(why),
+    note: o.notes && ((what, detail) => o.notes!.push([what, detail])),
   });
   return { adapt, log, link };
 }
 
-function reader(room: Room, phone: Phone, o: { fresh?: number | null; started?: number; who?: number; air?: Air } = {}) {
+function reader(room: Room, phone: Phone, o: { fresh?: number | null; started?: number; who?: number; air?: Air; notes?: [string, string][] } = {}) {
   const r = new Reader(), events: string[] = [], failed: string[] = [];
   const alias = bytes(2, o.who ?? 1);
   const link = new ReaderLink({
     ears: phone.ears, air: o.air ?? referenceAir([HUSH]), reader: r, now: () => room.t, after: room.after, random: room.random,
     transfer: TRANSFER, alias, fresh: () => (o.fresh === undefined ? 7 : o.fresh), started: () => o.started ?? 0,
     event: e => events.push(e), failed: why => failed.push(why),
+    note: o.notes && ((what, detail) => o.notes!.push([what, detail])),
   });
   return { r, link, events, failed, alias };
 }
@@ -245,4 +247,33 @@ test('when the air answers later, stopping the sender drops a look that was bein
   for (let k = 0; k < 100; k++) await new Promise(res => setImmediate(res));
   room.run(10_000);
   assert.equal(s.adapt.readers(room.t), 0, 'nothing is taken in after a stop');
+});
+
+// So that a build made for measuring can say afterwards where feedback stopped: what was said, what was heard, and why a phone was not listened to.
+test('the two ends of feedback note what they say and hear, and why a reader is not listened to', () => {
+  const room = new Room(), a = new Phone(room), b = new Phone(room), sent: [string, string][] = [], read: [string, string][] = [];
+  const s = sender(room, a, { notes: sent }), r = reader(room, b, { notes: read });
+  s.link.start(); r.link.start();
+  poor(room, r.r, 20_000);
+  assert.ok(read.some(([w, d]) => w === 'said' && d === 'bind'), `the reader notes its bind: ${JSON.stringify(read)}`);
+  assert.ok(sent.some(([w, d]) => w === 'heard' && d === 'bind: taken'), `the sender notes the bind it took: ${JSON.stringify(sent)}`);
+  assert.ok(read.some(([w, d]) => w === 'said' && d !== 'bind'), 'and the reader notes a word it says after that');
+
+  const room2 = new Room(), c = new Phone(room2), d = new Phone(room2), sent2: [string, string][] = [];
+  const s2 = sender(room2, c, { greeted: false, notes: sent2 }), r2 = reader(room2, d);
+  s2.link.start(); r2.link.start();
+  poor(room2, r2.r, 8_000);
+  assert.ok(sent2.some(([w, x]) => w === 'heard' && x === 'bind: refused, has not greeted'), `an ungreeted reader is noted: ${JSON.stringify(sent2)}`);
+
+  const room3 = new Room(), e = new Phone(room3), f = new Phone(room3), sent3: [string, string][] = [];
+  const s3 = sender(room3, e, { shown: false, notes: sent3 }), r3 = reader(room3, f);
+  s3.link.start(); r3.link.start();
+  poor(room3, r3.r, 8_000);
+  assert.ok(sent3.some(([w, x]) => w === 'heard' && x === 'bind: refused, no such code was shown'), `a code that was not shown is noted: ${JSON.stringify(sent3)}`);
+
+  const room4 = new Room(), g = new Phone(room4), h = new Phone(room4), read4: [string, string][] = [];
+  const r4 = reader(room4, h, { fresh: null, notes: read4 });
+  void g; r4.link.start();
+  poor(room4, r4.r, 8_000);
+  assert.ok(read4.some(([w, x]) => w === 'waiting' && x === 'no code read lately'), `a reader that has read no code says so: ${JSON.stringify(read4)}`);
 });

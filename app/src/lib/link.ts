@@ -52,6 +52,7 @@ export type SenderDeps = {
   order(first: Range[], replay: number[]): void; // pieces to send first, and points (0 to 255, a share of the loop) to replay up to
   event(e: LinkEvent): void;
   failed(why: string): void;
+  note?(what: string, detail: string): void; // for the log of a build made for measuring
 };
 
 export class SenderLink {
@@ -107,7 +108,9 @@ export class SenderLink {
         const now = this.d.now();
         if (!this.seen.fresh(h, now)) continue;
         const f = h.frame;
-        if (!adapt.hear(f, now)) continue;
+        const taken = adapt.hear(f, now);
+        this.d.note?.('heard', `${f.kind === 'word' ? `word ${WORDS[f.word] ?? f.word}` : f.kind}: ${taken ? 'taken' : `refused, ${adapt.refusal}`}`);
+        if (!taken) continue;
         try {
           const rate = ears.rate();
           when(
@@ -152,6 +155,7 @@ export type ReaderDeps = {
   started(): number; // 0 to 255: where in the loop this phone began reading
   event(kind: string): void; // what it just said, for its screen
   failed(why: string): void;
+  note?(what: string, detail: string): void; // for the log of a build made for measuring
 };
 
 export class ReaderLink {
@@ -162,6 +166,7 @@ export class ReaderLink {
   private bound = false;
   private bindAt = 0; // when to bind next
   private busyUntil = 0;
+  private waitingNoted = false;
   private d: ReaderDeps;
   constructor(d: ReaderDeps) { this.d = d; this.handle = Math.floor(d.random() * 65536); }
 
@@ -189,6 +194,7 @@ export class ReaderLink {
     const d = this.d, now = d.now(), rate = d.ears.rate();
     const nonce = Uint8Array.from({ length: f.kind === 'bind' ? 2 : 1 }, () => Math.floor(d.random() * 256));
     this.busyUntil = now + ms;
+    d.note?.('said', f.kind === 'bind' ? 'bind' : f.kind === 'missed' ? `missed ${f.start} for ${f.length}` : `word ${WORDS[f.word] ?? f.word}`);
     when(
       () => sendFrame(d.air, f, Math.floor(now / 60000), nonce, rate),
       pcm => { if (!this.running) return; try { d.ears.play(pcm, rate); } catch (e) { this.fail(e); } },
@@ -231,7 +237,11 @@ export class ReaderLink {
         if ((!this.bound || now >= this.bindAt) && fresh !== null) {
           this.send({ kind: 'bind', transfer: d.transfer, alias: d.alias, handle: this.handle, fresh, started: d.started() }, BIND_ON_AIR_MS);
           this.bound = true;
+          this.waitingNoted = false;
           this.bindAt = now + BIND_EVERY_MS + d.random() * BIND_SPREAD_MS;
+        } else if (!this.bound && fresh === null && !this.waitingNoted) {
+          this.waitingNoted = true;
+          d.note?.('waiting', 'no code read lately');
         } else if (this.bound) {
           const c = d.reader.next(now);
           if (c) {
