@@ -11,7 +11,7 @@ import { emptyRoster, hear, replayGain, type Roster } from './greeters.ts';
 export type Ears = {
   rate(): number; // what the speaker runs at
   play(pcm: Uint8Array, rate: number): void; // 16-bit mono, queued and played
-  playAudible?(pcm: Uint8Array, rate: number): void; // the same, for sound meant to be heard: it follows the silent switch
+  playAudible?(pcm: Uint8Array, rate: number): void; // the same, for sound meant to be heard: it follows the media volume
   listen(): void; // starts keeping the last seconds the microphone hears; throws when it may not
   revive?(): void; // starts the microphone again from nothing, whoever else is using it (when something took the sound over and it went dead)
   heard(): { rate: number; samples: Uint8Array };
@@ -253,14 +253,21 @@ export class Hello {
           if (!before && this.roster.greeters.some(g => g.print.every((v, i) => v === h.id[i]))) news = true;
           // Every chirp is played back lower, as loud as it came in, so that it is heard as it comes.
           try {
-            const rate = this.d.ears.rate();
+            const rate = this.d.ears.rate(), gain = replayGain(h.level);
             when(
-              () => this.d.air.replay(GREETING, h.id, h.minute, h.nonce, h.hush, rate, replayGain(h.level)),
-              pcm => { try { if (this.running) this.d.ears.playAudible?.(pcm, rate); } catch { /* a replay that cannot be played is left out */ } },
-              () => { /* a replay that cannot be made is left out; the greeting goes on */ },
+              () => this.d.air.replay(GREETING, h.id, h.minute, h.nonce, h.hush, rate, gain),
+              pcm => {
+                try {
+                  if (!this.running) return;
+                  if (!this.d.ears.playAudible) return this.d.note?.('replay failed', 'this phone cannot play sound for the ear');
+                  this.d.ears.playAudible(pcm, rate);
+                  this.d.note?.('replayed', `${pcm.length >> 1} samples at ${rate} Hz, gain ${gain.toFixed(2)}`);
+                } catch (e) { this.d.note?.('replay failed', `playing: ${(e as Error)?.message ?? e}`); }
+              },
+              e => { this.d.note?.('replay failed', `making: ${(e as Error)?.message ?? e}`); },
             );
-          } catch {
-            // a replay that cannot be played is left out; the greeting goes on
+          } catch (e) {
+            this.d.note?.('replay failed', `asking: ${(e as Error)?.message ?? e}`);
           }
         }
       }

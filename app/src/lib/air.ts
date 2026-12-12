@@ -13,7 +13,7 @@ export const MIN_RATE = 40000, MAX_RATE = 192000; // the band reaches 20 kHz, so
 // between two phones, or farther away, it has not been tried. It is a
 // cap on what people and animals nearby are exposed to, and it costs reach, which is not measured on a device yet; the level at the
 // speaker, in sound pressure, is not measured either (that needs a calibrated microphone good to 20 kHz). LEVEL is the peak of the
-// replay, which is meant to be heard and follows the ringer volume.
+// replay, which is meant to be heard and follows the media volume.
 export const ULTRA_LEVEL = 0.25;
 
 // A greeting can be sent lower than the plain band, by `drop` Hz, and at a peak of its own `level` (0 to 1), to find out where phones hear

@@ -24,8 +24,6 @@ final class Greeting {
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
     try session.setActive(true)
-    // A system sound is otherwise silent while the microphone is in use, and the replay of a chirp (playAudible) is one.
-    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     if !attached {
       engine.attach(node)
       attached = true
@@ -79,31 +77,10 @@ final class Greeting {
     node.play()
   }
 
-  // Sound meant to be heard, the replay of a chirp in the range of hearing (src/lib/chirp.ts, `replay`): played as a system sound, so that it
-  // follows the silent switch, and the ringer's volume, and not the phone's media volume. The loudness it is to have is in the samples.
+  // Sound meant to be heard, the replay of a chirp in the range of hearing (src/lib/chirp.ts, `replay`): played by the same engine as the
+  // chirps, at the phone's media volume. A system sound was silent on the phone while the microphone ran. The loudness it is to have is in the samples.
   func playAudible(_ pcm: Data, _ rate: Int) throws {
-    let frames = pcm.count / 2
-    guard rate >= 8000, rate <= 192000, frames > 0, Double(frames) <= Double(rate) * 10 else {
-      throw NSError(domain: "Greeting", code: 4, userInfo: [NSLocalizedDescriptionKey: "sound of a wrong size"])
-    }
-    var wav = Data(capacity: 44 + pcm.count)
-    func put(_ text: String) { wav.append(contentsOf: Array(text.utf8)) }
-    func put32(_ v: UInt32) { var x = v.littleEndian; withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) } }
-    func put16(_ v: UInt16) { var x = v.littleEndian; withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) } }
-    put("RIFF"); put32(UInt32(36 + pcm.count)); put("WAVE"); put("fmt "); put32(16)
-    put16(1); put16(1); put32(UInt32(rate)); put32(UInt32(rate * 2)); put16(2); put16(16)
-    put("data"); put32(UInt32(pcm.count)); wav.append(pcm)
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hello-\(UUID().uuidString).wav")
-    try wav.write(to: url)
-    var id: SystemSoundID = 0
-    guard AudioServicesCreateSystemSoundID(url as CFURL, &id) == kAudioServicesNoError else {
-      try? FileManager.default.removeItem(at: url)
-      throw NSError(domain: "Greeting", code: 5, userInfo: [NSLocalizedDescriptionKey: "the system could not take the sound"])
-    }
-    AudioServicesPlaySystemSoundWithCompletion(id) {
-      AudioServicesDisposeSystemSoundID(id)
-      try? FileManager.default.removeItem(at: url)
-    }
+    try play(pcm, rate)
   }
 
   func startListening() throws {
