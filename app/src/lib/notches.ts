@@ -24,3 +24,13 @@ export const startBlock = (total: number): number => {
   const list = offered(total);
   return list[(list.length - 1) / 2];
 };
+
+// The most a phone camera was seen to take from a screen, in bytes a second, whatever was sent: past it the extra
+// codes are not read (measured with the scan and send logs, about 14 KB/s). A setting above it only makes the codes
+// denser or faster for nothing, and is marked on the sliders.
+export const CHANNEL = 14_000;
+export const over = (perSecond: number, perCode: number): boolean => perSecond * perCode > CHANNEL;
+
+// The marks beside the size: one triangle when anything is amiss, then what is amiss (too dense for the camera, too long to send).
+export const marks = (dense: boolean, long: boolean): ('warning' | 'code' | 'clock')[] =>
+  dense || long ? ['warning', ...(dense ? (['code'] as const) : []), ...(long ? (['clock'] as const) : [])] : [];

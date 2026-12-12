@@ -1,27 +1,33 @@
 // A received picture as what there is of it so far, and the sticker made from a whole one.
 import { BlurStyle, ClipOp, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
+import { drawing } from './layers.ts';
 import { complete, type Item } from './receive.ts';
 import { join } from './segments.ts';
 
-// An image and where it goes, in the picture's own pixels.
-export type Part = { image: SkImage; x: number; y: number; width: number; height: number };
+// An image and where it goes, in the picture's own pixels. `born` is when it came, for fading it in; `layer` is the rung
+// it is from ('preview' for the header's).
+export type Part = { image: SkImage; x: number; y: number; width: number; height: number; layer?: 'preview' | number; born?: number };
 export type Picture = { width: number; height: number; parts: Part[] };
 
-const decoded = new WeakMap<Uint8Array, SkImage | null>();
-function decode(bytes: Uint8Array) {
+const decoded = new WeakMap<Uint8Array, SkImage | null>(), seen = new WeakMap<Uint8Array, number>();
+// When a piece was first drawn.
+const born = (bytes: Uint8Array) => { let t = seen.get(bytes); if (t === undefined) seen.set(bytes, (t = Date.now())); return t; };
+export function decode(bytes: Uint8Array) {
   let image = decoded.get(bytes);
   if (image === undefined) decoded.set(bytes, (image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes))));
   return image;
 }
 
 export function picture(item: Item): Picture {
-  const { width, height, strip } = item.header;
-  if (strip > 0) { // in strips, each of use on its own
+  const { width, height } = item.header;
+  const drawn = drawing(item);
+  if (drawn.length) { // in rungs: the preview, then the tiles that are here, each over the ones below
     const parts: Part[] = [];
-    item.parts.forEach((bytes, i) => {
+    for (const d of drawn) {
+      const bytes = d.layer === 'preview' ? item.header.content : item.parts[d.index];
       const image = bytes && decode(bytes);
-      if (image) parts.push({ image, x: 0, y: i * strip, width, height: Math.min(strip, height - i * strip) });
-    });
+      if (image) parts.push({ image, x: d.x, y: d.y, width: d.width, height: d.height, layer: d.layer, born: born(bytes) });
+    }
     return { width, height, parts };
   }
   const image = complete(item) ? decode(item.parts.length === 1 ? item.parts[0]! : join(item.parts as Uint8Array[])) : null;

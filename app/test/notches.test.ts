@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCKS, SPEEDS, START_SPEED, offered, startBlock } from '../src/lib/notches.ts';
+import { BLOCKS, SPEEDS, START_SPEED, marks, offered, over, startBlock } from '../src/lib/notches.ts';
 
 // Each notch changes what is sent by about the same share, so that none of them is a leap and none a nudge.
 const steps = (list: number[]) => list.slice(1).map((x, i) => x / list[i]);
@@ -49,4 +49,30 @@ test('both sliders start at the middle of their notches', () => {
   assert.equal(startBlock(700), 560);
   assert.equal(startBlock(300), 375);
   assert.equal(startBlock(534_000), 840);
+});
+
+test('a setting is over what a camera can read when the bytes a second pass what the phone was seen to take from a screen', () => {
+  assert.equal(over(8, 840), false);
+  assert.equal(over(12, 840), false);
+  assert.equal(over(15, 840), false);
+  assert.equal(over(10, 1260), false);
+  assert.equal(over(12, 1260), true);
+  assert.equal(over(8, 1890), true);
+  assert.equal(over(12, 2830), true);
+  assert.equal(over(4, 2830), false);
+  // The more of either, the more over: no notch is over while a lower one of the other is not, then back.
+  for (const b of BLOCKS) { const row = SPEEDS.map(s => over(s, b)); assert.deepEqual(row, [...row].sort()); }
+  for (const s of SPEEDS) { const row = BLOCKS.map(b => over(s, b)); assert.deepEqual(row, [...row].sort()); }
+});
+
+test('both sliders start within what a camera can read, whatever is sent', () => {
+  for (const total of [0, 300, 700, 1228, 50_000, 534_000, 9_000_000]) assert.equal(over(START_SPEED, startBlock(total)), false);
+});
+
+// One triangle for any warning, then only the marks that say what: the density, the length, or both.
+test('the warning marks share one triangle and add only what applies', () => {
+  assert.deepEqual(marks(false, false), []);
+  assert.deepEqual(marks(true, false), ['warning', 'code']);
+  assert.deepEqual(marks(false, true), ['warning', 'clock']);
+  assert.deepEqual(marks(true, true), ['warning', 'code', 'clock']);
 });

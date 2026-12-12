@@ -35,6 +35,7 @@ target_sources(
   # Shared Nitrogen C++ sources
   ../nitrogen/generated/shared/c++/HybridTransferReceiverSpec.cpp
   ../nitrogen/generated/shared/c++/HybridTransferSenderSpec.cpp
+  ../nitrogen/generated/shared/c++/HybridTransferSigningSpec.cpp
   ../nitrogen/generated/shared/c++/HybridTransferSpec.cpp
   # Android-specific Nitrogen C++ sources
   

@@ -18,13 +18,23 @@ export async function readShared(size: number | null, readers: Reader[]): Promis
   throw new Error(`The file could not be read: ${[...new Set(why)].join('; ') || 'nothing to read'}.`);
 }
 
+import { textual } from './detect.ts';
+import { documentMime } from './documents.ts';
+import { MAX_GROUPS } from './videoparcel.ts';
+
 // What the file chooser offers.
-export const FILES = ['image/*', 'audio/*'];
+// What the system's picture and video picker is asked for: a photo or a video, from the camera or the library. A recording stops
+// at the longest clip that can be sent (0, no limit, for the library, which has its own ways of choosing a part of a video).
+export function pickerOptions(take: boolean): { mediaTypes: ('images' | 'videos')[]; quality: number; videoMaxDuration: number } {
+  return { mediaTypes: ['images', 'videos'], quality: 1, videoMaxDuration: take ? Math.floor((MAX_GROUPS * 1.024)) : 0 };
+}
+
+export const FILES = ['image/*', 'audio/*', 'video/*', 'text/*', 'application/json', 'application/xml', 'application/yaml', 'application/x-yaml', 'application/toml', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
 
 // The still pictures that are saved anew before they are broadcast (lib/prepare.ts).
 export const isPhoto = (mime: string) => /^image\/(jpe?g|png|heic|heif)$/.test(mime);
 
-// What may be broadcast: pictures, sound, and plain text that was typed or shared.
+// What may be broadcast: pictures, sound, video, text (typed or shared, or a file of it: a page, a table, code) and documents (PDF, DOC, DOCX).
 export function checkSendable(name: string, mime: string) {
-  if (!/^(image|audio)\/|^text\/plain\b/.test(mime)) throw new Error(`${name} is not a picture, audio or text.`);
+  if (!/^(image|audio|video)\//.test(mime) && !textual(name, mime) && !documentMime(name, mime)) throw new Error(`${name} is not a picture, audio, video, text or document.`);
 }

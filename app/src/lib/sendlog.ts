@@ -12,6 +12,15 @@
 //   pace                    a = the longest gap between two codes, b = how many came late, c = the longest a code took to make (ms)
 //   draws                   a = the clock when the first of the last second's codes was drawn, b = how many, c = when each
 //                           was drawn, in milliseconds after the first, separated by spaces
+//   nosound                 a = why the sound of a clip was left out (it has none, or it could not be read)
+//   hello                   a = a step of the greeting (setting up, started, session, chirped, listened, heard, worked, gave up), b = its detail
+//   session                 a = what the sound was for (playing), b = how the phone's sound was set up then (category, mode, rate, volume, route)
+//   stall                   a = how long the JavaScript thread was held up, in milliseconds (more than 120 above its timer's)
+//   signing                 a = 1 when the broadcast is signed, 0 when it is not, b = why not
+//   link                    a = what feedback did (sender or reader idle, listening, stopped; heard, said, waiting), b = its detail
+//   screen                  a = the screen that came to the front (its path)
+//   left                    a = the screen that was removed, b = how (back button, swipe or system back, replaced, or the action's name)
+//   tap                     a = the button that was pressed (Broadcast on the message screen)
 //   stop
 const MAX_LINES = 20000;
 

@@ -22,3 +22,10 @@ test('the file is kept up to date after every line, and nothing is kept when no 
   assert.equal(written.length, 1);
   assert.match(written[0], /^ms,event,a,b,c\n\d+,stop,,,\n$/);
 });
+
+test('whether a broadcast was signed, and if not why, is a line of its own', () => {
+  const log = new SendLog();
+  log.add(1000, 'signing', 1);
+  log.add(2000, 'signing', 0, 'no keys module');
+  assert.equal(log.text(), 'ms,event,a,b,c\n1000,signing,1,,\n2000,signing,0,no keys module,\n');
+});

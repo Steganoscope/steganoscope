@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chunks, isMovingWebp, join, soundPieces, stripHeight, textPieces, TEXT_PIECE, TEXT_WHOLE } from '../src/lib/segments.ts';
+import { alignPieces, chunks, firstLines, isMovingWebp, join, soundPieces, stripHeight, textPieces, TEXT_PIECE, TEXT_WHOLE } from '../src/lib/segments.ts';
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
@@ -92,4 +92,43 @@ test('strips and moving pictures', () => {
   assert.ok(!isMovingWebp(webp));
   webp[20] = 2;
   assert.ok(isMovingWebp(webp));
+});
+
+test('the first lines of a text, for the header: whole lines up to a size, or a word or a character if a line is longer', () => {
+  const size = (t: string) => new TextEncoder().encode(t).length;
+  assert.equal(firstLines('Title\nfirst line\nsecond line\n', 20), 'Title\nfirst line\n');
+  assert.equal(firstLines('short', 100), 'short');
+  assert.equal(firstLines('one two three four', 9), 'one two');
+  assert.equal(firstLines('abcdefghij', 4), 'abcd');
+  const long = 'é'.repeat(500);
+  assert.ok(size(firstLines(long, 101)) <= 101 && size(firstLines(long, 101)) >= 100, 'cut between characters');
+  assert.equal(firstLines('', 10), '');
+});
+
+// An ADTS frame at the rate of index `rate` in the table of the format (5: 32 kHz, 6: 24 kHz, 11: 8 kHz).
+const frameAt = (rate: number, length = 60) => {
+  const f = frame(length);
+  f[2] = (1 << 6) | (rate << 2);
+  return f;
+};
+
+test('sound for rungs is cut into pieces of exactly 1.024 seconds, whatever the rung', () => {
+  for (const [index, rate] of [[11, 8000], [6, 24000], [5, 32000]]) {
+    const per = rate / 1000, all = join(Array.from({ length: per * 5 + 3 }, () => frameAt(index)));
+    const { pieces, pieceMs } = soundPieces(all, true);
+    assert.equal(pieces.length, 6, `${rate} Hz`);
+    assert.equal(pieceMs, 1024, `${rate} Hz`);
+    assert.deepEqual(join(pieces), all);
+  }
+  assert.throws(() => soundPieces(join(Array.from({ length: 100 }, () => frame(90))), true), /whole kilohertz/);
+});
+
+test('the rungs of a sound have the same number of pieces: the tail of a longer one is joined to its last', () => {
+  const piece = (n: number) => new Uint8Array(n).fill(n);
+  const out = alignPieces([[piece(1), piece(2), piece(3)], [piece(4), piece(5), piece(6)], [piece(7), piece(8), piece(9), piece(10)]]);
+  assert.deepEqual(out.map(r => r.length), [3, 3, 3]);
+  assert.deepEqual(join(out[2]), join([piece(7), piece(8), piece(9), piece(10)]));
+  assert.equal(out[2][2].length, 9 + 10);
+  assert.deepEqual(out[0].map(p => p.length), [1, 2, 3]);
+  assert.deepEqual(alignPieces([]), []);
 });

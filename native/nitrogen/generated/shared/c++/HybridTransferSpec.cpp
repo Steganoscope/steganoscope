@@ -14,8 +14,13 @@ namespace margelo::nitro::steganoscopenative {
     HybridObject::loadHybridMethods();
     // load custom methods/properties
     registerHybrids(this, [](Prototype& prototype) {
-      prototype.registerHybridGetter("maxLen", &HybridTransferSpec::getMaxLen);
       prototype.registerHybridMethod("createReceiver", &HybridTransferSpec::createReceiver);
+      prototype.registerHybridMethod("createSigning", &HybridTransferSpec::createSigning);
+      prototype.registerHybridMethod("hushKeys", &HybridTransferSpec::hushKeys);
+      prototype.registerHybridMethod("hush", &HybridTransferSpec::hush);
+      prototype.registerHybridMethod("chirpMake", &HybridTransferSpec::chirpMake);
+      prototype.registerHybridMethod("chirpReplay", &HybridTransferSpec::chirpReplay);
+      prototype.registerHybridMethod("chirpRead", &HybridTransferSpec::chirpRead);
       prototype.registerHybridMethod("createSender", &HybridTransferSpec::createSender);
     });
   }

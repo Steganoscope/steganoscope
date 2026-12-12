@@ -2,6 +2,7 @@
 // the broadcast being received. Nothing is saved. No React Native imports, so it is tested in Node
 // (test/receive.test.ts).
 import type { Arrival, Header, StreamReceiver } from './engine.ts';
+import { rungsOf } from './soundrungs.ts';
 
 export type Item = {
   id: string;
@@ -10,6 +11,7 @@ export type Item = {
   got: number;                       // how many of them are here
   first: number;                     // the segment that came first: where someone joining late came in
   latest: number;                    // the segment that came last: where the sender is
+  low?: number;                      // of sound in rungs, the first segment of the lowest rung to come: where it is sweeping when joined
 };
 export type Shown = { kind: 'waiting' } | { kind: 'content'; item: Item } | { kind: 'error'; message: string };
 
@@ -22,6 +24,8 @@ export class Reception {
   private rx: StreamReceiver;
   private id = '';
   private early = new Map<number, Uint8Array>(); // segments that came before the header
+  private dropped: Shown | null = null;           // what dismiss() threw away, until something else is shown or drop()
+  private restored = false;                       // brought back by undo(): the engine has forgotten it and will open it again
 
   constructor(rx: StreamReceiver) {
     this.rx = rx;
@@ -39,20 +43,41 @@ export class Reception {
     return r;
   }
 
-  // Throws away what arrived. A broadcast still in view is received again from the start.
+  // Throws away what arrived. A broadcast still in view is received again from the start. What was thrown away can be brought
+  // back by undo() until something else is shown or drop() is called.
   dismiss() {
+    const was = this.shown.kind === 'content' ? this.shown : null;
     this.start('');
     this.rx.forget();
     this.set({ kind: 'waiting' });
+    this.dropped = was;
   }
+
+  get canUndo() { return this.dropped !== null && this.shown.kind === 'waiting'; }
+
+  // Brings back what dismiss() threw away, with what had arrived. The same broadcast, still in view, goes on from there.
+  undo(): boolean {
+    const back = this.dropped;
+    if (!back || back.kind !== 'content' || this.shown.kind !== 'waiting') return false;
+    this.dropped = null;
+    this.id = back.item.id;
+    this.restored = true;
+    this.set(back);
+    return true;
+  }
+
+  // The time to undo is up.
+  drop() { this.dropped = null; }
 
   private start(id: string) {
     this.id = id;
+    this.restored = false;
     this.early.clear();
   }
 
   private take(r: Arrival) {
     const shown = this.shown.kind === 'content' && this.shown.item.id === this.id ? this.shown.item : null;
+    if (r.header && this.restored && shown) { this.restored = false; return; } // opened again after undo(): it goes on as it was
     if (r.header) {
       const h = r.header, parts = new Array<Uint8Array | undefined>(h.segments || 1).fill(undefined);
       const item: Item = { id: this.id, header: h, parts, got: 0, first: 0, latest: 0 };
@@ -73,11 +98,13 @@ export class Reception {
     if (index < 0 || index >= item.parts.length || item.parts[index]) return;
     item.parts[index] = data;
     if (item.got === 0) item.first = index;
+    if (item.low === undefined) { const r = rungsOf(item.header.levels, item.parts.length); if (r && index < r.count) item.low = index; }
     item.latest = index;
     item.got++;
   }
 
   private set(next: Shown) {
+    if (next.kind === 'content' && next !== this.dropped) this.dropped = null;
     this.shown = next;
     this.changed(next);
   }

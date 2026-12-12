@@ -36,18 +36,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: signing
     permissions:
-      contents: write # to publish a release
+      contents: write      # to publish a release
+      id-token: write      # to attest the build
+      attestations: write  # to store the attestations
     env:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE != '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6
         with:
           distribution: temurin
           java-version: 17
@@ -77,18 +79,30 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: List what is in the build
+        run: npm sbom --sbom-format cyclonedx --omit dev > "$RUNNER_TEMP/steganoscope.sbom.json"
+      - name: Attest the build
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: app/android/app/build/outputs/apk/release/*.apk
+      - name: Attest what is in it
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e  # v4.1.0
+        with:
+          subject-path: app/android/app/build/outputs/apk/release/*.apk
+          sbom-path: ${{ runner.temp }}/steganoscope.sbom.json
       - name: Publish
         if: inputs.publish
         run: |
           [ "$HAS_KEYSTORE" = true ] || { echo "publishing needs the release keystore (ANDROID_KEYSTORE)" >&2; exit 1; }
           version=$(cd app && npx expo config --json | node -pe "JSON.parse(require('fs').readFileSync(0)).version")
           cp app/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Steganoscope-$version.apk"
-          gh release create "android-$version-$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/Steganoscope-$version.apk" \
+          cp "$RUNNER_TEMP/steganoscope.sbom.json" "$RUNNER_TEMP/Steganoscope-$version.sbom.json"
+          gh release create "android-$version-$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/Steganoscope-$version.apk" "$RUNNER_TEMP/Steganoscope-$version.sbom.json" \
             --title "Steganoscope $version for Android" --latest \
             --notes "Install on Android by opening the APK. Steganoscope works offline once installed."
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: steganoscope-apk
           path: app/android/app/build/outputs/apk/release/*.apk
@@ -99,15 +113,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: signing
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx eas-cli@latest build --platform all --profile production --non-interactive --no-wait
+      - run: npx eas-cli@28.2.0 build --platform all --profile production --non-interactive --no-wait
         working-directory: app
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}

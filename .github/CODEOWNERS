@@ -1,0 +1,8 @@
+# Who reviews what. The protocol and its core, the pipeline that builds and signs releases, and this file
+# itself change only with the review of the people named here.
+/native/core/            @lucas-ebi
+/spec/                   @lucas-ebi
+/.github/                @lucas-ebi
+/.github/CODEOWNERS      @lucas-ebi
+/docs/security.md        @lucas-ebi
+/SECURITY.md             @lucas-ebi

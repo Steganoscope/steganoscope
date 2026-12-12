@@ -8,24 +8,36 @@ import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Alert, Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { takeMenu } from '../lib/menu.ts';
+import { cameraAction } from '../lib/permission.ts';
 import { ChooseSheet, type Choice } from '../components/ChooseSheet.tsx';
-import { CloseButton, SaveButton } from '../components/Controls.tsx';
+import { CloseButton, SaveButton, UndoButton } from '../components/Controls.tsx';
 import { Mark } from '../components/Mark.tsx';
 import { Hint, type Hinting } from '../components/Hint.tsx';
+import { Greeters } from '../components/Greeters.tsx';
 import { Overlay } from '../components/Overlay.tsx';
 import { ZoomBadge } from '../components/ZoomBadge.tsx';
 import { hintAt, wayOut } from '../lib/hints.ts';
 import { Card, RoundButton, icons, useColors } from '../components/ui.tsx';
+import { useReading } from '../components/useFeedback.ts';
+import { Said } from '../components/Said.tsx';
+import { useHello } from '../components/useHello.ts';
+import { standsDown } from '../lib/standdown.ts';
+import { saved, useKnown } from '../components/useKnown.ts';
+import { vouchFor } from '../components/useVouch.ts';
 import { useSound } from '../components/useSound.ts';
+import { useVideo } from '../components/useVideo.ts';
 import { statsEnabled } from '../lib/config.ts';
 import { engine } from '../lib/engine.ts';
 import { cannot, sendFile, watchPreparing } from '../lib/outbox.ts';
 import { toQuad, type Point, type Quad } from '../lib/quad.ts';
 import { complete, Reception, type Shown } from '../lib/receive.ts';
+import { canSave, fileProgress, isDocument } from '../lib/documents.ts';
+import { previewing } from '../lib/layers.ts';
 import { forgetSaved, prepareSave } from '../lib/save.ts';
-import { FILES } from '../lib/shared.ts';
+import { FILES, pickerOptions } from '../lib/shared.ts';
 import { ScanLog } from '../lib/scanlog.ts';
 import { Stats } from '../lib/stats.ts';
 import { gap, zoomed } from '../lib/zoom.ts';
@@ -38,20 +50,25 @@ const buzz = () => (Platform.OS === 'android'
 // Without a code of it for this long, the code is out of view. The camera repeats an unchanged code
 // in the same place only twice a second, so this must be longer than that.
 const GONE_MS = 900;
+const UNDO_MS = 5000; // how long closed content can be brought back
 
-// A picture from the library, or one taken now with the system's camera.
-async function pickPicture(take: boolean) {
+// A picture or a short video from the library, or one taken now with the system's camera.
+// Each says whether something was picked: cancelling brings the menu back.
+async function pickPicture(take: boolean): Promise<boolean> {
   if (take && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error('Steganoscope may not use the camera.');
   const open = take ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-  const r = await open({ mediaTypes: ['images'], quality: 1 });
-  if (r.canceled) return;
-  const a = r.assets[0];
-  await sendFile(a.uri, a.fileName ?? 'photo.jpg', a.mimeType ?? 'image/jpeg', true);
+  const r = await open(pickerOptions(take));
+  if (r.canceled) return false;
+  const a = r.assets[0], movie = a.type === 'video';
+  await sendFile(a.uri, a.fileName ?? (movie ? 'video.mov' : 'photo.jpg'), a.mimeType ?? (movie ? 'video/quicktime' : 'image/jpeg'), true);
+  return true;
 }
 
-async function pickFile() {
+async function pickFile(): Promise<boolean> {
   const r = await File.pickFileAsync({ mimeTypes: FILES });
-  if (!r.canceled) await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
+  if (r.canceled) return false;
+  await sendFile(r.result.uri, r.result.name, r.result.type || 'application/octet-stream');
+  return true;
 }
 
 export default function Camera() {
@@ -64,6 +81,7 @@ export default function Camera() {
   useEffect(() => { ScanLog.active = scanLog.current; return () => { ScanLog.active = null; }; }, []);
   const [, redraw] = useState(0);
   const [choosing, setChoosing] = useState(false);
+  const [undoing, setUndoing] = useState(false); // for a few seconds after what was shown is closed, it can be brought back
   // Pinching the view zooms the camera; the badge shows for a moment after the last change.
   const [zoom, setZoom] = useState(0), [zooming, setZooming] = useState(false);
   const pinch = useRef<{ gap: number; zoom: number } | null>(null), zoomNow = useRef(0), zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -81,24 +99,28 @@ export default function Camera() {
   const [taking, setTaking] = useState(false); // the system's camera needs ours to let go
   const close = useCallback(() => setChoosing(false), []);
   const choices: Choice[] = [
-    { title: 'Take a picture', icon: 'camera', onPress: () => { setTaking(true); pickPicture(true).catch(cannot).finally(() => setTaking(false)); } },
-    { title: 'Photos', icon: 'photo', onPress: () => { pickPicture(false).catch(cannot); } },
-    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().catch(cannot); } },
+    { title: 'Take a picture', icon: 'camera', onPress: () => { setTaking(true); pickPicture(true).then(sent => !sent && setChoosing(true), cannot).finally(() => setTaking(false)); } },
+    { title: 'Photos', icon: 'photo', onPress: () => { pickPicture(false).then(sent => !sent && setChoosing(true), cannot); } },
+    { title: 'From Files', icon: 'folder', onPress: () => { pickFile().then(sent => !sent && setChoosing(true), cannot); } },
     { title: 'Record audio', icon: 'mic', onPress: () => router.push('/record') },
     { title: 'Type a message', icon: 'keyboard', onPress: () => router.push('/message') },
   ];
   useEffect(() => { reception.changed = setShown; }, [reception]);
+  useEffect(() => { if (focused && takeMenu()) setChoosing(true); }, [focused]); // back from a screen the menu opened
   useEffect(forgetSaved, []);
   useEffect(() => { if (!statsEnabled) return; const t = setInterval(() => redraw(x => x + 1), 1000); return () => clearInterval(t); }, []); // so the numbers clear when no code comes
 
   const item = shown.kind === 'content' ? shown.item : null;
-  const done = !!item && complete(item);
+  const doc = !!item && isDocument(item.header.mime);
+  const done = !!item && (doc ? canSave(item) : complete(item)); // a document is done when its file is whole, whatever pictures are here
   const [muted, setMuted] = useState(false);
   const target = useRef<Quad | null>(null); // where its code was last seen
   const [visible, setVisible] = useState(false);
   const [stopped, setStopped] = useState(false); // paused by the person, as opposed to the code being out of view
   useEffect(() => setStopped(false), [item?.id]);
-  const sound = useSound(item, muted, focused && !taking, !visible || stopped);
+  const heard = useSound(item, muted, focused && !taking, !visible || stopped);
+  const seen = useVideo(item, focused && !taking, !visible || stopped);
+  const sound = item?.header.mime.startsWith('video/') ? seen : heard; // a clip is played by its own clock, its sound following it
   const [sticker, setSticker] = useState<string | null>(null); // shown while it is being shared
   const [preparing, setPreparing] = useState(false);
   // The hints: from when the screen opened, ✕ was pressed or the code went out of view.
@@ -132,9 +154,12 @@ export default function Camera() {
   const save = async () => {
     if (!item) return;
     try {
-      const saved = prepareSave(item);
-      setSticker(saved.sticker ?? null);
-      await saved.share();
+      const prepared = prepareSave(item);
+      setSticker(prepared.sticker ?? null);
+      await prepared.share();
+      // Content from this sender was saved: the shield will show a tick for it from now on.
+      const who = await vouchFor(item);
+      if (who.signed) saved(who.sender);
     } catch (e) {
       Alert.alert('Cannot save this', (e as Error).message);
     } finally {
@@ -142,8 +167,18 @@ export default function Camera() {
     }
   };
 
+  useEffect(() => { if (shown.kind !== 'waiting') setUndoing(false); }, [shown]);
+  const asking = !!permission && !permission.granted;
+  // The greeting waits for the camera to be allowed, and stands down while a sound or a clip is played; so does feedback, which shares its sound.
+  const known = useKnown();
+  const playing = standsDown({ asking, mime: item?.header.mime, taking });
+  const hello = useHello(playing);
+  const reading = useReading({ item, hold: playing, hello });
+  const feed = reading.scan;
+
   const onCode = useCallback(({ data, cornerPoints }: { data: string; cornerPoints?: Point[] }) => {
     const r = reception.scan(data);
+    feed(data);
     if (r) target.current = toQuad(cornerPoints) ?? target.current;
     if (!statsEnabled) return;
     const at = Date.now(), log = scanLog.current;
@@ -156,7 +191,7 @@ export default function Camera() {
     const now = reception.shown.kind === 'content' ? reception.shown.item : null;
     stats.current.scan(Date.now(), r && now ? { id: r.id, n: now.parts.length, len: now.parts.reduce((n, p) => n + (p?.length ?? 0), 0), rank: now.got } : null);
     redraw(x => x + 1);
-  }, [reception]);
+  }, [reception, feed]);
 
   // Back to how the screen was when the app was first opened; a broadcast still in view is received again.
   const startOver = () => {
@@ -165,9 +200,11 @@ export default function Camera() {
     stats.current = new Stats();
     setMuted(false); setStopped(false); setSticker(null); setChoosing(false);
     reception.dismiss();
+    setUndoing(reception.canUndo);
   };
+  const undo = () => { reception.undo(); setUndoing(false); };
+  const expire = () => { reception.drop(); setUndoing(false); };
 
-  const asking = !!permission && !permission.granted;
   return (
     <View style={{ flex: 1, backgroundColor: asking ? c.bg : '#000' }} onTouchStart={touched} onTouchMove={touched} onTouchEnd={touched} onTouchCancel={touched}>
       {focused && !asking && <StatusBar style="light" />}
@@ -176,7 +213,7 @@ export default function Camera() {
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onCode} />
       )}
       {!asking && <ZoomBadge zoom={zoom} visible={zooming} top={inset.top + 8 + (130 * 84) / 216 + 12} />}
-      {item && <Overlay item={item} target={target} visible={visible} sound={sound} muted={muted} paused={stopped} onMute={() => setMuted(!muted)} onPause={() => setStopped(!stopped)} />}
+      {item && <Overlay item={item} target={target} visible={visible} sound={sound} muted={muted} paused={stopped} onMute={() => setMuted(!muted)} onPause={() => setStopped(!stopped)} greeted={hello.greeted} known={known} />}
       {!asking && <>
         <View style={[styles.shade, styles.shadeTop]} pointerEvents="none" />
         <View style={[styles.shade, styles.shadeBottom]} pointerEvents="none" />
@@ -186,7 +223,9 @@ export default function Camera() {
           <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 24 }}>
             <Mark width={260} />
             <SymbolView name={icons.scan} size={110} tintColor={c.accent} />
-            <RoundButton icon="camera" title="Allow camera" onPress={requestPermission} />
+            {cameraAction(permission) === 'settings'
+              ? <RoundButton icon="gear" title="Open Settings to allow the camera" onPress={() => Linking.openSettings()} />
+              : <RoundButton icon="camera" title="Allow camera" onPress={requestPermission} />}
           </View>
         ) : (
           <>
@@ -210,16 +249,21 @@ export default function Camera() {
         <View style={{ alignSelf: 'stretch', alignItems: 'center' }} pointerEvents="box-none">
           <RoundButton icon="broadcast" title="Broadcast" onPress={() => setChoosing(true)} />
           {(item || shown.kind === 'error') && <View style={styles.close}><CloseButton onPress={startOver} /></View>}
-          {item && <View style={styles.save}><SaveButton progress={item.got / item.parts.length} onPress={save} /></View>}
+          {undoing && shown.kind === 'waiting' && <View style={styles.close}><UndoButton ms={UNDO_MS} onPress={undo} onExpire={expire} /></View>}
+          {item && <View style={styles.save}><SaveButton progress={doc ? fileProgress(item) : item.got / item.parts.length} early={!doc && previewing(item)} onPress={save} /></View>}
         </View>
       </View>
       {!asking && !preparing && <Hint hint={hint} />}
+      {/* What this phone just told the sender, as the sender sees it: the same picture, over what is read. The shield stays where it is. */}
+      {!asking && <View pointerEvents="none" style={StyleSheet.absoluteFill}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Said say={reading.say} plate ink="#FFFFFF" /></View></View>}
       {sticker && (
         <View style={styles.preview} pointerEvents="none">
           <Image source={{ uri: sticker }} style={{ width: 300, height: 260, transform: [{ rotate: '-4deg' }] }} resizeMode="contain" accessibilityLabel="Your sticker" />
         </View>
       )}
-      {choosing && <ChooseSheet choices={choices} onClose={close} />}
+      {/* Roaming anywhere, before anyone sends or receives; none while something is arriving. */}
+      {!asking && !item && <Greeters roster={hello.roster} place={{ width: screen.width, height: screen.height, avoid: null, top: inset.top }} />}
+      {choosing && <ChooseSheet choices={choices} anchor={{ x: screen.width / 2, y: screen.height - (inset.bottom + 16) - 36 }} onClose={close} />}
     </View>
   );
 }

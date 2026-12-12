@@ -14,7 +14,8 @@ class SteganoscopeAudioModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SteganoscopeAudio")
 
-    AsyncFunction("shrink") { source: String, target: String, bars: Int -> shrink(path(source), path(target), bars) }
+    // The rate and the sample rate asked for are not used here: Android makes one rung (32 kbit/s).
+    AsyncFunction("shrink") { source: String, target: String, bars: Int, _: Int, _: Int -> shrink(path(source), path(target), bars) }
     Function("play") { piece: ByteArray, tag: Int ->
       (player ?: Player().also { it.setMuted(muted); player = it }).play(piece, tag)
     }
