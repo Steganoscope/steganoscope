@@ -16,6 +16,12 @@ class HybridTransfer : public HybridTransferSpec {
   std::shared_ptr<HybridTransferSigningSpec> createSigning() override;
   double hushKeys() override;
   std::shared_ptr<ArrayBuffer> hush(double key, double minute, const std::shared_ptr<ArrayBuffer>& nonce, double n) override;
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chirpMake(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute,
+                                                                   const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double drop, double level) override;
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> chirpReplay(const ChirpShape& shape, const std::shared_ptr<ArrayBuffer>& data, double minute,
+                                                                     const std::shared_ptr<ArrayBuffer>& nonce, double key, double rate, double gain) override;
+  std::shared_ptr<Promise<std::vector<ChirpFound>>> chirpRead(const std::shared_ptr<ArrayBuffer>& samples, double rate, const std::vector<double>& minutes,
+                                                              const std::vector<ChirpShape>& shapes, const std::vector<double>& drops) override;
   std::shared_ptr<HybridTransferSenderSpec> createSender(const std::string& name, const std::string& mime, double width, double height,
                                                          const std::string& levels,
                                                          const std::shared_ptr<ArrayBuffer>& wave, const std::shared_ptr<ArrayBuffer>& preview,

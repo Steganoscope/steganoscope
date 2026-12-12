@@ -66,6 +66,25 @@ export interface TransferSigning extends HybridObject<Native> {
   vouch(sender: ArrayBuffer, certificate: ArrayBuffer): void
 }
 
+// A kind of frame on the air (core/chirp.hpp, Shape): its label, the bytes of its plain nonce and of its data.
+export interface ChirpShape {
+  label: ArrayBuffer
+  nonce: number
+  data: number
+}
+
+// A frame as it was heard (core/chirp.hpp, Found): which shape (its place in the list given), its data, how loud it came in (0 to 60 dB), what it was
+// sent with, which app key read it (0 is the current one) and the band it was read in (0 is the plain one).
+export interface ChirpFound {
+  shape: number
+  data: ArrayBuffer
+  level: number
+  minute: number
+  nonce: ArrayBuffer
+  hush: number
+  drop: number
+}
+
 export interface Transfer extends HybridObject<Native> {
   createReceiver(): TransferReceiver
   createSigning(): TransferSigning
@@ -73,6 +92,14 @@ export interface Transfer extends HybridObject<Native> {
   // one, as many as `hushKeys()`): `n` bytes (at most 2048) that depend on the key, the minute and a nonce of at most 16 bytes.
   hushKeys(): number
   hush(key: number, minute: number, nonce: ArrayBuffer, n: number): ArrayBuffer
+  // The greeting as sound (core/chirp.hpp, docs/protocol.md Greeting), made and read off the thread that draws the screen. Sound goes in and
+  // out as 16-bit little-endian mono samples, as the audio module takes and gives it. `key` is the app key (0 is the current one).
+  // `chirpMake`: the frame, sent `drop` Hz lower than the plain band at a peak of `level` (0 to 1). `chirpReplay`: the same frame lowered by 16 kHz, to be
+  // heard, at most `gain` of the full scale. `chirpRead`: the frames in `samples` (only the last 40 seconds are read), as sent in one of `minutes`, of
+  // one of `shapes`, in each of the bands `drops`. A rate that cannot carry the band, or sizes out of bounds, reject.
+  chirpMake(shape: ChirpShape, data: ArrayBuffer, minute: number, nonce: ArrayBuffer, key: number, rate: number, drop: number, level: number): Promise<ArrayBuffer>
+  chirpReplay(shape: ChirpShape, data: ArrayBuffer, minute: number, nonce: ArrayBuffer, key: number, rate: number, gain: number): Promise<ArrayBuffer>
+  chirpRead(samples: ArrayBuffer, rate: number, minutes: number[], shapes: ChirpShape[], drops: number[]): Promise<ChirpFound[]>
   // Seals the content with the current app key. `repair` is the spare sent, in per cent of each unit: a quarter in its own turn, the rest in the next group's.
   // With `signing`, vouched for, every unit is signed and the header names the phone's key; the transfer then has the signing's identity. Without it nothing is signed.
   // `levels` is how a picture's rungs are cut, and `preview` the small picture that travels in the header with it (both empty for what has none). `order` names the segments, from 0, in the order of a loop, a segment named twice being sent twice; empty: each once, in turn.
