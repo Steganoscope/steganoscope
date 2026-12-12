@@ -17,7 +17,7 @@ const MIN_ON = 0.4, MIN_OFF_MS = 5000; // the least share of a round a heard cre
 export const EXIT_MS = 2500; // the walk off the screen at the end of a visit
 export const SPRITE = 40; // the side of a creature on the screen, in points
 
-const LEG_MS = 4500, SNIFF_MS = 1000, LANE = 200;
+const LEG_MS = 800, MIN_STEP = 60, SNIFF_MS = 1000, STEP = 240, PACE = 70, ROUTE = 40; // a leg goes about PACE points a second (and takes at least LEG_MS), and is at least MIN_STEP long; a route is ROUTE legs and then goes round again
 export const REPLAY_FAINT = 0.12, REPLAY_LOUD = 0.95; // the gain of a replayed chirp: of a phone heard barely, and of one close
 
 export type Greeter = { id: string; print: Uint8Array; first: number; last: number; heard: number; level: number };
@@ -116,7 +116,7 @@ function seedOf(text: string, n = 0) {
   return h;
 }
 
-// The strips of free ground, each at most LANE points tall, so that a creature never has far to go between two points.
+// The strips of free ground: the whole of each band above and below what is to be kept clear, which a creature never leaves.
 function lanes(a: Area): { top: number; bottom: number }[] {
   const top = a.top + a.gap, bottom = a.height - a.gap;
   const bands = a.avoid
@@ -124,7 +124,7 @@ function lanes(a: Area): { top: number; bottom: number }[] {
     : [{ top, bottom }];
   const out: { top: number; bottom: number }[] = [];
   for (const b of bands)
-    for (let t = b.top; b.bottom - t >= SPRITE; t += LANE) out.push({ top: t, bottom: Math.min(b.bottom, t + LANE) });
+    if (b.bottom - b.top >= SPRITE) out.push({ top: b.top, bottom: b.bottom });
   return out;
 }
 
@@ -144,20 +144,44 @@ export function walk(name: string, t: number, a: Area, remaining = Infinity, chi
   }
   const strips = lanes(a);
   if (!strips.length) return null;
-  const strip = strips[seedOf(name) % strips.length];
-  const left = a.gap, right = a.width - a.gap - SPRITE;
-  // The points go from side to side: the even ones in the left two fifths of the ground, the odd ones in the right two fifths, so that
-  // every leg is a good way long and a creature is never near where it has just been.
-  const point = (n: number) => {
-    const r = random(seedOf(name, n + 1)), span = Math.max(0, right - left);
-    return { x: left + (n % 2 ? 0.6 : 0) * span + r() * 0.4 * span, y: strip.top + r() * Math.max(0, strip.bottom - SPRITE - strip.top) };
+  // The strip is picked in proportion to its height, so that a thin one is not given as often as a tall one.
+  const total = strips.reduce((n, b) => n + b.bottom - b.top, 0);
+  let pick = random(seedOf(name))() * total, strip = strips[strips.length - 1];
+  for (const b of strips) { if (pick < b.bottom - b.top) { strip = b; break; } pick -= b.bottom - b.top; }
+  const left = a.gap, right = a.width - a.gap - SPRITE, top = strip.top, bottom = Math.max(strip.top, strip.bottom - SPRITE);
+  // A route of ROUTE stops: each a step of random length and direction from the last, bounced back off the edges of the free ground, so that the
+  // creature turns about all the time and goes up and down as much as across. The last leg comes back to the first stop, and the route goes round again.
+  const bounce = (v: number, lo: number, hi: number) => {
+    const w = hi - lo;
+    if (w <= 0) return lo;
+    let m = (v - lo) % (2 * w);
+    if (m < 0) m += 2 * w;
+    return lo + (m > w ? 2 * w - m : m);
   };
-  const first = point(0);
+  const r = random(seedOf(name, 1));
+  const stops: { x: number; y: number }[] = [{ x: left + r() * (right - left), y: top + r() * (bottom - top) }];
+  for (let i = 1; i < ROUTE; i++) {
+    const last = stops[i - 1], angle = r() * 2 * Math.PI, length = STEP * (0.4 + 0.6 * r());
+    let next = last;
+    // a step that the edges bounce back to almost where it began is turned a quarter round until it goes somewhere
+    for (let k = 0; k < 4 && Math.hypot(next.x - last.x, next.y - last.y) < MIN_STEP; k++) {
+      next = { x: bounce(last.x + Math.cos(angle + (k * Math.PI) / 2) * length, left, right), y: bounce(last.y + Math.sin(angle + (k * Math.PI) / 2) * length, top, bottom) };
+    }
+    stops.push(next);
+  }
   const fromLeft = random(seedOf(name, 0))() < 0.5;
-  const start = { x: fromLeft ? -SPRITE : a.width, y: first.y };
-  const leg = Math.max(0, Math.floor(t / LEG_MS)), into = t - leg * LEG_MS;
-  const from = leg === 0 ? start : point(leg - 1), to = point(leg);
-  const u = into / LEG_MS, p = 0.35 * u + 0.65 * ease(u); // never at rest: it only slows to a third of its pace at each point
+  const start = { x: fromLeft ? -SPRITE : a.width, y: stops[0].y };
+  const takes = (from: { x: number; y: number }, to: { x: number; y: number }) => Math.max(LEG_MS, (Math.hypot(to.x - from.x, to.y - from.y) / PACE) * 1000);
+  let from = start, to = stops[0], ms = takes(from, to), into = t;
+  if (t >= ms) {
+    // past the walk in: along the route, which goes round again
+    let legs = stops.map((s, i) => takes(s, stops[(i + 1) % ROUTE])), round = legs.reduce((n, v) => n + v, 0);
+    into = (t - ms) % round;
+    let i = 0;
+    while (into >= legs[i]) { into -= legs[i]; i++; }
+    from = stops[i]; to = stops[(i + 1) % ROUTE]; ms = legs[i];
+  }
+  const u = Math.min(1, Math.max(0, into / ms)), p = 0.35 * u + 0.65 * ease(u); // never at rest: it only slows to a third of its pace at each point
   return {
     x: from.x + (to.x - from.x) * p,
     y: from.y + (to.y - from.y) * p,
