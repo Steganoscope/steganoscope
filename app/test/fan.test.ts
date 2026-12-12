@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fan } from '../src/lib/fan.ts';
+import { BUTTON, CLOSE, fan } from '../src/lib/fan.ts';
 
 const anchor = { x: 195, y: 790 };
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} is not ${b}`);
@@ -37,4 +37,10 @@ test('a fan of one goes straight up, of none is empty', () => {
   near(p[0].x, anchor.x);
   assert.ok(p[0].y < anchor.y);
   assert.deepEqual(fan(0, anchor, 390), []);
+});
+
+test('the close button is 52 points: smaller than the options, and still above the 44-point minimum for a tap', () => {
+  assert.equal(CLOSE, 52);
+  assert.ok(CLOSE < BUTTON);
+  assert.ok(CLOSE >= 44);
 });
