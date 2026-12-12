@@ -52,7 +52,8 @@ int main(int argc, char **argv) {
     const std::string cmd = argc > 1 ? argv[1] : "";
     if ((cmd == "make" && argc == 10) || (cmd == "replay" && argc == 9)) {
       const bool make = cmd == "make";
-      const Shape &sh = shapeOf(argv[2]);
+      const std::string shapeName = argv[2];  // named, so that the reference does not look like one to a temporary (GCC 15)
+      const Shape &sh = shapeOf(shapeName);
       const Bytes data = unhex(argv[3]), nonce = unhex(argv[5]);
       const uint32_t minute = uint32_t(std::stoul(argv[4]));
       const double rate = std::stod(argv[6]);
