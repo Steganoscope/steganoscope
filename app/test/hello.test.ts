@@ -295,6 +295,21 @@ test('a phone that cannot hear notes why it gave up', () => {
   assert.deepEqual(notes, [['gave up', 'the microphone is not allowed']]);
 });
 
+test('a greeting that cannot be played says which step failed', () => {
+  const steps: [string, (a: Phone) => void][] = [
+    ['speaker rate', a => { a.ears.rate = () => { throw new Error('boom'); }; }],
+    ['playing', a => { a.ears.play = () => { throw new Error('boom'); }; }],
+  ];
+  for (const [step, break_] of steps) {
+    const room = new Room(), a = new Phone(room), notes: [string, string][] = [], failed: string[] = [];
+    break_(a);
+    hello(room, a, key(1), [], failed, notes).start();
+    room.run(10_000);
+    assert.deepEqual(notes.filter(([what]) => what === 'gave up'), [['gave up', `${step}: boom`]], step);
+    assert.deepEqual(failed, [`${step}: boom`], step);
+  }
+});
+
 test('a greeting that is not noted leaves the phone as it was', () => {
   const room = new Room(), a = new Phone(room), b = new Phone(room);
   const ha = hello(room, a, key(1)), hb = hello(room, b, key(2));

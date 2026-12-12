@@ -11,12 +11,16 @@ final class Greeting {
   private let engine = AVAudioEngine()
   private let node = AVAudioPlayerNode()
   private var attached = false
+  private var prepared = false
+  private var wiredRate = 0.0 // the rate the player and the mixer were last joined to the output at; 0 before they are
   private var listening = false
   private var ring: [Int16] = []
   private var rate = 48000.0
   private let lock = NSLock()
 
+  // Done once: setting the category again while the engine runs changes the route under it.
   private func prepare() throws {
+    if prepared { return }
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .mixWithOthers])
     try session.setActive(true)
@@ -26,6 +30,24 @@ final class Greeting {
       engine.attach(node)
       attached = true
     }
+    prepared = true
+  }
+
+  // Joins the player to the output, at the rate the speaker runs at, and always with the formats given: asking the engine
+  // for the output's own format before it has run gives 0 Hz, which it refuses. Done before the engine starts, and again,
+  // with the engine stopped for the moment, only if the rate changes: nodes are not joined while it runs.
+  private func wire(_ sampleRate: Double) throws {
+    if wiredRate == sampleRate { return }
+    guard let mono = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
+          let stereo = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else {
+      throw NSError(domain: "Greeting", code: 6, userInfo: [NSLocalizedDescriptionKey: "no format at \(sampleRate) Hz"])
+    }
+    let wasRunning = engine.isRunning
+    if wasRunning { engine.stop() }
+    engine.connect(node, to: engine.mainMixerNode, format: mono)
+    engine.connect(engine.mainMixerNode, to: engine.outputNode, format: stereo)
+    wiredRate = sampleRate
+    if wasRunning { try engine.start() }
   }
 
   // The rate the speaker runs at, which is what the sound should be made at.
@@ -51,7 +73,7 @@ final class Greeting {
       let samples = raw.bindMemory(to: Int16.self)
       for i in 0..<frames { out[i] = Float(Int16(littleEndian: samples[i])) / 32768 }
     }
-    engine.connect(node, to: engine.mainMixerNode, format: format)
+    try wire(Double(rate))
     if !engine.isRunning { try engine.start() }
     node.scheduleBuffer(buffer, completionHandler: nil)
     node.play()
@@ -96,6 +118,7 @@ final class Greeting {
     rate = format.sampleRate
     ring = []
     lock.unlock()
+    try wire(AVAudioSession.sharedInstance().sampleRate) // the player is joined to the output before anything runs
     input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in self?.keep(buffer) }
     if !engine.isRunning { try engine.start() }
     listening = true
@@ -133,6 +156,7 @@ final class Greeting {
     stopListening()
     node.stop()
     engine.stop()
+    prepared = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 }
