@@ -10,9 +10,9 @@ test('the phone listens while the camera screen is idle or shows a picture or te
   assert.equal(standsDown({ ...idle, mime: 'text/plain' }), false);
 });
 
-test('it lets go of the microphone while sound or a clip is played', () => {
-  assert.equal(standsDown({ ...idle, mime: 'audio/aac' }), true);
-  assert.equal(standsDown({ ...idle, mime: 'video/quicktime' }), true);
+test('it keeps listening while sound or a clip is played, so that every kind of broadcast can be answered', () => {
+  assert.equal(standsDown({ ...idle, mime: 'audio/aac' }), false);
+  assert.equal(standsDown({ ...idle, mime: 'video/quicktime' }), false);
 });
 
 test('it lets go while the camera is not yet allowed', () => {

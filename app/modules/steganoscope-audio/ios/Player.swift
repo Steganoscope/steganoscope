@@ -17,10 +17,11 @@ final class Player {
   private var since = Date()       // when the first of them began
   private var pausedAt: Date?
   private let lock = NSLock()
+  private var open = false
 
   init() throws {
-    try AVAudioSession.sharedInstance().setCategory(.playback)
-    try AVAudioSession.sharedInstance().setActive(true)
+    try SoundSession.open() // shared with the greeting, so that the microphone stays available while this plays
+    open = true
     engine.attach(node)
   }
 
@@ -75,6 +76,6 @@ final class Player {
   func close() {
     node.stop()
     engine.stop()
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if open { open = false; SoundSession.close() }
   }
 }
